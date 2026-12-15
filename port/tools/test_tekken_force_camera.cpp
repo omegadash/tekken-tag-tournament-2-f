@@ -1,6 +1,6 @@
 #include "../src/runtime/kernel/tekken_force_camera_follow.h"
 #include "../src/runtime/kernel/tekken_force_arena.h"
-#include "../src/runtime/kernel/tekken_force_stage.h"
+#include "../src/runtime/kernel/tekken_force_stage_hud.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -9,6 +9,10 @@ int main()
 {
     using tekken_force::Phase;
     using tekken_force::Stage;
+    using tekken_force::StageHud;
+    assert(tekken_force::BossRun("sRUN__00F") && tekken_force::BossRun("sRUN__03F"));
+    assert(!tekken_force::BossRun("sRUN__02B") && !tekken_force::BossRun("sRUN__02F_atk"));
+    assert(StageHud{}.wave == 0);
     Stage stage;
     stage.Begin();
     assert(stage.active == 9 && stage.defeated == 0);
@@ -23,14 +27,24 @@ int main()
         }
         assert(stage.Tick(-1000, stage.active, false) == 0);
         assert(stage.phase == Phase::Advance);
+        assert(StageHud::From(stage, -3000, "").progress == 0);
+        auto middle = StageHud::From(stage, 1250, "");
+        assert(middle.progress == 50);
+        middle.pickup = true;
+        assert(middle.SameArtwork(StageHud::From(stage, 4000, "")));
+        assert(StageHud::From(stage, 4000, "").progress == 100);
         assert(stage.Tick(-3000, 15, false) == 0);
         assert(stage.Tick(3499, 0, false) == 0);
         assert(stage.Tick(3500, 0, false) == (wave == 3 ? 2u : 13u));
     }
     assert(stage.Boss() && stage.defeated == 13);
+    auto panel = StageHud::From(stage, 5000, "Eddy Gordo");
+    assert(panel.wave == 5 && !panel.progress && panel.boss == "Eddy Gordo");
+    assert(!panel.SameArtwork(StageHud::From(stage, 5000, "Nina Williams")));
     Stage simultaneous = stage;
     simultaneous.Tick(0, 2, true);
     assert(simultaneous.phase == Phase::Lost);
+    assert(!panel.SameArtwork(StageHud::From(simultaneous, 5000, "Eddy Gordo")));
     stage.Tick(0, 2, false);
     assert(stage.phase == Phase::Clear && stage.defeated == 14 && stage.score == 4600);
     assert(stage.Tick(5000, 15, true) == 0 && stage.phase == Phase::Clear);

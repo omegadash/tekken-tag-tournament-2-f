@@ -451,6 +451,10 @@ bool NativeWalk(uint8_t* base, uint32_t fighter)
                move == table + kCombotWalkMove * kMoveSize || move == table + kCombotWalkLoop * kMoveSize;
     }
     const char* name = MoveName(base, move);
+    // A roster boss can transition from a dash into its native run while
+    // entering. Keep applying stage motion through the loop (e.g. Eddy).
+    if (g_fullRoster && g_stage.Boss() && fighter == EnemyPartner(base) &&
+        tekken_force::BossRun(name)) return true;
     return LinearWalkName(name) || std::strstr(name, "sDASH");
 }
 
@@ -2183,16 +2187,9 @@ void TekkenForcePublishOverlay(uint8_t* base)
             }
         }
     }
+    tekken_force::StageHud hud;
     if (g_fullRoster && gameplay && !g_blank.load(std::memory_order_relaxed))
     {
-        float x, y;
-        if (g_hasPickup && !g_stage.Finished() && ProjectMarker({g_pickup.x, g_camera.floorY + 220.f, g_pickup.z}, x, y))
-        {
-            rects.push_back({x-.015f,y-.027f,.030f,.054f,.02f,.14f,.11f});
-            rects.push_back({x-.013f,y-.023f,.026f,.046f,.06f,.66f,.38f});
-            rects.push_back({x-.009f,y-.005f,.018f,.010f,1.f,1.f,1.f});
-            rects.push_back({x-.003f,y-.016f,.006f,.032f,1.f,1.f,1.f});
-        }
         char name[24]{};
         const uint32_t boss = EnemyPartner(base);
         if (g_stage.Boss() && boss)
@@ -2202,7 +2199,13 @@ void TekkenForcePublishOverlay(uint8_t* base)
             for (unsigned i = 0; address && i + 1 < sizeof(name); ++i)
                 if (!(name[i] = char(GRead8(base, address + i)))) break;
         }
-        tekken_force::StageHud(rects, g_stage, StageAlong(base, PlayerFighter(base)), name);
+        hud = tekken_force::StageHud::From(g_stage, StageAlong(base, PlayerFighter(base)), name);
+        hud.pickup = g_hasPickup && !g_stage.Finished() &&
+            ProjectMarker({g_pickup.x, g_camera.floorY + 220.f, g_pickup.z}, hud.pickupX, hud.pickupY);
+    }
+    {
+        std::lock_guard lock(tekken_force::hudLock);
+        tekken_force::currentHud = std::move(hud);
     }
     if (rects.empty() && !published) return;
     published = !rects.empty();
@@ -2613,7 +2616,9 @@ PPC_FUNC(sub_824C75F8)
     // Several textures share these component IDs. Most need another pass
     // while loading. Only retire unresolved Practice requests after retries.
     const uint32_t kind = GRead32(base, request + 44), variant = GRead32(base, request + 48);
-    if (!((kind == 66 && variant == 0) || (kind == 51 && variant == 52))) return;
+    // Some boss wardrobes also strand other requests on the extra Combot
+    // (e.g. component 71/72). Give those the full reserve loading window.
+    const unsigned limit = (kind == 66 && variant == 0) || (kind == 51 && variant == 52) ? 12 : 120;
     static thread_local std::unordered_map<uint32_t, unsigned> retries;
     const uint32_t texture = GRead32(base, request + 4);
     if (ctx.r3.u32)
@@ -2621,7 +2626,7 @@ PPC_FUNC(sub_824C75F8)
         retries.erase(texture);
         return;
     }
-    if (++retries[texture] >= 12)
+    if (++retries[texture] >= limit)
     {
         retries.erase(texture);
         ctx.r3.u32 = 1;

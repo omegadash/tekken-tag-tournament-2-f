@@ -1,9 +1,17 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <string_view>
 
 namespace tekken_force {
 enum class Phase { Fight, Advance, Clear, Lost };
+
+// Native forward run transitions and loops. Move indices vary by fighter.
+inline bool BossRun(std::string_view name)
+{
+    return name == "sRUN__00F" || name == "sRUN__01F" ||
+           name == "sRUN__02F" || name == "sRUN__03F";
+}
 
 struct Stage
 {
