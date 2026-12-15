@@ -96,5 +96,20 @@ int main()
     // A lean can create a core overlap without moving either fighter's root.
     assert(tekken_force::BodySeparation({-750, 0}, leaning, {0, 0}, standing, {1, 0}) == 100);
     assert(tekken_force::BodySeparation({-850, 0}, leaning, {0, 0}, standing, {1, 0}) == 0);
+    // A stationary pose can start inside a leaning opponent even after a sweep.
+    using tekken_force::ClearEnemyPose;
+    using tekken_force::FloorPoint;
+    const auto open = [](FloorPoint p) { return p; };
+    const auto correction = ClearEnemyPose({-750, 0}, leaning, {0, 0}, standing, open);
+    assert(correction.x == 100 && correction.z == 0);
+    assert(ClearEnemyPose({-750, 0}, leaning, correction, standing, open).x == 100);
+    assert(ClearEnemyPose({0, 0}, standing, {-750, 0}, leaning, open).x == -850);
+    assert(ClearEnemyPose({-500, 0}, leaning, {0, 0}, standing, open).x == 120);
+    assert(ClearEnemyPose({-750, 0}, leaning, {0, 0}, airborne, open).x == 0);
+    // A neighbor blocks the direct path and the arena edge blocks one side.
+    const auto slide = ClearEnemyPose({-800, 0}, leaning, {0, 0}, standing,
+        [](FloorPoint p) { return p.z < 0 ? p : FloorPoint{}; });
+    assert(slide.z < 0 && slide.x > 0);
+    assert(tekken_force::BodySeparation({-800, 0}, leaning, slide, standing, {1,0}) < 1);
     std::puts("PASS dead zone, bounded camera acceleration, idle reference, once-per-tick follow and floor band");
 }

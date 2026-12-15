@@ -106,6 +106,38 @@ inline float BodySeparation(FloorPoint first, const BodyCore& a, FloorPoint seco
     return distance;
 }
 
+// Resolve a residual pose overlap after the native model sweep. Try the
+// shortest route first, then slide diagonally if the crowd blocks it.
+template<class Clip>
+inline FloorPoint ClearEnemyPose(FloorPoint player, const BodyCore& playerCore,
+                                 FloorPoint enemy, const BodyCore& enemyCore, Clip clip)
+{
+    const float dx = enemy.x - player.x, dz = enemy.z - player.z;
+    const float length = std::hypot(dx, dz);
+    if (length < 1.0f) return enemy;
+    const FloorPoint away{dx / length, dz / length};
+    const auto remaining = [&](FloorPoint p) {
+        return BodySeparation(player, playerCore, p, enemyCore, away);
+    };
+    float best = remaining(enemy);
+    FloorPoint result = enemy;
+    for (float side : {0.0f, 1.0f, -1.0f})
+    {
+        if (best < 1.0f) break;
+        const float scale = side == 0 ? 1.0f : 0.70710678f;
+        const FloorPoint dir{(away.x - side * away.z) * scale, (away.z + side * away.x) * scale};
+        const float distance = std::min(120.0f, BodySeparation(player, playerCore, enemy, enemyCore, dir));
+        const auto point = clip(FloorPoint{enemy.x + dir.x * distance, enemy.z + dir.z * distance});
+        const float left = remaining(point);
+        if (left < best)
+        {
+            best = left;
+            result = point;
+        }
+    }
+    return result;
+}
+
 inline void ClampArenaDepth(float& x,float& z,float centerX,float centerZ,float rightX,float rightZ)
 {
     const float depth=-(x-centerX)*rightZ+(z-centerZ)*rightX;

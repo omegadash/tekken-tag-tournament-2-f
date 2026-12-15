@@ -7,6 +7,7 @@
 #include "tekken_force_arena.h"
 #include <algorithm>
 #include <vector>
+#include <unordered_map>
 #include <atomic>
 #include <array>
 #include <bit>
@@ -72,6 +73,7 @@ extern "C" PPC_FUNC(__imp__sub_82396828);
 extern "C" PPC_FUNC(__imp__sub_82396AE0);
 extern "C" PPC_FUNC(__imp__sub_82397F60);
 extern "C" PPC_FUNC(__imp__sub_82445A50);
+extern "C" PPC_FUNC(__imp__sub_82446208);
 extern "C" PPC_FUNC(__imp__sub_824D0970);
 extern "C" PPC_FUNC(__imp__sub_825582D8);
 extern "C" PPC_FUNC(__imp__sub_825B75B0);
@@ -790,7 +792,25 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
                 travel = std::min(travel,
                     tekken_force::BodyTravelFraction(start, proposed, body.core, visible[j], g_bodyMotion[j].core));
         visible[i] = {std::lerp(start.x, proposed.x, travel), std::lerp(start.z, proposed.z, travel)};
-        if (travel < 1.0f)
+        // The sweep blocks new penetration, but a guard or strike can already
+        // have leaned into the player at the start of the model update.
+        // Correct only the enemy pose, keeping the accepted walk roots intact.
+        if (i && SolidBody(base, g_bodyMotion[0]))
+        {
+            const auto from = visible[i];
+            const auto clip = [&](FloorPoint to) {
+                tekken_force::ClampArenaDepth(to.x, to.z, g_camera.centerX, g_camera.centerZ,
+                                              g_camera.rightX, g_camera.rightZ);
+                float fraction = 1.0f;
+                for (unsigned j = 1; j < visible.size(); ++j)
+                    if (i != j && SolidBody(base, g_bodyMotion[j]))
+                        fraction = std::min(fraction, tekken_force::BodyTravelFraction(
+                            from, to, body.core, visible[j], g_bodyMotion[j].core));
+                return FloorPoint{std::lerp(from.x, to.x, fraction), std::lerp(from.z, to.z, fraction)};
+            };
+            visible[i] = tekken_force::ClearEnemyPose(visible[0], g_bodyMotion[0].core, from, body.core, clip);
+        }
+        if (visible[i].x != proposed.x || visible[i].z != proposed.z)
             SetPoseFloorPosition(base, body.fighter, pose, visible[i].x, visible[i].z);
     }
 }
@@ -1594,6 +1614,10 @@ PPC_FUNC(sub_82320AC8)
                     g_reserveTeam = GRead32(base, enemies[2] + kTeam);
                     ActivateEnemy(ctx, base, enemies[2], player, originAlong - offscreen - 1200.0f, originDepth + 2400.0f);
                     ActivateEnemy(ctx, base, enemies[3], player, originAlong + offscreen + 1200.0f, originDepth - 2400.0f);
+                    // Practice loads a fifth skeleton outside the roster's attachment pass.
+                    // Hide unused Combot attachments on its own model after spawn/reset.
+                    const uint32_t models = GRead32(base, kFighterModels);
+                    if (models) CallOnFighter(ctx, base, __imp__sub_82446208, models, 4);
                 }
                 g_spawnPartner = false;
                 SaveBodyPositions(base);
@@ -2021,6 +2045,26 @@ PPC_FUNC(sub_82331B50)
     __imp__sub_82331B50(ctx, base);
 }
 
+extern "C" PPC_FUNC(__imp__sub_82434348);
+extern "C" PPC_FUNC(__imp__sub_824340E8);
+// Override the duplicate-fighter palette choice for Force only.
+// The extra Practice actor has its own wardrobe outside this four-slot table.
+PPC_FUNC(sub_82434348)
+{
+    const uint32_t table = ctx.r3.u32, slot = ctx.r4.u32;
+    __imp__sub_82434348(ctx, base);
+    if (!Enabled() || slot < 1 || slot > 3) return;
+    const uint32_t entry = table + slot * 28;
+    if (GRead16(base, entry + 20) != 49) return;
+    const uint32_t palette = slot == 3 ? 1 : 0;
+    GWrite8(base, entry + 23, palette);
+    PPCContext apply = ctx;
+    apply.r3.u32 = table;
+    apply.r4.u32 = slot;
+    apply.r5.u32 = palette;
+    __imp__sub_824340E8(apply, base);
+}
+
 PPC_FUNC(sub_82715898)
 {
     const uint32_t slot = ctx.r3.u32, character = ctx.r4.u32;
@@ -2369,14 +2413,23 @@ PPC_FUNC(sub_824C75F8)
 {
     const uint32_t slot = ctx.r4.u32, request = ctx.r5.u32;
     __imp__sub_824C75F8(ctx, base);
+    if (!Enabled() || slot != 4) return;
     const uint32_t character = GRead32(base, kPracticeExtra + 88);
-    if (Enabled() && slot == 4 && !ctx.r3.u32 &&
-        (character == kCombotFighter || character == kCombotAlternate))
+    if (character != kCombotFighter && character != kCombotAlternate) return;
+    // Several textures share these component IDs. Most need another pass
+    // while loading. Only retire unresolved Practice requests after retries.
+    const uint32_t kind = GRead32(base, request + 44), variant = GRead32(base, request + 48);
+    if (!((kind == 66 && variant == 0) || (kind == 51 && variant == 52))) return;
+    static thread_local std::unordered_map<uint32_t, unsigned> retries;
+    const uint32_t texture = GRead32(base, request + 4);
+    if (ctx.r3.u32)
     {
-        // The extra Practice slot has no registered costume resources for these component pairs.
-        // Let the native queue retire the missing requests so the base Combot can finish loading.
-        const uint32_t kind = GRead32(base, request + 44), variant = GRead32(base, request + 48);
-        if ((kind == 66 && variant == 0) || (kind == 51 && variant == 52) || (kind == 71 && variant == 72))
-            ctx.r3.u32 = 1;
+        retries.erase(texture);
+        return;
+    }
+    if (++retries[texture] >= 12)
+    {
+        retries.erase(texture);
+        ctx.r3.u32 = 1;
     }
 }
