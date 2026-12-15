@@ -1,11 +1,55 @@
 #include "../src/runtime/kernel/tekken_force_camera_follow.h"
 #include "../src/runtime/kernel/tekken_force_arena.h"
+#include "../src/runtime/kernel/tekken_force_stage.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 
 int main()
 {
+    using tekken_force::Phase;
+    using tekken_force::Stage;
+    Stage stage;
+    stage.Begin();
+    assert(stage.active == 9 && stage.defeated == 0);
+    for (unsigned wave = 0; wave < 4; ++wave)
+    {
+        assert(stage.wave == wave && !stage.Active(Stage::bossSlot));
+        assert(stage.Tick(0, 2, false) == 0); // inactive boss cannot count
+        if (wave >= 2)
+        {
+            assert(stage.Tick(0, 1, false) == 1);
+            assert(stage.remaining == 0 && stage.active == 13);
+        }
+        assert(stage.Tick(-1000, stage.active, false) == 0);
+        assert(stage.phase == Phase::Advance);
+        assert(stage.Tick(-3000, 15, false) == 0);
+        assert(stage.Tick(3499, 0, false) == 0);
+        assert(stage.Tick(3500, 0, false) == (wave == 3 ? 2u : 13u));
+    }
+    assert(stage.Boss() && stage.defeated == 13);
+    Stage simultaneous = stage;
+    simultaneous.Tick(0, 2, true);
+    assert(simultaneous.phase == Phase::Lost);
+    stage.Tick(0, 2, false);
+    assert(stage.phase == Phase::Clear && stage.defeated == 14 && stage.score == 4600);
+    assert(stage.Tick(5000, 15, true) == 0 && stage.phase == Phase::Clear);
+    stage = {};
+    stage.Begin();
+    assert(!stage.Finished() && stage.wave == 0 && !stage.defeated);
+    stage.Tick(0, 9, false);
+    stage.Tick(5000, 0, true);
+    assert(stage.phase == Phase::Lost && stage.wave == 0);
+    stage = {};
+    stage.wave = 2;
+    stage.Begin();
+    // Simultaneous removals only consume the one queued reinforcement.
+    assert(stage.Tick(0, 13, false) == 1 && stage.active == 1);
+    assert(stage.defeated == 3 && stage.dropSlot == 3 && stage.score == 900);
+    assert(stage.Tick(0, 12, false) == 0 && stage.defeated == 3);
+    stage.Tick(0, 1, false);
+    assert(stage.phase == Phase::Advance && stage.defeated == 4);
+
     using tekken_force::HorizontalCameraFollow;
     for (float edge : {-900.f, 0.f, 900.f})
         for (unsigned i = 0; i < 4; ++i)

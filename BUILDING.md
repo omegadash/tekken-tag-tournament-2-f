@@ -57,12 +57,21 @@ instances, no Steam).
 ### Tekken Force test encounter
 
 Add `--tekken-force` before the image path to put **Tekken Force Test** in the main menu's
-top slot for that session. Select one fighter to control. The game loads Tulip Festival and
-four Combot opponents automatically.
-Enemies are restricted to the two installed Combot default costume schemes. Their native
-equipment tables select Costume 1/2/1/2 in enemy gauge order; unlisted equipment is cleared.
-The fifth Practice-based model can still show a protruding mesh artifact, so its complete
-rendered outfit remains a known limitation.
+top slot for that session. Choose one fighter for Tulip Festival. Defeat four waves of
+2, 3, 4 and 4 Combots, then defeat a randomly selected standard fighter. The boss
+and one of their two native costume variants load during character select. A retry
+keeps the draw. Return to character select for another draw.
+
+- Three simultaneous Combot slots leave room for the hidden boss. In waves 3 and 4,
+  the fourth Combot runs in after the first defeated model leaves the floor.
+- Follow **GO** to the right for 4.5 metres after each wave. The bar under the
+  arrow shows progress. The camera follows the player's movement.
+- Health carries across fights. Every third Combot drops a green health pickup.
+  Move within 55 cm to recover up to 30 HP before the next encounter.
+- Each Combot is worth 100 points times its wave number. The boss awards 1,000.
+  The final KO ends the stage. Player defeat takes priority on a simultaneous KO.
+- On **Stage Clear** or **Game Over**, use **Back/View + A** (keyboard
+  **Backspace + A**) to retry from wave 1, or **Start** to open the native menu.
 
 The D-pad, left stick, and default keyboard arrow keys use the same controls. While locked
 onto an enemy, left/right use native Tekken forward/backward walking and move commands
@@ -103,7 +112,7 @@ equivalents are **Z** and **A + S**. **A** also performs a wake-up kick when you
 landed after a knockdown. The player's life bar is at the top. Each Combot has its own smaller
 native Tekken-style bar at the bottom, using the same frame and gradient artwork as the player.
 The green CPU label is hidden. An enemy's empty bar clears when it leaves the floor after a knockout.
-Reset the encounter to restore all fighters and their life bars.
+Reset restarts the stage, including its score and health.
 
 The mode creates **tekken-force.ini beside the executable** on first use:
 
