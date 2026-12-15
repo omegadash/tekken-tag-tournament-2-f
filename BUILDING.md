@@ -59,14 +59,28 @@ instances, no Steam).
 Add `--tekken-force` before the image path to put **Tekken Force Test** in the main menu's
 top slot for that session. Select one fighter to control. The game loads Tulip Festival and
 four Combot opponents automatically.
-The installed TU3 palette table provides two Combot color schemes, which repeat across the group.
+Enemies are restricted to the two installed Combot default costume schemes. Their native
+equipment tables select Costume 1/2/1/2 in enemy gauge order; unlisted equipment is cleared.
+The fifth Practice-based model can still show a protruding mesh artifact, so its complete
+rendered outfit remains a known limitation.
 
 The D-pad, left stick, and default keyboard arrow keys use the same controls. While locked
-onto an enemy, left/right move forward or backward along the line between the two fighters.
+onto an enemy, left/right use native Tekken forward/backward walking and move commands
+along the line between the two fighters. Backward movement keeps the fighter facing the
+selected enemy, including when that line is diagonal to the stage. Native walk entry and
+loop animations own their root motion; target selection does not translate the player.
 Double-tap up/down to step into the background/foreground around that enemy; hold the
 second tap to keep walking. A single held up/down retains native jump/crouch after the
-double-tap window. Fighters use stock walk animations. The whole stage floor is available and the side camera follows
-the player across it with smooth follow. The arena view is kept consistent across native
+double-tap window. Fighters use stock walk animations. The Force HUD omits the round timer/infinity symbol
+and the unused opponent-side electric decoration. Along-stage travel remains available;
+foreground/background walking uses a 1.8 m band around the native Tulip starting floor.
+The closer, steeper fixed view keeps depth travel from shrinking combat into the background.
+The side camera follows
+the player horizontally with a central dead zone. Arena walking and settled combat
+movement drive tracking; one-frame native root spikes and depth travel do not.
+Horizontal follow commits after
+the native pose update, with a 700 mm half-width dead zone, acceleration easing and a
+48 mm per battle tick speed limit. The arena view is kept consistent across native
 camera publications.
 
 Enemies enter from different off-screen positions using Combot's native run animation, then
@@ -98,7 +112,7 @@ The mode creates **tekken-force.ini beside the executable** on first use:
 PullbackPercent=50
 ~~~
 
-This adds 50% to the previous camera's eye-to-target distance. Use 0 for that distance,
+This adds 50% to the mode's base camera eye-to-target distance. Use 0 for that distance,
 100 for twice the distance, or any percentage from 0 through 200. Invalid values use 50;
 numeric values outside the range are clamped. Edit the file and reset the encounter to
 apply it without rebuilding. The camera follows the player at every setting. A development
@@ -112,3 +126,24 @@ at the lower left when reset is available. Launch without `--tekken-force` for t
 The host gesture state can be tested without game assets by building the
 `tekken_force_controls_test` target and running `ctest -R tekken_force_controls --output-on-failure`
 from the build directory.
+
+### Camera diagnosis
+
+Launch a development session with `TTT2_TF_CAMERA=stationary` to disable follow and
+freeze the native view, projection and combined matrix at the initial arena view.
+This diagnostic keeps the camera fixed through movement, combat, targeting and reset.
+Restart the process to leave the diagnostic or change its initial framing.
+`TTT2_TF_CAMERA=legacy` retains the previous two-axis raw-root follow for controlled
+comparison. Leave this variable unset for the corrected horizontal follow.
+
+Optional `TTT2_TF_CAMERA_TRACE=<absolute JSONL path>` records raw root/pose positions
+for follow-timing correlation, final native camera publications, and the actual c8-c11 vertex
+constants consumed by each distinct draw matrix/shader per rendered frame. It does
+not replace renderer constants. Trace files and captures are local diagnostics and
+must not be committed. Ordinary launches leave both environment variables unset.
+
+The Milestone 9 camera isolation and acceptance evidence is recorded in
+[the camera diagnosis notes](port/tools/tekken_force_camera_notes.md). Targeting/movement
+comparison changes are a separate step after the owner's camera playtest.
+The subsequent bounded-depth visibility pass is documented in
+[the visibility notes](port/tools/tekken_force_visibility_notes.md).
