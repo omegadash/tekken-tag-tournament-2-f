@@ -106,6 +106,8 @@ inline float BodySeparation(FloorPoint first, const BodyCore& a, FloorPoint seco
     return distance;
 }
 
+constexpr float kPoseLimit = 120.0f;
+
 // Resolve a residual pose overlap after the native model sweep. Try the
 // shortest route first, then slide diagonally if the crowd blocks it.
 template<class Clip>
@@ -126,7 +128,7 @@ inline FloorPoint ClearEnemyPose(FloorPoint player, const BodyCore& playerCore,
         if (best < 1.0f) break;
         const float scale = side == 0 ? 1.0f : 0.70710678f;
         const FloorPoint dir{(away.x - side * away.z) * scale, (away.z + side * away.x) * scale};
-        const float distance = std::min(120.0f, BodySeparation(player, playerCore, enemy, enemyCore, dir));
+        const float distance = std::min(kPoseLimit, BodySeparation(player, playerCore, enemy, enemyCore, dir));
         const auto point = clip(FloorPoint{enemy.x + dir.x * distance, enemy.z + dir.z * distance});
         const float left = remaining(point);
         if (left < best)
@@ -138,6 +140,45 @@ inline FloorPoint ClearEnemyPose(FloorPoint player, const BodyCore& playerCore,
     return result;
 }
 
+
+// If a guard lean pins one enemy against another, try translating the
+// contacting models together. Only commit a complete, unobstructed move.
+// Index zero is the player and never moves in this pass.
+template<size_t N, class Bodies, class Clamp>
+bool SlideCrowd(std::array<FloorPoint, N>& points, const std::array<FloorPoint, N>& starts,
+                const Bodies& bodies, const std::array<bool, N>& active, size_t index,
+                FloorPoint to, Clamp clamp)
+{
+    std::array<bool, N> moving{};
+    moving[index] = true;
+    const FloorPoint delta{to.x - points[index].x, to.z - points[index].z};
+    auto next = points;
+    bool added;
+    do
+    {
+        added = false;
+        for (size_t i = 1; i < N; ++i)
+        {
+            if (!moving[i]) continue;
+            const FloorPoint target{points[i].x + delta.x, points[i].z + delta.z};
+            const auto bounded = clamp(target);
+            if (std::hypot(target.x - bounded.x, target.z - bounded.z) > 0.01f ||
+                std::hypot(target.x - starts[i].x, target.z - starts[i].z) > kPoseLimit + 0.01f ||
+                BodyTravelFraction(points[i], target, bodies[i].core, points[0], bodies[0].core) < 1.0f)
+                return false;
+            next[i] = target;
+            for (size_t j = 1; j < N; ++j)
+                if (active[j] && !moving[j] &&
+                    BodyTravelFraction(points[i], target, bodies[i].core, points[j], bodies[j].core) < 1.0f)
+                {
+                    moving[j] = true;
+                    added = true;
+                }
+        }
+    } while (added);
+    points = next;
+    return true;
+}
 inline void ClampArenaDepth(float& x,float& z,float centerX,float centerZ,float rightX,float rightZ)
 {
     const float depth=-(x-centerX)*rightZ+(z-centerZ)*rightX;

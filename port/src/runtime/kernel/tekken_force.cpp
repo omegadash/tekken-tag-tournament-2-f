@@ -777,6 +777,9 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
     // leaving its gameplay root in place. Sweep that separate displacement
     // before publishing the model, using the same cores as floor movement.
     std::array<FloorPoint, kMaxEnemies + 1> visible{};
+    std::array<FloorPoint, kMaxEnemies + 1> requested{}, starts{};
+    std::array<uint32_t, kMaxEnemies + 1> poses{};
+    std::array<bool, kMaxEnemies + 1> active{};
     for (unsigned i = 0; i < visible.size(); ++i) visible[i] = g_bodyMotion[i].position;
     for (unsigned i = 0; i < visible.size(); ++i)
     {
@@ -785,6 +788,9 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
         const uint32_t pose = FighterPose(ctx, base, body.fighter);
         if (!pose) continue;
         const FloorPoint proposed{ReadFloat(base, pose + 48), ReadFloat(base, pose + 56)};
+        active[i] = true;
+        poses[i] = pose;
+        requested[i] = proposed;
         const FloorPoint start = visible[i];
         float travel = 1.0f;
         for (unsigned j = 0; j < visible.size(); ++j)
@@ -792,6 +798,7 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
                 travel = std::min(travel,
                     tekken_force::BodyTravelFraction(start, proposed, body.core, visible[j], g_bodyMotion[j].core));
         visible[i] = {std::lerp(start.x, proposed.x, travel), std::lerp(start.z, proposed.z, travel)};
+        starts[i] = visible[i];
         // The sweep blocks new penetration, but a guard or strike can already
         // have leaned into the player at the start of the model update.
         // Correct only the enemy pose, keeping the accepted walk roots intact.
@@ -810,9 +817,33 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
             };
             visible[i] = tekken_force::ClearEnemyPose(visible[0], g_bodyMotion[0].core, from, body.core, clip);
         }
-        if (visible[i].x != proposed.x || visible[i].z != proposed.z)
-            SetPoseFloorPosition(base, body.fighter, pose, visible[i].x, visible[i].z);
     }
+    // Wait for all model sweeps before trying to move a blocked group.
+    if (active[0])
+    {
+        const auto clamp = [](FloorPoint point) {
+            tekken_force::ClampArenaDepth(point.x, point.z, g_camera.centerX, g_camera.centerZ,
+                                          g_camera.rightX, g_camera.rightZ);
+            return point;
+        };
+        for (unsigned i = 1; i < visible.size(); ++i)
+        {
+            if (!active[i]) continue;
+            const auto from = visible[i];
+            const auto trySlide = [&](FloorPoint to) {
+                auto trial = visible;
+                return tekken_force::SlideCrowd(trial, starts, g_bodyMotion, active, i, clamp(to), clamp)
+                    ? trial[i] : from;
+            };
+            const auto best = tekken_force::ClearEnemyPose(visible[0], g_bodyMotion[0].core, from,
+                                                           g_bodyMotion[i].core, trySlide);
+            if (best.x != from.x || best.z != from.z)
+                tekken_force::SlideCrowd(visible, starts, g_bodyMotion, active, i, best, clamp);
+        }
+    }
+    for (unsigned i = 0; i < visible.size(); ++i)
+        if (active[i] && (visible[i].x != requested[i].x || visible[i].z != requested[i].z))
+            SetPoseFloorPosition(base, g_bodyMotion[i].fighter, poses[i], visible[i].x, visible[i].z);
 }
 
 float MoveApart(PPCContext& ctx, uint8_t* base, unsigned index,
@@ -1267,6 +1298,13 @@ PPC_FUNC(sub_823A70F0)
     GWrite32(base, settings + 4, 0);  // Action Settings 1: Stand
     GWrite32(base, settings + 8, 0);  // Action Settings 2: Off
     GWrite32(base, settings + 12, 5); // Action on the Floor: Stand Up
+
+    // TU3 HUD Information, in menu order. Keep the native health gauges.
+    GWrite32(base, settings + 56, 0); // Damage Info 1
+    GWrite32(base, settings + 60, 0); // Damage Info 2
+    GWrite32(base, settings + 64, 0); // Combo Info
+    GWrite32(base, settings + 68, 0); // Hit Info
+    GWrite32(base, settings + 72, 0); // Attack Properties
 
     // TU3's own Battle Position selector (sub_823AD198) stores 1 for Default
     // Position and sets the position-reset bit on the Practice controller.

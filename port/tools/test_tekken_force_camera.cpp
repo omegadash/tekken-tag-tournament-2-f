@@ -111,5 +111,19 @@ int main()
         [](FloorPoint p) { return p.z < 0 ? p : FloorPoint{}; });
     assert(slide.z < 0 && slide.x > 0);
     assert(tekken_force::BodySeparation({-800, 0}, leaning, slide, standing, {1,0}) < 1);
+    // Guard lean pins a defender against two others. A removed actor is ignored.
+    struct Actor { tekken_force::BodyCore core; };
+    const std::array<Actor,5> actors{{{leaning}, {standing}, {standing}, {standing}, {standing}}};
+    const std::array<bool,5> active{true,true,true,true,false};
+    const std::array<FloorPoint,5> starts{{{-780,0},{0,0},{720,0},{1440,0},{2160,0}}};
+    auto crowd = starts;
+    const auto edge = [](FloorPoint p) { return FloorPoint{std::min(1460.f,p.x),p.z}; };
+    assert(!tekken_force::SlideCrowd(crowd, starts, actors, active, 1, {70,0}, edge));
+    assert(crowd[1].x == 0 && crowd[2].x == 720 && crowd[3].x == 1440);
+    assert(tekken_force::SlideCrowd(crowd, starts, actors, active, 1, {70,0}, open));
+    assert(crowd[0].x == -780 && crowd[1].x == 70 && crowd[2].x == 790 &&
+           crowd[3].x == 1510 && crowd[4].x == 2160);
+    assert(!tekken_force::SlideCrowd(crowd, starts, actors, active, 1, {121,0}, open));
+    assert(!tekken_force::SlideCrowd(crowd, starts, actors, active, 1, {0,0}, open));
     std::puts("PASS dead zone, bounded camera acceleration, idle reference, once-per-tick follow and floor band");
 }
