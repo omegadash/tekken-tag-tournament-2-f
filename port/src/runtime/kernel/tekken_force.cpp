@@ -849,7 +849,9 @@ bool PlayerBlocksApproach(uint32_t enemy, uint32_t player, float dx, float dz, f
 {
     // Opponents still attack when the player core stops them just outside
     // the default strike trigger. Contact with another enemy does not count.
-    if (range >= 950.0f) return false;
+    // A leaning torso can stop the approach beyond 950 mm. Still require
+    // a blocked sweep against the player before allowing a contact strike.
+    if (range >= 1400.0f) return false;
     const auto* actor = FighterBody(enemy);
     const auto* target = FighterBody(player);
     if (!actor || !target) return false;
@@ -1096,15 +1098,17 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     float forward, across;
     if (ownsTurn || controller.entering)
     {
-        if (ownsTurn && (range <= kEnemyStrikeRange || PlayerBlocksApproach(enemy, player, x, z, range)))
+        const bool contact = ownsTurn && PlayerBlocksApproach(enemy, player, x, z, range);
+        if (ownsTurn && std::abs(depth) <= tekken_force::kStrikeDepthTolerance &&
+            (range <= kEnemyStrikeRange || contact))
         {
             controller.phase = EnemyPhase::Windup;
             controller.framesLeft = kEnemyWindup;
             return;
         }
-        const float approach = std::max(0.0f,range-kEnemyApproachGap)/std::max(1.0f,range);
-        forward = along * approach;
-        across = depth * approach;
+        const auto approach = tekken_force::ApproachOffset(along, depth, kEnemyApproachGap, contact);
+        forward = ownsTurn ? approach.x : along;
+        across = ownsTurn ? approach.z : depth;
     }
     else
     {
@@ -1115,10 +1119,9 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
         if (range < 900.0f && !controller.disengageFrames) return;
         // Stagger the screen columns as well as the floor quadrants, so the
         // waiting fighters do not form two overlapping silhouettes.
-        constexpr float alongSlots[] = {-1900.0f,1900.0f,-800.0f,800.0f};
-        constexpr float depthSlots[] = {-800.0f,800.0f,1900.0f,-1900.0f};
-        const float waitAlong = alongSlots[index];
-        const float waitDepth = depthSlots[index];
+        const float playerDepth = FloorDepth(ReadFloat(base, player) - g_camera.centerX,
+                                              ReadFloat(base, player + 8) - g_camera.centerZ);
+        const auto [waitAlong, waitDepth] = tekken_force::WaitingOffset(index, playerDepth);
         forward = along + waitAlong;
         across = depth + waitDepth;
         // Orbit toward a free quadrant instead of crossing through the player.
@@ -1133,7 +1136,7 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
         else if (range < 2600.0f && std::abs(turn) > .25f)
         {
             const float direction = turn > 0.0f ? 1.0f : -1.0f;
-            const float radial = std::clamp(2060.0f-range,-180.0f,180.0f);
+            const float radial = std::clamp(std::hypot(waitAlong,waitDepth)-range,-180.0f,180.0f);
             forward = (-depth/range)*direction*650.0f + (-along/range)*radial;
             across = (along/range)*direction*650.0f + (-depth/range)*radial;
         }
@@ -1916,9 +1919,11 @@ PPC_FUNC(sub_82303BB0)
     GWrite32(base, fighter + 2052, 0);
 }
 
-// The host overlay only hides the automated select flow. Enemy gauges use native HUD sprites.
+// The overlay adds target indicators. The gauges themselves use native HUD sprites.
 namespace {
 std::atomic<bool> g_blank{ false };
+constexpr float GaugeX(unsigned index) { return 92.0f + 294.0f * index; }
+constexpr float kGaugeY = 672.0f;
 }
 
 void TekkenForceBlankScreen(bool on)
@@ -1937,6 +1942,21 @@ void TekkenForcePublishOverlay(uint8_t* base)
     else if (InPractice(base) && g_camera.ready && !g_controls.freeMovement && g_target && !Defeated(base, g_target) &&
              GRead32(base, g_target + kOnStage) && !Defeated(base, PlayerFighter(base)))
     {
+        // Use the same live target as the arrow, even when it projects off screen.
+        // Gauge order follows Enemies(), not the native fighter slot number.
+        if (g_fullRoster)
+        {
+            const auto enemies = Enemies(base);
+            for (unsigned i = 0; i < enemies.size(); ++i)
+            {
+                if (enemies[i] != g_target) continue;
+                const float x = GaugeX(i) + 8.0f;
+                const float y = kGaugeY + 28.0f;
+                rects.push_back({(x-2)/1280, (y-2)/720, 200.f/1280, 8.f/720, .03f,.03f,.03f});
+                rects.push_back({x/1280, y/720, 196.f/1280, 4.f/720, 1.f,.82f,.06f});
+                break;
+            }
+        }
         const auto& eye = g_camera.eye;
         const auto& target = g_camera.target;
         std::array<float, 3> forward{ target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
@@ -2244,6 +2264,46 @@ PPC_FUNC(sub_82314EA0)
     }
 }
 
+// TU3's Force encounter uses Practice for the fight. Skip only the damage
+// panel and the position shortcut renderer, leaving their inputs intact.
+extern "C" PPC_FUNC(__imp__sub_823ADEE8);
+PPC_FUNC(sub_823ADEE8)
+{
+    if (ctx.lr == 0x823AE3ACu && InPractice(base) && g_camera.ready) return;
+    __imp__sub_823ADEE8(ctx, base);
+}
+
+extern "C" PPC_FUNC(__imp__sub_82417D68);
+PPC_FUNC(sub_82417D68)
+{
+    if (ctx.lr == 0x82418280u && InPractice(base) && g_camera.ready) return;
+    __imp__sub_82417D68(ctx, base);
+}
+
+extern "C" PPC_FUNC(__imp__sub_8237ECB0);
+PPC_FUNC(sub_8237ECB0)
+{
+    // This HUD call formats the profile name. Substitute the fighter string
+    // for this draw only. Use the roster ID (+84). The fighting profile
+    // (+80) may be shared, and outfit IDs (+88) are not in roster order.
+    if (ctx.lr == 0x823D23D0u && InPractice(base) && g_camera.ready)
+    {
+        const uint32_t player = PlayerFighter(base);
+        const uint32_t id = player ? GRead32(base, player + 84) : 59;
+        const uint32_t name = id < 59 ? GRead32(base, 0x82DD1DE0u + id * 4) : 0;
+        if (name && GRead8(base, name))
+        {
+            const uint32_t argument = ctx.r1.u32 + 92;
+            const uint32_t profile = GRead32(base, argument);
+            GWrite32(base, argument, name);
+            __imp__sub_8237ECB0(ctx, base);
+            GWrite32(base, argument, profile);
+            return;
+        }
+    }
+    __imp__sub_8237ECB0(ctx, base);
+}
+
 PPC_FUNC(sub_822A8160)
 {
     const uint32_t sprite = ctx.r3.u32;
@@ -2267,8 +2327,8 @@ PPC_FUNC(sub_822A8160)
         }
         const float localX = g_gaugeMirrored ?
             g_gaugeOriginX + g_gaugeWidth - ReadFloat(base, sprite) : ReadFloat(base, sprite) - g_gaugeOriginX;
-        WriteFloat(base, sprite, 92.0f + 294.0f * g_drawingEnemyGauge + localX * 0.48f);
-        WriteFloat(base, sprite + 4, 672.0f + (ReadFloat(base, sprite + 4) - g_gaugeOriginY) * 0.60f);
+        WriteFloat(base, sprite, GaugeX(g_drawingEnemyGauge) + localX * 0.48f);
+        WriteFloat(base, sprite + 4, kGaugeY + (ReadFloat(base, sprite + 4) - g_gaugeOriginY) * 0.60f);
         WriteFloat(base, sprite + 32, ReadFloat(base, sprite + 32) * (g_gaugeMirrored ? -0.48f : 0.48f));
         WriteFloat(base, sprite + 36, ReadFloat(base, sprite + 36) * 0.60f);
     }

@@ -13,6 +13,26 @@ constexpr float kCameraAimHeight = 700.0f;
 constexpr float kBodyContactDistance = 420.0f;
 
 struct FloorPoint { float x, z; };
+
+// Camera-relative offsets from the player. Keep the destination reachable
+// even when the player is at the front or back edge of the arena.
+inline FloorPoint WaitingOffset(unsigned index, float playerDepth)
+{
+    constexpr FloorPoint slots[] = {{-2200,-650},{2200,650},{-1100,800},{1100,-800}};
+    const auto slot = slots[index];
+    return {slot.x, std::clamp(playerDepth + slot.z, -kArenaHalfDepth, kArenaHalfDepth) - playerDepth};
+}
+
+constexpr float kStrikeDepthTolerance = 180.0f;
+inline FloorPoint ApproachOffset(float along, float depth, float gap, bool contact)
+{
+    // At body contact, slide around the player instead of pushing inward.
+    // Retain the current side, including a deterministic choice at zero.
+    const float side = along < 0 ? -1.0f : 1.0f;
+    if (contact && std::abs(depth) > kStrikeDepthTolerance)
+        return {-side * std::abs(depth), std::copysign(std::abs(along), depth)};
+    return {along - side * gap, depth};
+}
 struct BodySphere
 {
     FloorPoint offset{};

@@ -7,6 +7,23 @@
 int main()
 {
     using tekken_force::HorizontalCameraFollow;
+    for (float edge : {-900.f, 0.f, 900.f})
+        for (unsigned i = 0; i < 4; ++i)
+        {
+            const auto slot = tekken_force::WaitingOffset(i, edge);
+            assert(std::abs(edge + slot.z) <= tekken_force::kArenaHalfDepth);
+            for (unsigned j = 0; j < i; ++j)
+                assert(std::abs(slot.x - tekken_force::WaitingOffset(j, edge).x) >= 1100.f);
+        }
+    for (float along : {-600.f, 0.f, 600.f})
+        for (float depth : {-500.f, 500.f})
+        {
+            auto slide = tekken_force::ApproachOffset(along, depth, 645, true);
+            assert(slide.x * along + slide.z * depth == 0);
+            assert(slide.z * depth >= 0 && slide.x != 0);
+            auto walk = tekken_force::ApproachOffset(along, depth, 645, false);
+            assert(walk.z == depth && std::abs(along - walk.x) == 645);
+        }
     HorizontalCameraFollow camera;
     camera.Reset(0);
     camera.ObserveWalk(0,600);
