@@ -1143,14 +1143,13 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
         controller.phase = EnemyPhase::Recover;
         controller.framesLeft = kEnemyRecovery;
         controller.strikePending = true;
-        g_turnFrames = 0;
         return;
     }
     float forward, across;
     if (ownsTurn || controller.entering)
     {
         const bool contact = ownsTurn && PlayerBlocksApproach(enemy, player, x, z, range);
-        if (ownsTurn && std::abs(depth) <= tekken_force::kStrikeDepthTolerance &&
+        if (ownsTurn && tekken_force::StrikeAligned(depth) &&
             (range <= kEnemyStrikeRange || contact))
         {
             controller.phase = EnemyPhase::Windup;
@@ -1819,6 +1818,17 @@ PPC_FUNC(sub_823AC118)
         enemy.strikePending = false;
         const uint32_t player = PlayerFighter(base);
         if (!player || Defeated(base, player)) return;
+        // The player can change lanes during windup. Keep the same turn
+        // deadline and approach again before committing an off-axis jab.
+        const float depth = FloorDepth(ReadFloat(base, player) - ReadFloat(base, fighter),
+                                       ReadFloat(base, player + 8) - ReadFloat(base, fighter + 8));
+        if (!tekken_force::StrikeAligned(depth))
+        {
+            enemy.phase = EnemyPhase::Approach;
+            enemy.framesLeft = 0;
+            return;
+        }
+        g_turnFrames = 0;
         FaceForStrike(base, fighter, player);
         if (fighter == kPracticeExtra)
         {

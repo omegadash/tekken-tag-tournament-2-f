@@ -24,6 +24,12 @@ int main()
             auto walk = tekken_force::ApproachOffset(along, depth, 645, false);
             assert(walk.z == depth && std::abs(along - walk.x) == 645);
         }
+    for (float sign : {-1.f, 1.f})
+    {
+        assert(tekken_force::StrikeAligned(sign * 180.f));
+        assert(!tekken_force::StrikeAligned(sign * 182.5f));
+        assert(!tekken_force::StrikeAligned(sign * 289.8f));
+    }
     HorizontalCameraFollow camera;
     camera.Reset(0);
     camera.ObserveWalk(0,600);
@@ -125,5 +131,21 @@ int main()
            crowd[3].x == 1510 && crowd[4].x == 2160);
     assert(!tekken_force::SlideCrowd(crowd, starts, actors, active, 1, {121,0}, open));
     assert(!tekken_force::SlideCrowd(crowd, starts, actors, active, 1, {0,0}, open));
+    // A tight crowd can leave only a sideways path open.
+    const auto sideways = ClearEnemyPose({-844,0}, leaning, {0,0}, standing,
+        [](FloorPoint p) { return p.x == 0 ? p : FloorPoint{}; });
+    assert(sideways.x == 0 && std::abs(sideways.z) <= tekken_force::kPoseLimit);
+    assert(std::hypot(714.f, sideways.z) >= 719.99f);
+    // At the depth boundary a diagonal correction loses its depth component.
+    // The remaining horizontal move must still clear the two 360 mm spheres.
+    const auto boundary = [](FloorPoint p) { return FloorPoint{p.x, std::min(p.z, 900.f)}; };
+    for (float sign : {-1.f, 1.f})
+    {
+        const FloorPoint player{-sign * 130, 205};
+        const auto corrected = ClearEnemyPose(player, standing, {0,900}, standing, boundary);
+        assert(corrected.z == 900 && sign * corrected.x > 0);
+        assert(std::hypot(corrected.x - player.x, corrected.z - player.z) >= 719.99f);
+        assert(std::abs(corrected.x) <= tekken_force::kPoseLimit);
+    }
     std::puts("PASS dead zone, bounded camera acceleration, idle reference, once-per-tick follow and floor band");
 }

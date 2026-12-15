@@ -24,6 +24,11 @@ inline FloorPoint WaitingOffset(unsigned index, float playerDepth)
 }
 
 constexpr float kStrikeDepthTolerance = 180.0f;
+inline bool StrikeAligned(float depth)
+{
+    return std::abs(depth) <= kStrikeDepthTolerance;
+}
+
 inline FloorPoint ApproachOffset(float along, float depth, float gap, bool contact)
 {
     // At body contact, slide around the player instead of pushing inward.
@@ -123,11 +128,8 @@ inline FloorPoint ClearEnemyPose(FloorPoint player, const BodyCore& playerCore,
     };
     float best = remaining(enemy);
     FloorPoint result = enemy;
-    for (float side : {0.0f, 1.0f, -1.0f})
-    {
-        if (best < 1.0f) break;
-        const float scale = side == 0 ? 1.0f : 0.70710678f;
-        const FloorPoint dir{(away.x - side * away.z) * scale, (away.z + side * away.x) * scale};
+    const auto attempt = [&](FloorPoint dir) {
+        if (best < 1.0f) return;
         const float distance = std::min(kPoseLimit, BodySeparation(player, playerCore, enemy, enemyCore, dir));
         const auto point = clip(FloorPoint{enemy.x + dir.x * distance, enemy.z + dir.z * distance});
         const float left = remaining(point);
@@ -136,6 +138,22 @@ inline FloorPoint ClearEnemyPose(FloorPoint player, const BodyCore& playerCore,
             best = left;
             result = point;
         }
+    };
+    attempt(away);
+    constexpr float diagonal = 0.70710678f;
+    attempt({(away.x - away.z) * diagonal, (away.z + away.x) * diagonal});
+    attempt({(away.x + away.z) * diagonal, (away.z - away.x) * diagonal});
+
+    // Clamping a diagonal at the arena edge can shorten its useful travel.
+    // Solve along the actual slide from the same origin, keeping the cap.
+    if (best >= 1.0f)
+    {
+        const float x = result.x - enemy.x, z = result.z - enemy.z;
+        const float moved = std::hypot(x, z);
+        if (moved > 0.01f && moved < kPoseLimit) attempt({x / moved, z / moved});
+        // A packed group can leave only a sideways route open.
+        attempt({-away.z, away.x});
+        attempt({away.z, -away.x});
     }
     return result;
 }
