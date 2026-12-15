@@ -4,7 +4,7 @@
 // select controller). This file drives that screen the way a player would, through the port's synthetic presses:
 //   * the TAG / SOLO window is answered (TAG: the roster actors need the second slot of each side), and the player's own
 //     pick is the only thing they see;
-//   * the three reserve and CPU slots use the roster's Combot and the stage is Tulip Festival;
+//   * two Combots and the boss are picked for Tulip Festival. Practice supplies the third Combot;
 //   * the screen is held black from the moment the player has picked until the match is on, so no other select or stage
 //     screen shows (TekkenForceBlankScreen: an overlay rectangle).
 // The cursors, the grids and the pick rules are the game's: a side may not take a fighter twice, so the Combot's bit is
@@ -12,10 +12,12 @@
 #include "kernel_shared.h"
 #include "online_2v2.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 #include <string>
 
 void TekkenForceBlankScreen(bool on);          // tekken_force.cpp
@@ -96,9 +98,27 @@ uint16_t GridStep(uint8_t* base, uint32_t grid, int from, int to)
 
 enum Phase { kOff, kWindow, kUser, kPartner, kCpuLead, kCpuPartner, kStage, kDone, kGaveUp };
 Phase g_phase = kOff;
+std::atomic<bool> g_pickingRoster{false};
 bool g_wasSelecting = false;
 int64_t g_pressAt = 0, g_phaseAt = 0;
 int g_stageConfirmed = 0;
+int g_boss = 0;
+std::atomic<unsigned> g_costume{0};
+
+void RollBoss(uint8_t* base, uint32_t grid)
+{
+    // Restrict the draw to standard fighters with two native costumes.
+    static std::mt19937 rng(std::random_device{}());
+    unsigned count = 0;
+    for (int id = 0; id < kCombot; ++id)
+    {
+        if (id == 18 || id == 40 || id == 41 || id == 44) continue; // Mimic and boss characters.
+        if (GridCell(base, grid, 0, id) < 0) continue;
+        if (std::uniform_int_distribution<unsigned>(1, ++count)(rng) == 1) g_boss = id;
+    }
+    g_costume = std::uniform_int_distribution<unsigned>(0, 1)(rng);
+    if (Diag()) std::fprintf(stderr, "[tf-select] boss=%d costume=%u\n", g_boss, g_costume.load() + 1);
+}
 
 void Press(uint16_t buttons)
 {
@@ -117,18 +137,18 @@ void PressTag(uint16_t toward)
 void SetPhase(Phase p)
 {
     g_phase = p;
+    g_pickingRoster.store(p >= kPartner && p < kDone, std::memory_order_relaxed);
     g_phaseAt = Ms();
     g_tagStep = 0;
     if (Diag()) std::fprintf(stderr, "[tf-select] phase %d\n", int(p));
 }
 
-// One Combot pick on a side's cursor: go to its cell, give the side's free list the bit back, confirm.
-void PickCombot(uint8_t* base, uint32_t controller, uint32_t cursor, int64_t now)
+void PickEnemy(uint8_t* base, uint32_t controller, uint32_t cursor, int64_t now, int id = kCombot)
 {
-    const int target = GridCell(base, GRead32(base, controller + 76), 0, kCombot);
+    const int target = GridCell(base, GRead32(base, controller + 76), 0, id);
     if (target < 0) return;
-    constexpr int kBit = kCombot - 32;
-    GWrite32(base, cursor + kFreeHigh, GRead32(base, cursor + kFreeHigh) | (1u << kBit));
+    if (id == kCombot)
+        GWrite32(base, cursor + kFreeHigh, GRead32(base, cursor + kFreeHigh) | (1u << (kCombot - 32)));
     if (now - g_pressAt < 140) return;
     const int cell = int32_t(GRead32(base, cursor + kCell));
     if (cell != target)
@@ -139,6 +159,9 @@ void PickCombot(uint8_t* base, uint32_t controller, uint32_t cursor, int64_t now
     Press(kA);
 }
 }
+
+bool TekkenForcePickingRoster() { return g_pickingRoster.load(std::memory_order_relaxed); }
+unsigned TekkenForceBossCostume() { return g_costume; }
 
 void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
 {
@@ -202,7 +225,7 @@ void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
     if (g_phase >= kPartner && g_phase < kDone && now - g_phaseAt > 25000)
     {
         std::fprintf(stderr, "[tf-select] gave up in phase %d\n", int(g_phase));
-        g_phase = kGaveUp;
+        SetPhase(kGaveUp);
         TekkenForceBlankScreen(false);
     }
 
@@ -226,23 +249,24 @@ void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
         if (GRead32(base, s0 + kPicks) >= 1)
         {
             TekkenForceBlankScreen(true);
+            RollBoss(base, GRead32(base, c + 76));
             SetPhase(kPartner);
         }
         break;
     case kPartner:
         if (GRead32(base, s0 + kPicks) >= 2) { SetPhase(kCpuLead); break; }
         if (GRead32(base, s0 + kPicks) == 1 && GRead32(base, s0 + kTurn) == 1 && GRead32(base, s0 + kState) == kPicking)
-            PickCombot(base, c, s0, now);
+            PickEnemy(base, c, s0, now);
         break;
     case kCpuLead:
         if (GRead32(base, s1 + kPicks) >= 1) { SetPhase(kCpuPartner); break; }
         if (GRead32(base, s1 + kState) == kSideOnePlayStyleWindow && now - g_pressAt > 450) PressTag(kLeft);
-        else if (GRead32(base, s1 + kState) == kSideOnePicking) PickCombot(base, c, s1, now);
+        else if (GRead32(base, s1 + kState) == kSideOnePicking) PickEnemy(base, c, s1, now);
         break;
     case kCpuPartner:
         if (GRead32(base, s1 + kPicks) >= 2) { SetPhase(kStage); break; }
         if (GRead32(base, s1 + kPicks) == 1 && GRead32(base, s1 + kState) == kSideOnePicking)
-            PickCombot(base, c, s1, now);
+            PickEnemy(base, c, s1, now, g_boss);
         break;
     case kStage:
         if (GRead32(base, c + kStagePhase) == 1 && now - g_pressAt > 160)

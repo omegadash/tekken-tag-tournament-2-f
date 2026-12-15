@@ -28,6 +28,8 @@
 #include <windows.h>
 void DiagNameThread(const wchar_t* name);   // kernel_thread.cpp (TEST ONLY)
 #include <Xinput.h>
+
+bool TekkenForcePickingRoster();
 // The online 2v2 controller code's names for the XInput structures.
 using XboxPadState = XINPUT_STATE;
 using XboxPadData = XINPUT_GAMEPAD;
@@ -1100,7 +1102,12 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
                 state.Gamepad = XboxPadData{};
                 state.Gamepad.wButtons = kept | SynthButtons(0, elapsedMs);
             }
-            else state.Gamepad.wButtons |= SynthButtons(0, elapsedMs);
+            else
+            {
+                // A held direction or repeated confirm must not override the hidden boss or stage pick.
+                if (TekkenForcePickingRoster()) state.Gamepad = XboxPadData{};
+                state.Gamepad.wButtons |= SynthButtons(0, elapsedMs);
+            }
         }
         // A 2v2 partner's character select (online2v2::PartnerSelectRemap): its own controller picks the second character
         // (user 1); user 0, the first player, gets only the presses that mirror its leader's pick.

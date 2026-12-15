@@ -5,6 +5,8 @@
 #include "tekken_force_camera_diagnostics.h"
 #include "tekken_force_camera_follow.h"
 #include "tekken_force_arena.h"
+#include "tekken_force_stage.h"
+#include "tekken_force_stage_hud.h"
 #include <algorithm>
 #include <vector>
 #include <unordered_map>
@@ -93,10 +95,13 @@ extern "C" PPC_FUNC(__imp__sub_82314EA0);
 void TekkenForceBlankScreen(bool on);
 void TekkenForcePublishOverlay(uint8_t* base);
 
+unsigned TekkenForceBossCostume();
+
 namespace {
 constexpr uint32_t kBattleState = 0x82EAC03Cu;
 constexpr uint32_t kPracticeState = 21;
 constexpr uint32_t kPracticeSettings = 0x82DD5F48u;
+constexpr uint32_t kPracticeFlags = 0x82DD6034u;
 constexpr uint32_t kFighterTable = 0x82E88878u;
 constexpr uint32_t kPracticeExtra = 0x82EA71A0u;
 constexpr uint32_t kFifthFighterSlot = kFighterTable + 4 * sizeof(uint32_t);
@@ -169,6 +174,7 @@ struct EnemyController
     EnemyPhase phase = EnemyPhase::Recover;
     unsigned framesLeft = kEnemyStartDelay;
     bool strikePending = false;
+    uint64_t followupTick = 0;
     bool walking = false;
     unsigned defeatedFrames = 0;
     bool entering = true;
@@ -192,6 +198,9 @@ thread_local bool g_firstGaugeSprite = false;
 thread_local float g_gaugeOriginX = 0.0f, g_gaugeOriginY = 0.0f, g_gaugeWidth = 0.0f;
 bool g_spawnPartner = true;
 bool g_fullRoster = false;
+tekken_force::Stage g_stage;
+tekken_force::FloorPoint g_pickup{};
+bool g_hasPickup = false;
 bool g_runningNativePairs = false;
 uint32_t g_reassignedReserve = 0;
 uint32_t g_reserveInput = 0;
@@ -278,8 +287,8 @@ uint32_t EnemyPartner(uint8_t* base)
     if (side > 1) return 0;
     const uint32_t lead = GRead32(base, kFighterTable + side * 4);
     const uint32_t reserve = lead ? GRead32(base, lead + kPartner) : 0;
-    // Practice marks duplicate CPU picks as Solo even when both actors were loaded separately.
-    return LoadedCombot(base, reserve) ? reserve : 0;
+    // The CPU reserve is the preloaded boss, with its own native moveset.
+    return reserve && GRead32(base, reserve + 136) ? reserve : 0;
 }
 
 uint32_t PlayerLead(uint8_t* base)
@@ -348,6 +357,8 @@ void ResetControllers(uint8_t* base)
     }
     g_spawnPartner = true;
     g_fullRoster = false;
+    g_stage = {};
+    g_hasPickup = false;
     g_motion = {};
     g_entryMotion = {};
     g_walkMotion = {};
@@ -440,6 +451,10 @@ bool NativeWalk(uint8_t* base, uint32_t fighter)
                move == table + kCombotWalkMove * kMoveSize || move == table + kCombotWalkLoop * kMoveSize;
     }
     const char* name = MoveName(base, move);
+    // A roster boss can transition from a dash into its native run while
+    // entering. Keep applying stage motion through the loop (e.g. Eddy).
+    if (g_fullRoster && g_stage.Boss() && fighter == EnemyPartner(base) &&
+        tekken_force::BossRun(name)) return true;
     return LinearWalkName(name) || std::strstr(name, "sDASH");
 }
 
@@ -539,7 +554,7 @@ uint32_t AttackTarget(uint8_t* base, uint32_t player, int horizontal, int depth)
     const float inputLength = std::hypot(float(horizontal), float(depth));
     for (const uint32_t enemy : Enemies(base))
     {
-        if (!enemy || Defeated(base, enemy)) continue;
+        if (!enemy || Defeated(base, enemy) || !GRead32(base, enemy + kOnStage)) continue;
         const float x = ReadFloat(base, enemy) - ReadFloat(base, player);
         const float z = ReadFloat(base, enemy + 8) - ReadFloat(base, player + 8);
         const float across = FloorDepth(x, z);
@@ -1054,7 +1069,7 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
         g_enemies[g_attackOwner].disengageFrames = 90;
         g_nextAttacker = (unsigned(g_attackOwner) + 1) % kMaxEnemies;
         g_attackOwner = -1;
-        g_attackPause = 24;
+        g_attackPause = 24 - 3 * g_stage.wave;
     }
     if (g_attackPause) { --g_attackPause; return; }
     if (Defeated(base, player) || GRead8(base, player + kPosture) >= kFirstDownedPosture) return;
@@ -1141,7 +1156,7 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     {
         if (controller.framesLeft && --controller.framesLeft) return;
         controller.phase = EnemyPhase::Recover;
-        controller.framesLeft = kEnemyRecovery;
+        controller.framesLeft = kEnemyRecovery - 5 * g_stage.wave;
         controller.strikePending = true;
         return;
     }
@@ -1153,7 +1168,7 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
             (range <= kEnemyStrikeRange || contact))
         {
             controller.phase = EnemyPhase::Windup;
-            controller.framesLeft = kEnemyWindup;
+            controller.framesLeft = kEnemyWindup - g_stage.wave;
             return;
         }
         const auto approach = tekken_force::ApproachOffset(along, depth, kEnemyApproachGap, contact);
@@ -1308,7 +1323,6 @@ PPC_FUNC(sub_823A70F0)
     // TU3's own Battle Position selector (sub_823AD198) stores 1 for Default
     // Position and sets the position-reset bit on the Practice controller.
     constexpr uint32_t kBattlePosition = 24;
-    constexpr uint32_t kPracticeFlags = 0x82DD6034u;
     constexpr uint32_t kPositionReset = 0x00200000u;
     GWrite32(base, settings + kBattlePosition, 1);
     GWrite32(base, kPracticeFlags, GRead32(base, kPracticeFlags) | kPositionReset);
@@ -1615,6 +1629,98 @@ PPC_FUNC(sub_822E31C8)
     CallOnFighter(ctx, base, __imp__sub_822E2B40, kPracticeExtra);
 }
 
+float StageAlong(uint8_t* base, uint32_t player)
+{
+    return (ReadFloat(base, player) - g_camera.centerX) * g_camera.rightX +
+           (ReadFloat(base, player + 8) - g_camera.centerZ) * g_camera.rightZ;
+}
+
+void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
+                 const std::array<uint32_t, kMaxEnemies>& enemies)
+{
+    const float along = StageAlong(base, player);
+    const auto previous = g_stage.phase;
+    unsigned spawn = 0;
+    if (g_spawnPartner)
+    {
+        g_stage.Begin();
+        spawn = g_stage.active;
+        GWrite32(base, enemies[0] + kSolo, 0);
+        GWrite32(base, enemies[1] + kSolo, 0);
+        g_reassignedReserve = enemies[2];
+        g_reserveInput = GRead32(base, enemies[2] + kUsesCpuInput);
+        g_reserveTeam = GRead32(base, enemies[2] + kTeam);
+        g_spawnPartner = false;
+    }
+    else
+    {
+        unsigned removed = 0;
+        for (unsigned i = 0; i < enemies.size(); ++i)
+            if (Defeated(base, enemies[i]) && !GRead32(base, enemies[i] + kOnStage))
+                removed |= 1u << i;
+        spawn = g_stage.Tick(along, removed, Defeated(base, player));
+        if (g_stage.dropSlot >= 0)
+        {
+            g_pickup = FloorPosition(base, enemies[g_stage.dropSlot]);
+            g_stage.dropSlot = -1;
+            g_hasPickup = true;
+        }
+    }
+    if (spawn && previous == tekken_force::Phase::Advance) g_hasPickup = false;
+    if (g_hasPickup && !g_stage.Finished())
+    {
+        const auto p = FloorPosition(base, player);
+        const uint32_t hp = GRead32(base, player + kLife);
+        const uint32_t full = GRead32(base, player + 108);
+        if (hp && hp < full && std::hypot(p.x - g_pickup.x, p.z - g_pickup.z) <= 550.f)
+        {
+            const uint32_t healed = std::min(full, hp + (30u << 16));
+            GWrite32(base, player + kLife, healed);
+            GWrite32(base, player + kLife + 4, std::max(healed, GRead32(base, player + kLife + 4)));
+            g_hasPickup = false;
+        }
+    }
+    if (previous != g_stage.phase)
+    {
+        g_attackOwner = -1;
+        g_attackPause = kEnemyStartDelay;
+        g_turnFrames = g_nextAttacker = 0;
+        g_target = 0;
+        g_controls = {};
+        g_controls.freeMovement = g_stage.phase == tekken_force::Phase::Advance;
+        g_targetAction = tekken_force::TargetAction::None;
+    }
+    for (unsigned i = 0; i < enemies.size(); ++i)
+    {
+        const uint32_t enemy = enemies[i];
+        if (!g_stage.Active(i)) GWrite32(base, enemy + kOnStage, 0);
+        if (!(spawn & (1u << i))) continue;
+        g_enemies[i] = {};
+        g_motion[i + 1] = {};
+        g_walkMotion[i + 1] = {};
+        g_entryMotion[i] = {};
+        g_bodyMotion[i + 1] = {};
+        const float projection = std::max(0.5f, ReadFloat(base, RenderCamera(base) + kProjectionOffset));
+        const float offscreen = tekken_force::kCameraBaseDistance * g_camera.pullback / projection + 2600.f;
+        const float side = i == 0 ? -1.f : 1.f;
+        const float depth = i == 2 ? 800.f : i == 3 ? -650.f : 0.f;
+        ActivateEnemy(ctx, base, enemy, player, along + side * (offscreen + (i == 2 ? 1400.f : 0.f)), depth);
+        const unsigned hp = g_stage.Boss() ? 300 : 90 + 25 * g_stage.wave;
+        GWrite32(base, enemy + 108, hp << 16);
+        CallOnFighter(ctx, base, __imp__sub_824D0D58, enemy + kLife - 4);
+        if (enemy == kPracticeExtra)
+        {
+            const uint32_t models = GRead32(base, kFighterModels);
+            if (models) CallOnFighter(ctx, base, __imp__sub_82446208, models, 4);
+        }
+    }
+    if ((spawn || previous != g_stage.phase) && std::getenv("TTT2_TF_DIAG"))
+        std::fprintf(stderr, "[tf-stage] wave=%u phase=%d active=%u spawn=%u ko=%u hp=%u\n",
+                     g_stage.wave + 1, int(g_stage.phase), g_stage.active, spawn,
+                     g_stage.defeated, GRead32(base, player + kLife) >> 16);
+    if (spawn) SaveBodyPositions(base);
+}
+
 // Resolve custom movement before the guest prepares this frame's hit volumes.
 PPC_FUNC(sub_82320AC8)
 {
@@ -1631,45 +1737,18 @@ PPC_FUNC(sub_82320AC8)
             ResolveNativeBodyMotion(ctx, base);
             if (!NativeDuelLocomotion()) ReconcileWalk(ctx, base, player, g_motion[0]);
             ConstrainArenaDepth(ctx,base,player);
-            if (g_spawnPartner && enemies[1])
-            {
-                const float offsetX = ReadFloat(base, player) - g_camera.centerX;
-                const float offsetZ = ReadFloat(base, player + 8) - g_camera.centerZ;
-                const float originAlong = offsetX * g_camera.rightX + offsetZ * g_camera.rightZ;
-                const float originDepth = FloorDepth(offsetX, offsetZ);
-                const uint32_t camera = RenderCamera(base);
-                const float projection = std::max(0.5f, ReadFloat(base, camera + kProjectionOffset));
-                const float offscreen = tekken_force::kCameraBaseDistance * g_camera.pullback / projection + 2600.0f;
-                ActivateEnemy(ctx, base, enemies[0], player, originAlong - offscreen, originDepth - 1400.0f);
-                ActivateEnemy(ctx, base, enemies[1], player, originAlong + offscreen, originDepth + 1400.0f);
-                if (g_fullRoster)
-                {
-                    GWrite32(base, enemies[0] + kSolo, 0);
-                    GWrite32(base, enemies[1] + kSolo, 0);
-                    g_reassignedReserve = enemies[2];
-                    g_reserveInput = GRead32(base, enemies[2] + kUsesCpuInput);
-                    g_reserveTeam = GRead32(base, enemies[2] + kTeam);
-                    ActivateEnemy(ctx, base, enemies[2], player, originAlong - offscreen - 1200.0f, originDepth + 2400.0f);
-                    ActivateEnemy(ctx, base, enemies[3], player, originAlong + offscreen + 1200.0f, originDepth - 2400.0f);
-                    // Practice loads a fifth skeleton outside the roster's attachment pass.
-                    // Hide unused Combot attachments on its own model after spawn/reset.
-                    const uint32_t models = GRead32(base, kFighterModels);
-                    if (models) CallOnFighter(ctx, base, __imp__sub_82446208, models, 4);
-                }
-                g_spawnPartner = false;
-                SaveBodyPositions(base);
-            }
+            if (g_fullRoster) UpdateStage(ctx, base, player, enemies);
             UpdateTarget(base, player);
             if (!g_controls.depthMotion || g_controls.freeMovement) g_stepDirection = 0;
-            if (!Defeated(base,player) && CanWalk(base,player)) MovePlayer(ctx,base,player);
+            if (!g_stage.Finished() && !Defeated(base,player) && CanWalk(base,player)) MovePlayer(ctx,base,player);
             TekkenForceTraceCamera("follow-input",base,RenderCamera(base),player,g_cameraTick,
                 g_camera.eye.data(),g_camera.target.data());
             if (TekkenForceLegacyCamera()) UpdateCameraFollow(base);
-            ScheduleAttack(base, player, enemies);
+            if (!g_stage.Finished()) ScheduleAttack(base, player, enemies);
             for (unsigned i = 0; i < enemies.size(); ++i)
             {
                 const uint32_t enemy = enemies[i];
-                if (!enemy) continue;
+                if (!enemy || !GRead32(base, enemy + kOnStage)) continue;
                 if (g_entryMotion[i].fighter == enemy && g_enemies[i].entering &&
                     GRead32(base, enemy + kLife) == g_enemies[i].entryLife)
                 {
@@ -1809,10 +1888,23 @@ PPC_FUNC(sub_823AC118)
         if (ExtraInMove(base, kCombotFaceUp)) CallOnFighter(ctx, base, __imp__sub_823165C8, fighter, kCombotRiseFaceUp);
         if (ExtraInMove(base, kCombotFaceDown)) CallOnFighter(ctx, base, __imp__sub_823165C8, fighter, kCombotRiseFaceDown);
     }
-    if (!CanWalk(base, fighter)) return;
     auto& enemy = g_enemies[slot - enemies.begin()];
+    if (enemy.followupTick && g_cameraTick >= enemy.followupTick)
+    {
+        const bool due = g_cameraTick == enemy.followupTick;
+        enemy.followupTick = 0;
+        if (due && g_attackOwner == slot - enemies.begin() && !g_stage.Finished() &&
+            GRead32(base, fighter + kLife) == enemy.lastLife && GRead32(base, fighter + kOnStage))
+        {
+            GWrite32(base, held, (GRead32(base, held) & ~(kAttackButtons | kDirectionButtons)) | 0x8000u);
+            GWrite32(base, pressed, (GRead32(base, pressed) & ~(kAttackButtons | kDirectionButtons)) | 0x8000u);
+            return;
+        }
+    }
+    if (!CanWalk(base, fighter)) return;
     GWrite32(base, held, GRead32(base, held) & ~(kAttackButtons | kDirectionButtons));
     GWrite32(base, pressed, GRead32(base, pressed) & ~(kAttackButtons | kDirectionButtons));
+    if (!GRead32(base, fighter + kOnStage) || g_stage.Finished()) return;
     if (enemy.strikePending && g_attackOwner == slot - enemies.begin())
     {
         enemy.strikePending = false;
@@ -1835,8 +1927,19 @@ PPC_FUNC(sub_823AC118)
             CallOnFighter(ctx, base, __imp__sub_823165C8, fighter, kCombotJab);
             return;
         }
-        GWrite32(base, held, GRead32(base, held) | kEnemyStrike);
-        GWrite32(base, pressed, GRead32(base, pressed) | kEnemyStrike);
+        // Rotate standard native inputs. The extra Practice actor uses its
+        // dedicated jab move above and never receives regular pad commands.
+        const unsigned turn = g_stage.attacks++ % 4;
+        const bool kick = g_stage.wave && turn == 1;
+        const uint32_t strike = kick ? 0x1000u : turn == 3 ? 0x8000u : kEnemyStrike;
+        if (g_stage.wave >= 2 && turn == 2) enemy.followupTick = g_cameraTick + 7;
+        GWrite32(base, held, GRead32(base, held) | strike);
+        GWrite32(base, pressed, GRead32(base, pressed) | strike);
+    }
+    else if (!LoadedCombot(base, fighter))
+    {
+        // Normal characters use their own native walk and idle transitions.
+        if (enemy.walking) GWrite32(base, held, GRead32(base, held) | kWalkRight);
     }
     else if (enemy.walking)
     {
@@ -1944,7 +2047,7 @@ void TekkenForceFighterInput(PPCContext& ctx, uint8_t* base)
     const uint32_t fighter = lr == 0x823038B4u ? ctx.r31.u32 : ctx.r26.u32;
     if (!fighter || fighter != PlayerFighter(base)) return;
     if (lr==0x82303A1Cu) SamplePlayerControls();
-    if (Defeated(base, fighter))
+    if (g_stage.Finished() || Defeated(base, fighter))
     {
         ctx.r3.u32 = 0;
         return;
@@ -1994,7 +2097,34 @@ PPC_FUNC(sub_82303BB0)
 // The overlay adds target indicators. The gauges themselves use native HUD sprites.
 namespace {
 std::atomic<bool> g_blank{ false };
-constexpr float GaugeX(unsigned index) { return 92.0f + 294.0f * index; }
+float GaugeX(unsigned index)
+{
+    if (g_stage.Boss()) return 534.f;
+    if (g_stage.wave == 0) return index == 0 ? 387.f : 681.f;
+    return index == 0 ? 240.f : index == 2 ? 534.f : 828.f;
+}
+
+bool ProjectMarker(const std::array<float,3>& marker, float& x, float& y)
+{
+    const auto& eye = g_camera.eye;
+    const auto& target = g_camera.target;
+    std::array<float, 3> forward{ target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
+    const float length = std::sqrt(forward[0]*forward[0] + forward[1]*forward[1] + forward[2]*forward[2]);
+    for (float& value : forward) value /= length;
+    const float planar = std::hypot(forward[0], forward[2]);
+    const std::array<float,3> right{ -forward[2]/planar, 0.0f, forward[0]/planar };
+    const std::array<float,3> up{ -right[2]*forward[1],
+        right[2]*forward[0] - right[0]*forward[2], right[0]*forward[1] };
+    const std::array<float,3> delta{marker[0]-eye[0],marker[1]-eye[1],marker[2]-eye[2]};
+    const auto dot = [&](const auto& axis) {
+        return delta[0]*axis[0]+delta[1]*axis[1]+delta[2]*axis[2];
+    };
+    const float depth = dot(forward);
+    if (depth <= 100.f) return false;
+    x = 0.5f + 0.5f * std::bit_cast<float>(g_camera.projection[0]) * dot(right) / depth;
+    y = 0.5f - 0.5f * std::bit_cast<float>(g_camera.projection[5]) * dot(up) / depth;
+    return x > 0.025f && x < 0.975f && y > 0.13f && y < 0.90f;
+}
 constexpr float kGaugeY = 672.0f;
 }
 
@@ -2009,9 +2139,10 @@ void TekkenForcePublishOverlay(uint8_t* base)
     if (!Enabled()) return;
     static bool published = false;
     std::vector<GpuOverlayRect> rects;
+    const bool gameplay = InPractice(base) && g_camera.ready && !(GRead32(base, kPracticeFlags) & 0x40000000u);
     if (g_blank.load(std::memory_order_relaxed))
         rects.push_back({ 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f });
-    else if (InPractice(base) && g_camera.ready && !g_controls.freeMovement && g_target && !Defeated(base, g_target) &&
+    else if (gameplay && !g_controls.freeMovement && g_target && !Defeated(base, g_target) &&
              GRead32(base, g_target + kOnStage) && !Defeated(base, PlayerFighter(base)))
     {
         // Use the same live target as the arrow, even when it projects off screen.
@@ -2029,15 +2160,6 @@ void TekkenForcePublishOverlay(uint8_t* base)
                 break;
             }
         }
-        const auto& eye = g_camera.eye;
-        const auto& target = g_camera.target;
-        std::array<float, 3> forward{ target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
-        const float length = std::sqrt(forward[0]*forward[0] + forward[1]*forward[1] + forward[2]*forward[2]);
-        for (float& value : forward) value /= length;
-        const float planar = std::hypot(forward[0], forward[2]);
-        const std::array<float,3> right{ -forward[2]/planar, 0.0f, forward[0]/planar };
-        const std::array<float,3> up{ -right[2]*forward[1],
-            right[2]*forward[0] - right[0]*forward[2], right[0]*forward[1] };
         std::array<float,3> marker{ReadFloat(base,g_target),ReadFloat(base,g_target+4)+2100.0f,
             ReadFloat(base,g_target+8)};
         float top=ReadFloat(base,g_target+4)+500.0f;
@@ -2051,28 +2173,39 @@ void TekkenForcePublishOverlay(uint8_t* base)
                 marker={ReadFloat(base,hurt),height+140.0f,ReadFloat(base,hurt+8)};
             }
         }
-        const std::array<float,3> delta{marker[0]-eye[0],marker[1]-eye[1],marker[2]-eye[2]};
-        const auto dot = [&](const auto& axis) {
-            return delta[0]*axis[0]+delta[1]*axis[1]+delta[2]*axis[2];
-        };
-        const float depth = dot(forward);
-        if (depth > 100.0f)
+        float x, y;
+        if (ProjectMarker(marker, x, y))
         {
-            const float x = 0.5f + 0.5f * std::bit_cast<float>(g_camera.projection[0]) * dot(right) / depth;
-            const float y = 0.5f - 0.5f * std::bit_cast<float>(g_camera.projection[5]) * dot(up) / depth;
-            if (x > 0.025f && x < 0.975f && y > 0.13f && y < 0.90f)
+            rects.push_back({x-.0045f,y-.017f,.009f,.018f,.03f,.03f,.03f});
+            rects.push_back({x-.0027f,y-.015f,.0054f,.017f,1.0f,.82f,.06f});
+            for (int row=0; row<10; ++row)
             {
-                rects.push_back({x-.0045f,y-.017f,.009f,.018f,.03f,.03f,.03f});
-                rects.push_back({x-.0027f,y-.015f,.0054f,.017f,1.0f,.82f,.06f});
-                for (int row=0; row<10; ++row)
-                {
-                    const float width = .024f * (1.0f-float(row)/10.0f);
-                    rects.push_back({x-width*.5f,y+row*.0018f,width,.002f,.03f,.03f,.03f});
-                    if (row<8)
-                        rects.push_back({x-width*.5f+.002f,y+row*.0018f,width-.004f,.0018f,1.0f,.82f,.06f});
-                }
+                const float width = .024f * (1.0f-float(row)/10.0f);
+                rects.push_back({x-width*.5f,y+row*.0018f,width,.002f,.03f,.03f,.03f});
+                if (row<8)
+                    rects.push_back({x-width*.5f+.002f,y+row*.0018f,width-.004f,.0018f,1.0f,.82f,.06f});
             }
         }
+    }
+    tekken_force::StageHud hud;
+    if (g_fullRoster && gameplay && !g_blank.load(std::memory_order_relaxed))
+    {
+        char name[24]{};
+        const uint32_t boss = EnemyPartner(base);
+        if (g_stage.Boss() && boss)
+        {
+            const uint32_t id = GRead32(base, boss + 84);
+            const uint32_t address = id < 59 ? GRead32(base, 0x82DD1DE0u + id * 4) : 0;
+            for (unsigned i = 0; address && i + 1 < sizeof(name); ++i)
+                if (!(name[i] = char(GRead8(base, address + i)))) break;
+        }
+        hud = tekken_force::StageHud::From(g_stage, StageAlong(base, PlayerFighter(base)), name);
+        hud.pickup = g_hasPickup && !g_stage.Finished() &&
+            ProjectMarker({g_pickup.x, g_camera.floorY + 220.f, g_pickup.z}, hud.pickupX, hud.pickupY);
+    }
+    {
+        std::lock_guard lock(tekken_force::hudLock);
+        tekken_force::currentHud = std::move(hud);
     }
     if (rects.empty() && !published) return;
     published = !rects.empty();
@@ -2103,8 +2236,8 @@ PPC_FUNC(sub_82434348)
     __imp__sub_82434348(ctx, base);
     if (!Enabled() || slot < 1 || slot > 3) return;
     const uint32_t entry = table + slot * 28;
-    if (GRead16(base, entry + 20) != 49) return;
-    const uint32_t palette = slot == 3 ? 1 : 0;
+    if (slot != 3 && GRead16(base, entry + 20) != 49) return;
+    const uint32_t palette = slot == 3 ? TekkenForceBossCostume() : 0;
     GWrite8(base, entry + 23, palette);
     PPCContext apply = ctx;
     apply.r3.u32 = table;
@@ -2117,9 +2250,10 @@ PPC_FUNC(sub_82715898)
 {
     const uint32_t slot = ctx.r3.u32, character = ctx.r4.u32;
     __imp__sub_82715898(ctx, base);
-    if (!Enabled() || slot < 1 || slot > 4 || character != 49) return;
-    // The native equipment loader copies palette zero for every actor, including duplicates.
-    // Choose one of TU3's two registered Combot palettes before it requests each actor's resources.
+    if (!Enabled() || slot < 1 || slot > 4) return;
+    const bool boss = slot == 3 && character < 49;
+    if (!boss && character != 49) return;
+    // Apply the same native palette to the wardrobe before requesting textures.
     const uint32_t wardrobe = CallOnFighter(ctx, base, __imp__sub_827142C0, slot);
     if (!wardrobe) return;
     const uint32_t first = GRead32(base, wardrobe), end = GRead32(base, wardrobe + 4);
@@ -2129,12 +2263,12 @@ PPC_FUNC(sub_82715898)
         color.r3.u32 = 0x82F320E8u; // TU3's native item and default costume palette table.
         color.r4.u32 = character;
         color.r5.u32 = GRead32(base, item);
-        // Enemy display order is slots 1,3,2,4: Costume 1,2,1,2.
-        color.r6.u32 = slot >= 3 ? 1 : 0;
+        color.r6.u32 = boss ? TekkenForceBossCostume() : unsigned(slot >= 3);
         __imp__sub_8249F158(color, base);
         // Unlisted equipment belongs to neither default costume. Clear it
         // rather than carrying an item over from a stored/Practice outfit.
-        GWrite32(base, item + 4, color.r3.s32 >= 0 ? color.r3.u32 : 0);
+        if (!boss || color.r3.s32 >= 0)
+            GWrite32(base, item + 4, color.r3.s32 >= 0 ? color.r3.u32 : 0);
     }
 }
 
@@ -2342,7 +2476,7 @@ PPC_FUNC(sub_82314EA0)
         }
         return;
     }
-    if (!IsEnemy(base,fighter)) return;
+    if (!IsEnemy(base,fighter) || !LoadedCombot(base, fighter)) return;
     const uint32_t table = GRead32(base, GRead32(base, fighter + 136) + 416);
     // Native running can branch into an automatic tackle/chop without an attack input.
     // Entrance animations must never bypass the arena's exclusive attack turn.
@@ -2461,13 +2595,30 @@ PPC_FUNC(sub_824C75F8)
 {
     const uint32_t slot = ctx.r4.u32, request = ctx.r5.u32;
     __imp__sub_824C75F8(ctx, base);
+    // Practice can leave a small number of the reserve's texture jobs
+    // permanently pending when the fifth model shares the loading queue.
+    // Give native loading priority and expire only persistently missing jobs.
+    if (Enabled() && slot == 3)
+    {
+        static thread_local std::unordered_map<uint32_t, unsigned> pending;
+        const uint32_t texture = GRead32(base, request + 4);
+        if (ctx.r3.u32) pending.erase(texture);
+        else if (++pending[texture] >= 120)
+        {
+            pending.erase(texture);
+            ctx.r3.u32 = 1;
+        }
+        return;
+    }
     if (!Enabled() || slot != 4) return;
     const uint32_t character = GRead32(base, kPracticeExtra + 88);
     if (character != kCombotFighter && character != kCombotAlternate) return;
     // Several textures share these component IDs. Most need another pass
     // while loading. Only retire unresolved Practice requests after retries.
     const uint32_t kind = GRead32(base, request + 44), variant = GRead32(base, request + 48);
-    if (!((kind == 66 && variant == 0) || (kind == 51 && variant == 52))) return;
+    // Some boss wardrobes also strand other requests on the extra Combot
+    // (e.g. component 71/72). Give those the full reserve loading window.
+    const unsigned limit = (kind == 66 && variant == 0) || (kind == 51 && variant == 52) ? 12 : 120;
     static thread_local std::unordered_map<uint32_t, unsigned> retries;
     const uint32_t texture = GRead32(base, request + 4);
     if (ctx.r3.u32)
@@ -2475,7 +2626,7 @@ PPC_FUNC(sub_824C75F8)
         retries.erase(texture);
         return;
     }
-    if (++retries[texture] >= 12)
+    if (++retries[texture] >= limit)
     {
         retries.erase(texture);
         ctx.r3.u32 = 1;

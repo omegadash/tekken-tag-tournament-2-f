@@ -20,6 +20,7 @@
 #include "gpu_adapter.h"
 #include "display_settings.h"
 #include "gpu_fps_overlay.h"
+#include "tekken_force_stage_art.h"
 #include "log_utf8.h"
 #include <d3d11_1.h>
 #include <d3d11_4.h>
@@ -3009,7 +3010,83 @@ private:
     ComPtr<ID3D11Texture2D> fpsTex_;
     ComPtr<ID3D11ShaderResourceView> fpsSrv_;
     ComPtr<ID3D11PixelShader> fpsPs_;
-    ComPtr<ID3D11BlendState> fpsBlend_;
+    ComPtr<ID3D11BlendState> overlayBlend_;
+    ID3D11BlendState* OverlayBlend()
+    {
+        if (!overlayBlend_)
+        {
+            D3D11_BLEND_DESC bd{};                         // premultiplied alpha over the picture
+            bd.RenderTarget[0].BlendEnable = TRUE;
+            bd.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+            bd.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+            bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+            bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+            bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+            bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+            bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+            Check(device_->CreateBlendState(&bd, &overlayBlend_), "CreateOverlayBlend");
+        }
+        return overlayBlend_.Get();
+    }
+
+    tekken_force::StageHud uploadedHud_;
+    ComPtr<ID3D11Texture2D> stageTex_;
+    ComPtr<ID3D11ShaderResourceView> stageSrv_;
+    ComPtr<ID3D11PixelShader> stagePs_;
+    void DrawStageHud()
+    {
+        namespace art = tekken_force::art;
+        using tekken_force::Phase;
+        tekken_force::StageHud hud;
+        {
+            std::lock_guard lock(tekken_force::hudLock);
+            hud = tekken_force::currentHud;
+        }
+        if (!hud.wave) return;
+        if (!stageTex_ || !hud.SameArtwork(uploadedHud_))
+        {
+            std::vector<uint32_t> pixels;
+            if (!art::Raster(hud, pixels)) return;
+            if (!stageTex_)
+            {
+                D3D11_TEXTURE2D_DESC td{};
+                td.Width = art::width * art::scale;
+                td.Height = art::height * art::scale;
+                td.MipLevels = td.ArraySize = td.SampleDesc.Count = 1;
+                td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                Check(device_->CreateTexture2D(&td, nullptr, &stageTex_), "CreateStageTexture");
+                Check(device_->CreateShaderResourceView(stageTex_.Get(), nullptr, &stageSrv_), "CreateStageSrv");
+                stagePs_ = PresentShader(
+                    "float4 main(float4 pos : SV_Position) : SV_Target {"
+                    "return src.Sample(lin, (pos.xy - origin) / dstSize + srcSize); }", "Force HUD");
+            }
+            context_->UpdateSubresource(stageTex_.Get(), 0, nullptr, pixels.data(), art::width*art::scale*4, 0);
+            uploadedHud_ = hud;
+        }
+        context_->OMSetBlendState(OverlayBlend(), nullptr, 0xFFFFFFFF);
+        auto strip = [&](float x, float y, float w, float h, float row, float column = 0) {
+            const float sx = pictureArea_.Width/1280, sy = pictureArea_.Height/720;
+            D3D11_VIEWPORT vp{pictureArea_.TopLeftX+x*sx, pictureArea_.TopLeftY+y*sy, w*sx, h*sy, 0, 1};
+            PresentCB cb{};
+            cb.originX = vp.TopLeftX;
+            cb.originY = vp.TopLeftY;
+            cb.dstW = art::width*sx;
+            cb.dstH = art::height*sy;
+            cb.srcW = column/art::width;
+            cb.srcH = row/art::height;
+            PostPass(backRtv_.Get(), vp, stagePs_.Get(), stageSrv_.Get(), cb);
+        };
+        strip(828, 65, 380, 72, 0);
+        if (hud.pickup) strip(hud.pickupX*1280-24, hud.pickupY*720-24, 48, 48, 8, 392);
+        if (hud.phase == Phase::Advance)
+        {
+            strip(990, 262, 212, 104, 80);
+            if (hud.progress) strip(1001, 342, hud.progress*1.8f, 4, 20, 456);
+        }
+        if (hud.phase == Phase::Clear || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);
+        context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    }
     std::chrono::steady_clock::time_point fpsSince_{};
     uint32_t fpsFrames_ = 0, fpsTexW_ = 0, fpsTexH_ = 0;
     int fpsValue_ = 0;
@@ -3034,16 +3111,6 @@ private:
         {
             fpsPs_ = PresentShader("float4 main(float4 pos : SV_Position) : SV_Target { return src.Load(int3(int2(pos.xy - origin), 0)); }\n",
                                    "ttt2 present fps ps");
-            D3D11_BLEND_DESC bd{};                         // premultiplied alpha over the picture
-            bd.RenderTarget[0].BlendEnable = TRUE;
-            bd.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-            bd.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-            bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-            bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
-            bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
-            bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-            bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-            Check(device_->CreateBlendState(&bd, &fpsBlend_), "CreateFpsBlend");
         }
         const fps_overlay::Bitmap& image = fpsPanel_.Draw(fpsValue_, UINT(pictureArea_.Height));
         if (!fpsTex_ || fpsTexW_ != image.w || fpsTexH_ != image.h)
@@ -3080,7 +3147,7 @@ private:
         cb.srcH = cb.dstH = float(image.h);
         cb.originX = x;
         cb.originY = y;
-        context_->OMSetBlendState(fpsBlend_.Get(), nullptr, 0xFFFFFFFF);
+        context_->OMSetBlendState(OverlayBlend(), nullptr, 0xFFFFFFFF);
         PostPass(backRtv_.Get(), vp, fpsPs_.Get(), fpsSrv_.Get(), cb);
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     }
@@ -3117,6 +3184,7 @@ private:
     {
         PresentChain(source, back, swap);
         DrawOverlayRects();
+        DrawStageHud();
         DrawFpsCounter();
     }
     void PresentChain(ID3D11Texture2D* source, ID3D11Texture2D* back, bool swap)

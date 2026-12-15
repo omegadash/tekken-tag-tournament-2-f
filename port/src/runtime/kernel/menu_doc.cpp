@@ -405,7 +405,7 @@ void AddTekkenForceEntry(Doc& d)
     d.Event(row, "OnFocus").text = d.Event(d.Find("MenuItemMode002"), "OnFocus").text;
 
     Node& help = d.Find("StaticMode001");
-    d.Set(help, "text", "Select a solo fighter and a stage for the test encounter.");
+    d.Set(help, "text", "Choose a fighter, clear four waves and defeat a random boss.");
     d.Set(help, "textid", nullptr);
 }
 
