@@ -15,6 +15,26 @@ struct PlayerControls
     bool freeMovement = false;
     int depthMotion = 0;
     bool nativeVerticalHold = false;
+    bool running = false;
+
+    // Only the empty GO corridor owns this gesture. In combat the native
+    // command history must still receive ordinary dashes and running attacks.
+    void SampleAdvance(uint64_t now, int horizontal, bool attack)
+    {
+        if (attack || horizontal < 0)
+        {
+            running = forwardHeld_ = forwardTapped_ = false;
+            return;
+        }
+        if (horizontal && !forwardHeld_)
+        {
+            running = forwardTapped_ && now - forwardAt_ <= kDoubleTapMs;
+            forwardAt_ = now;
+            forwardTapped_ = !running;
+        }
+        forwardHeld_ = horizontal > 0;
+        if (!forwardHeld_) running = false;
+    }
 
     TargetAction Sample(uint64_t now, bool rb, int depth, bool attack)
     {
@@ -85,6 +105,8 @@ struct PlayerControls
     }
 
 private:
+    uint64_t forwardAt_ = 0;
+    bool forwardHeld_ = false, forwardTapped_ = false;
     bool rbHeld_ = false, holdUsed_ = false, released_ = false;
     int previousDepth_ = 0, tapDirection_ = 0, stepDirection_ = 0;
     uint64_t rbAt_ = 0, tapAt_ = 0, heldAt_ = 0, stepUntil_ = 0;

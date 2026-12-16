@@ -14,6 +14,27 @@ constexpr float kBodyContactDistance = 420.0f;
 
 struct FloorPoint { float x, z; };
 
+// A genuine animation commit can be far from the old root but should
+// land near the visible fighter. During idle or a dash, a new origin
+// far from both would displace the entire animation a second time.
+inline bool RecenteredRoot(FloorPoint root, FloorPoint visible, FloorPoint next, bool idleOrDash)
+{
+    const float limit = idleOrDash ? 300.0f : 1200.0f;
+    return std::hypot(next.x - root.x, next.z - root.z) > limit &&
+           std::hypot(next.x - visible.x, next.z - visible.z) > limit;
+}
+
+// Native stance transitions can publish a whole animation cycle in one
+// update. Bound the visual correction before the ordinary body sweep.
+inline FloorPoint PoseStep(FloorPoint from, FloorPoint to)
+{
+    constexpr float maxStep = 180.0f; // Above a native running stride.
+    const float dx = to.x - from.x, dz = to.z - from.z;
+    const float distance = std::hypot(dx, dz);
+    if (distance <= maxStep) return to;
+    return {from.x + dx * maxStep / distance, from.z + dz * maxStep / distance};
+}
+
 // Camera-relative offsets from the player. Keep the destination reachable
 // even when the player is at the front or back edge of the arena.
 inline FloorPoint WaitingOffset(unsigned index, float playerDepth)

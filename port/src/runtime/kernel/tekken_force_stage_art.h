@@ -82,7 +82,19 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.ScaleTransform(float(scale), float(scale));
     wchar_t value[32];
+    if (hud.loading)
+    {
+        Plate(g, 52, 97, 664, 115, ice);
+        Label(g, L"STAGE  2 / 2", 384, 153, 540, 53, ice, true);
+        Plate(g, 151, 220, 466, 41, silver);
+        Label(g, L"LOADING...", 267, 240, 176, 15);
+        std::swprintf(value, 32, L"SCORE   %05u", hud.score);
+        Label(g, value, 492, 240, 192, 15, gold);
+        return g.GetLastStatus() == Ok;
+    }
     const bool boss = hud.wave > Stage::bossWave;
+    Plate(g, 16, 37, 146, 27, ice);
+    Label(g, hud.arena == Stage::tulip ? L"STAGE 1 / 2" : L"STAGE 2 / 2", 89, 51, 122, 11, ice);
     Plate(g, 174, 37, 188, 27, gold);
     Label(g, L"SCORE", 225, 51, 72, 11, gold);
     std::swprintf(value, 32, L"%05u", hud.score);
@@ -131,7 +143,16 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     {
         const bool won = hud.phase == Phase::Clear;
         Plate(g, 12, 97, 744, 115, won ? gold : red);
-        Label(g, won ? L"STAGE CLEAR" : L"GAME OVER", 384, 153, 642, 56, won ? gold : red, true);
+        const bool next = won && hud.arena == Stage::tulip;
+        Label(g, !won ? L"GAME OVER" : next ? L"STAGE CLEAR" : L"RUN CLEAR", 384, 153, 642, 56, won ? gold : red, true);
+        if (next)
+        {
+            Plate(g, 27, 220, 714, 41, silver);
+            Label(g, L"A   NEXT STAGE", 155, 240, 216, 15, gold);
+            Label(g, L"BACK + A   RETRY", 405, 240, 219, 13);
+            Label(g, L"START   MENU", 630, 240, 169, 13);
+            return g.GetLastStatus() == Ok;
+        }
         Plate(g, 151, 220, 466, 41, silver);
         Label(g, L"BACK  +", 225, 240, 91, 13);
         LinearGradientBrush green(Point(0,225), Point(0,255), Color(0xffbaf657), Color(0xff107123));

@@ -8,6 +8,28 @@ using tekken_force::TargetAction;
 
 int main()
 {
+    {
+        PlayerControls go;
+        go.SampleAdvance(0, 1, false);
+        go.SampleAdvance(80, 1, false);
+        assert(!go.running);
+        go.SampleAdvance(90, 0, false);
+        go.SampleAdvance(170, 1, false);
+        go.SampleAdvance(900, 1, false);
+        assert(go.running);
+        go.SampleAdvance(901, 0, false);
+        assert(!go.running);
+        go.SampleAdvance(1000, 1, false);
+        go.SampleAdvance(1100, 0, false);
+        go.SampleAdvance(1251, 1, false);
+        assert(!go.running);
+        go.SampleAdvance(1300, -1, false);
+        go.SampleAdvance(1310, 1, false);
+        assert(!go.running);
+        go.SampleAdvance(1330, 0, true);
+        go.SampleAdvance(1350, 1, false);
+        assert(!go.running);
+    }
     for (int direction : {-1, 1})
     {
         PlayerControls c;
