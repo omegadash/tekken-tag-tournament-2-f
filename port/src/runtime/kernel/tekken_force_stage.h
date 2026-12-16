@@ -7,7 +7,7 @@ namespace tekken_force {
 enum class Phase { Fight, Advance, Clear, Lost };
 
 // Native forward run transitions and loops. Move indices vary by fighter.
-inline bool BossRun(std::string_view name)
+inline bool ForwardRun(std::string_view name)
 {
     return name == "sRUN__00F" || name == "sRUN__01F" ||
            name == "sRUN__02F" || name == "sRUN__03F";
@@ -15,6 +15,8 @@ inline bool BossRun(std::string_view name)
 
 struct Stage
 {
+    static constexpr int tulip = 46, secondArena = 15;
+    int arena = tulip;
     // Slots in gauge order: CPU lead, CPU reserve (boss), player reserve, extra.
     static constexpr unsigned bossSlot = 1;
     static constexpr unsigned bossWave = 4;
@@ -31,6 +33,7 @@ struct Stage
     float gate = 0;
 
     bool Boss() const { return wave == bossWave; }
+    bool CanContinue() const { return arena == tulip && phase == Phase::Clear; }
     bool Finished() const { return phase == Phase::Lost || phase == Phase::Clear; }
     bool Active(unsigned i) const { return (active & (1u << i)) != 0; }
 
@@ -80,6 +83,37 @@ struct Stage
             gate = along + travel;
         }
         return spawn;
+    }
+};
+
+// Only the stage-entry checkpoint survives Practice's position resets.
+// The native roster (including its boss draw) stays loaded on a retry.
+struct Run
+{
+    int arena = Stage::tulip;
+    unsigned entryScore = 0;
+    uint32_t carriedLife = 0;
+
+    bool Advance(const Stage& stage, uint32_t life)
+    {
+        if (arena != Stage::tulip || !stage.CanContinue() || !life) return false;
+        arena = Stage::secondArena;
+        entryScore = stage.score;
+        carriedLife = life;
+        return true;
+    }
+
+    // Native life is 16.16 fixed point. Consume the bonus once, on spawn.
+    uint32_t Enter(Stage& stage, uint32_t full)
+    {
+        stage = {};
+        stage.arena = arena;
+        stage.score = entryScore;
+        stage.Begin();
+        const uint32_t life = carriedLife;
+        carriedLife = 0;
+        constexpr uint32_t bonus = 30u << 16;
+        return life && life < full && full - life > bonus ? life + bonus : full;
     }
 };
 }

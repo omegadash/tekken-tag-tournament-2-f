@@ -10,8 +10,8 @@ int main()
     using tekken_force::Phase;
     using tekken_force::Stage;
     using tekken_force::StageHud;
-    assert(tekken_force::BossRun("sRUN__00F") && tekken_force::BossRun("sRUN__03F"));
-    assert(!tekken_force::BossRun("sRUN__02B") && !tekken_force::BossRun("sRUN__02F_atk"));
+    assert(tekken_force::ForwardRun("sRUN__00F") && tekken_force::ForwardRun("sRUN__03F"));
+    assert(!tekken_force::ForwardRun("sRUN__02B") && !tekken_force::ForwardRun("sRUN__02F_atk"));
     assert(StageHud{}.wave == 0);
     Stage stage;
     stage.Begin();
@@ -48,6 +48,55 @@ int main()
     stage.Tick(0, 2, false);
     assert(stage.phase == Phase::Clear && stage.defeated == 14 && stage.score == 4600);
     assert(stage.Tick(5000, 15, true) == 0 && stage.phase == Phase::Clear);
+    {
+        constexpr uint32_t full = 180u << 16;
+        tekken_force::Run run;
+        Stage next;
+        assert(!run.Advance(next, full) && !run.Advance(simultaneous, full));
+        assert(!run.Advance(stage, 0));
+        assert(run.Enter(next, full) == full && next.arena == 46 && next.score == 0);
+        assert(stage.CanContinue() && run.Advance(stage, 97u << 16));
+        assert(!run.Advance(stage, full));
+        next = stage;
+        assert(run.Enter(next, full) == (127u << 16));
+        assert(next.arena == 15 && next.score == 4600 && next.wave == 0);
+        assert(next.active == 9 && !next.defeated && next.dropSlot == -1 && !next.Finished());
+        next.Tick(0, 1, false);
+        assert(next.score == 4700);
+        next.Tick(0, 0, true);
+        assert(next.phase == Phase::Lost && !next.CanContinue());
+        assert(run.Enter(next, full) == full && next.score == 4600 && next.active == 9);
+        for (int wave = 0; wave < 4; ++wave)
+        {
+            if (next.remaining) next.Tick(0, 1, false);
+            next.Tick(0, next.active, false);
+            next.Tick(4500, 0, false);
+        }
+        next.Tick(0, 2, false);
+        assert(next.phase == Phase::Clear && next.score == 9200 && !next.CanContinue());
+        assert(!StageHud::From(stage, 0, "").SameArtwork(StageHud::From(next, 0, "")));
+        assert(run.Enter(next, full) == full && next.score == 4600 && next.defeated == 0);
+        run = {};
+        assert(run.Advance(stage, 165u << 16));
+        assert(run.Enter(next, full) == full && next.score == 4600);
+        // Preserve fractional life up to the exact 30 HP recovery boundary.
+        constexpr uint32_t threshold = full - (30u << 16);
+        for (uint32_t life : {threshold - 1, threshold, threshold + 1, full})
+        {
+            run = {};
+            assert(run.Advance(stage, life));
+            assert(run.Enter(next, full) == (life < threshold ? full - 1 : full));
+            assert(!run.carriedLife && next.score == 4600);
+        }
+        run = {};
+        assert(run.Enter(next, full) == full && next.score == 0 && next.arena == Stage::tulip);
+        next.Tick(0, 1, false);
+        assert(next.score == 100);
+        next.Tick(0, 0, true);
+        assert(next.phase == Phase::Lost && !next.CanContinue());
+        assert(run.Enter(next, full) == full && next.arena == Stage::tulip);
+        assert(next.score == 0 && next.defeated == 0 && next.active == 9 && !next.Finished());
+    }
     stage = {};
     stage.Begin();
     assert(!stage.Finished() && stage.wave == 0 && !stage.defeated);
@@ -143,8 +192,84 @@ int main()
     camera.ObserveCombat(2000,4);
     camera.ObserveCombat(2000,5); // Persistent committed displacement must stay visible.
     assert(camera.reference==2000);
+    // Opponents making contact should not cause alternating root commits
+    // to move the camera while the visible player remains inside the dead zone.
+    camera.Reset(0);
+    for (uint64_t tick = 1; tick <= 90; ++tick)
+    {
+        camera.ObservePose(400, tick);
+        camera.ObserveCombat(tick % 8 < 4 ? 950.f : 500.f, tick);
+        assert(camera.Update(tick) == 0);
+    }
+    camera.ObservePose(8000, 91);
+    camera.ObserveCombat(500, 91);
+    assert(camera.Update(91) == 0);
+    for (uint64_t tick = 92; tick <= 190; ++tick)
+    {
+        camera.ObservePose(1600, tick);
+        camera.ObserveCombat(1600, tick);
+        assert(std::abs(camera.Update(tick)) <= HorizontalCameraFollow::kMaxStep);
+    }
+    assert(camera.center > 850 && camera.center <= 901);
+    // A native run after a reversal must not leave the player offscreen.
+    // Exercise both facings, including a stop and a return to walking.
+    for (float direction : {-1.0f, 1.0f})
+    {
+        camera.Reset(0);
+        float position = 0, lastStep = 0;
+        for (uint64_t tick = 1; tick <= 240; ++tick)
+        {
+            if (tick <= 32) position -= direction * 48;
+            else if (tick <= 96) position += direction * 110;
+            camera.ObservePose(position, tick);
+            if (tick % 12 == 0 || tick > 96) camera.ObserveWalk(camera.reference, position);
+            const float step = camera.Update(tick, direction * 4000);
+            assert(camera.Update(tick) == 0);
+            assert(std::abs(step) <= HorizontalCameraFollow::kChaseStep);
+            assert(std::abs(step - lastStep) <= HorizontalCameraFollow::kChaseAcceleration + .001f);
+            if (tick <= 39) assert(!camera.chasing);
+            if (tick == 80) assert(step * direction > HorizontalCameraFollow::kMaxStep);
+            assert(std::abs(position - camera.center) < 2800);
+            lastStep = step;
+        }
+        assert(!camera.chasing && std::abs(camera.velocity) < .01f);
+        camera.ObserveWalk(position, position + direction * 48);
+        assert(std::abs(camera.Update(241)) < 1.51f);
+        camera.Reset(0);
+        for (uint64_t tick = 1; tick <= 40; ++tick)
+        {
+            camera.ObserveCombat(direction * (tick % 2 ? 2000 : 2100), tick);
+            camera.ObservePose(camera.reference, tick);
+            camera.Update(tick, direction * 4000);
+            assert(!camera.chasing);
+        }
+        camera.Reset(0);
+        for (uint64_t tick = 1; tick <= 40; ++tick)
+        {
+            camera.ObserveCombat(direction * tick * 110, tick);
+            camera.ObservePose(camera.reference, tick);
+            camera.Update(tick, -direction * 4000);
+            assert(!camera.chasing);
+        }
+    }
     // An endpoint beyond the other fighter must not tunnel through its body.
     using tekken_force::BodyTravelFraction;
+    // Stage 15 boss approach. A stopped walk recentered by 897 mm
+    // without an input, hit or change of stance.
+    using tekken_force::RecenteredRoot;
+    assert(RecenteredRoot({11674, -315}, {11674, -315}, {10777, -368}, true));
+    assert(!RecenteredRoot({11674, -315}, {11674, -315}, {10777, -368}, false));
+    assert(!RecenteredRoot({11674, -315}, {10780, -368}, {10777, -368}, true));
+    // Relocking mid-dash must not shift the root under the moving pose.
+    assert(RecenteredRoot({17760, -1973}, {16771, -1902}, {15863, -1869}, true));
+    assert(!RecenteredRoot({9473, 0}, {10128, 0}, {10133, 0}, true));
+    assert(!RecenteredRoot({0, 0}, {0, 0}, {180, 0}, true));
+    assert(RecenteredRoot({0, 0}, {0, 500}, {0, 4900}, false));
+    assert(!RecenteredRoot({0, 0}, {0, 4800}, {0, 4900}, false));
+    const auto stride = tekken_force::PoseStep({100, 40}, {215, 12});
+    assert(stride.x == 215 && stride.z == 12);
+    const auto poseStep = tekken_force::PoseStep({100, 40}, {-500, 840});
+    assert(std::abs(poseStep.x + 8) < .001f && std::abs(poseStep.z - 184) < .001f);
     assert(std::abs(BodyTravelFraction({-900, 0}, {900, 0}, {0, 0}) - 480.0f / 1800.0f) < .0001f);
     assert(BodyTravelFraction({-420, 0}, {-390, 0}, {0, 0}) == 0);
     assert(BodyTravelFraction({-419, 0}, {-450, 0}, {0, 0}) == 1);
