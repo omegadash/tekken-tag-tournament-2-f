@@ -29,6 +29,29 @@ inline uint32_t PickupLife(uint32_t life, uint32_t full, float distance)
     return full-life <= bonus ? full : life+bonus;
 }
 
+// The fifth actor can stall in its last hit reaction. Request the native
+// fall only once, then retire a stuck pose without restarting it each tick.
+struct ExtraDefeat
+{
+    unsigned move = 0, frame = 0, held = 0;
+    bool requested = false;
+    enum Action { Continue, Fall, Remove };
+
+    Action Tick(unsigned current, unsigned position, bool down, bool idle)
+    {
+        held = current == move && position == frame ? held + 1 : 0;
+        move = current;
+        frame = position;
+        if (!requested && !down && (idle || held >= 3))
+        {
+            requested = true;
+            held = 0;
+            return Fall;
+        }
+        return held >= (requested ? 3u : 6u) ? Remove : Continue;
+    }
+};
+
 struct Stage
 {
     static constexpr int tulip = 46, secondArena = 15;

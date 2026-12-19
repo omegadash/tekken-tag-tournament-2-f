@@ -183,6 +183,7 @@ struct EnemyController
     uint64_t followupTick = 0;
     bool walking = false;
     unsigned defeatedFrames = 0;
+    tekken_force::ExtraDefeat extraDefeat;
     bool entering = true;
     uint32_t entryLife = 0;
     uint32_t lastLife = 0;
@@ -1600,13 +1601,19 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
         constexpr unsigned kDownedFramesBeforeRemoval = 75;
         constexpr unsigned kMaxDefeatFrames = 180;
         const bool downed = GRead8(base, enemy + kPosture) >= kFirstDownedPosture;
-        if (enemy == kPracticeExtra && ExtraInMove(base, kCombotIdle))
+        if (enemy == kPracticeExtra)
         {
-            // The extra actor can return to idle after a reduced lethal reaction.
-            PPCContext fall = ctx;
-            fall.r3.u32 = enemy;
-            fall.r4.u32 = kCombotFall;
-            __imp__sub_823165C8(fall, base);
+            using tekken_force::ExtraDefeat;
+            const auto action = controller.extraDefeat.Tick(GRead32(base, enemy + 280),
+                GRead32(base, enemy + 212), downed, ExtraInMove(base, kCombotIdle));
+            if (action == ExtraDefeat::Fall)
+            {
+                PPCContext fall = ctx;
+                fall.r3.u32 = enemy;
+                fall.r4.u32 = kCombotFall;
+                __imp__sub_823165C8(fall, base);
+            }
+            if (action == ExtraDefeat::Remove) GWrite32(base, enemy + kOnStage, 0);
         }
         if (++controller.defeatedFrames >= kMaxDefeatFrames ||
             (downed && controller.defeatedFrames >= kDownedFramesBeforeRemoval))
@@ -3308,10 +3315,14 @@ void TraceGameplay(uint8_t* base, int x, int z)
             ai.phase == EnemyPhase::Windup ? "windup" :
             (ai.strikePending || ai.strikeTick == last || ai.followupSent == last) ? "strike" : "recovery";
         std::fprintf(out,R"(%s{"role":"%s","inFrame":%d,"id":%u,"gen":%u,"live":%d,"hp":%u,"along":%.2f,"depth":%.2f,"range":%.2f,)"
+            R"("onStage":%u,"koTicks":%u,"move":%u,"frame":%u,"posture":%u,"fall":%d,)"
             R"("phase":%d,"entry":%d,"path":[%.2f,%.2f],"blocked":%u,"timer":%u,"strike":%d,"follow":%llu,)"
             R"("sent":%d,"coreOverlap":%.2f,"visible":[%.2f,%.2f],"poseTick":%llu,"facing":%.4f})",
             i ? "," : "",role,int(TorsoInFrame(base,e)),e,ai.generation,int(SolidBody(base,e)),e ? GRead32(base,e+kLife)>>16 : 0,
-            dx*g_camera.rightX+dz*g_camera.rightZ,FloorDepth(dx,dz),std::hypot(dx,dz),int(ai.phase),
+            dx*g_camera.rightX+dz*g_camera.rightZ,FloorDepth(dx,dz),std::hypot(dx,dz),
+            e ? GRead32(base,e+kOnStage) : 0,ai.defeatedFrames,e ? GRead32(base,e+280) : 0,
+            e ? GRead32(base,e+212) : 0,e ? unsigned(GRead8(base,e+kPosture)) : 0,
+            int(ai.extraDefeat.requested),int(ai.phase),
             int(ai.entering),ai.path.x,ai.path.z,ai.blocked,ai.framesLeft,int(ai.strikeTick==last),
             (unsigned long long)ai.followupTick,int(ai.followupSent==last),penetration,b.lastVisible.x,b.lastVisible.z,
             (unsigned long long)b.visibleTick,e ? ReadFloat(base,e+184) : 0.f);

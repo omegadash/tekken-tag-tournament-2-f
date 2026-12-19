@@ -86,6 +86,23 @@ int main()
 {
     TestForcePause();
     TestDifficulty();
+    {
+        using tekken_force::ExtraDefeat;
+        ExtraDefeat ko;
+        for (unsigned f = 1; f <= 20; ++f)
+            assert(ko.Tick(10, f, false, false) == ExtraDefeat::Continue);
+        for (int i = 0; i < 2; ++i) assert(ko.Tick(10, 20, false, false) == ExtraDefeat::Continue);
+        assert(ko.Tick(10, 20, false, false) == ExtraDefeat::Fall);
+        for (int i = 0; i < 2; ++i) assert(ko.Tick(10, 20, false, true) == ExtraDefeat::Continue);
+        assert(ko.Tick(10, 20, false, true) == ExtraDefeat::Remove);
+        ko = {};
+        assert(ko.Tick(15, 1, false, true) == ExtraDefeat::Fall);
+        for (unsigned f = 1; f < 40; ++f)
+            assert(ko.Tick(41, f, true, false) == ExtraDefeat::Continue);
+        ko = {};
+        for (int i = 0; i < 6; ++i) assert(ko.Tick(20, 7, true, false) == ExtraDefeat::Continue);
+        assert(ko.Tick(20, 7, true, false) == ExtraDefeat::Remove);
+    }
     using tekken_force::StandingMoveFloor;
     assert(StandingMoveFloor(true,false,1,true,false));
     assert(!StandingMoveFloor(false,false,1,true,false)); // GO or free movement

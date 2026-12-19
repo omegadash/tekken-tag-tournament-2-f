@@ -1,38 +1,39 @@
-# Tekken Force M14.2 · Rear entries, flanks and replacements
+# Tekken Force M14.3 · Pressure checks and red Combot removal
 
 ## Resume
 
-Use tekken-force-m14-encounters, based on M14.1 at 500f35c. Check Git status before editing. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Keep the tested builds and profiles intact. Use a separate build directory. Include a fresh documentation ZIP and verify the private recovery archive for every commit. Keep logs, game data, builds, profiles, captures and private history local. Do not push or merge without authorization.
+Use tekken-force-m143-pressure, based on M14.2 at 491aa42. Check branch and Git status before editing. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Preserve tested builds and profiles. Use separate output folders. Include a documentation ZIP and verify the private recovery archive for every commit. Keep captures, traces, builds, profiles, game files and private Git history local. Do not push or merge without authorization.
 
-## Encounters
+## Red Combot
 
-Both arenas use the same middle waves. Rear means behind rightward GO travel even if the player turns around. Depth is measured from the stage centre in millimetres.
+The Hard baseline showed the extra actor frozen upright after lethal damage until the KO timed out. The M14.3 guard follows the extra actor's move and animation frame at zero life. It requests a native fall once on idle or after three repeated upright samples. If that fails, it removes the stalled actor after three more repeats. A stalled downed pose has a six-repeat limit. Advancing reactions retain normal cleanup. The guard resets on spawn. Stage removal still handles rewards, pickups and replacement timing. The fallback can remove the model directly without a complete fall.
 
-| Wave | Entry | KOs | Stage points so far |
-|---|---|---:|---:|
-| 1 | Tulip left lead then right partner at +72 ticks. Both start together in arena 15. | 2 | 200 |
-| 2 | Two from the right, then one from the left at +90 ticks. | 3 | 800 |
-| 3 | Opposing flanks at depths -800 and +800. The centre runner starts 1,700 mm farther right. One replacement. | 4 | 2,000 |
-| 4 | Two from the rear at depths +700 and -700, one from the front. One replacement. | 4 | 3,600 |
-| 5 | Solo boss in slot 1. | 1 | 4,600 |
+## Tests
 
-Stage::Tick starts the replacement countdown when the first KO removal finishes. After 42 simulation ticks the same slot returns with a fresh generation from the opposite side of its original entry. Stage::EntryFor selects the lane. Waiting slots cannot attack or be selected. GO waits for all entries and removals. The cap stays at three live opponents and a single attack owner.
+Both host suites passed, including progressing, stuck, downed and reset cases. The single-owner scheduler and difficulty settings are unchanged. Jun faced the Tulip pair using timed jumps, movement into attacks and alternating retreats.
 
-## Verification
+| Trial | Strike commands | HP drops | Confirmed knockdowns | Ticks from walking available to next strike |
+|---|---:|---:|---:|---|
+| Very Hard movement | 29 | 17 | 0 | — |
+| Hard airborne hits | 17 | 10 | 3 | 53, 636, 301 |
+| Very Hard airborne hits | 18 | 12 | 5 | 24, 25, 14, 14, 14 |
 
-Both host suites passed. Tests cover each replacement slot in each layout, simultaneous removals, stale KO flags, loss, reset, gate timing and the full scoring route.
+One Very Hard windup started during recovery. No strike command or damage occurred between confirmed floor contact and regained movement. These are observed windows with player input, including evasion and cancelled attacks. They do not guarantee a minimum safe interval.
 
-A single Easy replay with fighter 42 cleared both arenas at 9,200 points and 113 HP. Loading and encounter checks passed. Each arena paid for 13 Combots and a solo boss. Both rear arrivals took 90 ticks. All four replacements reused slot 3 after 42 ticks and came from the left. Slots 0 and 2 were tested as replacements in host tests only. All 13 strike or follow-up samples belonged to one attack owner per tick. Both projected torsos were in frame for all nine HP drops. No knockdowns occurred, leaving wake-up pressure unverified.
+A fourth Hard replay cleared waves one and two for 800 points, then tested long retreats and reversals in wave three. The two red actors left on KO ticks 9 and 7. The run added 13 strike commands and 10 HP drops. Two completed launch-only windows measured 114 and 29 ticks. One launch reached the next wave before another strike. Across all four final traces, 77 commands respected single ownership and both projected torsos were in frame at all 49 HP drops. There were 749 ticks with a live opponent outside the frame, only 15 of them after entry. Repeat with longer offscreen separation before generalizing.
 
-For a continuous replay, enable TTT2_TF_DIAG=1 and TTT2_TF_SELDIAG=1. Set TTT2_TF_GAMEPLAY_TRACE to a fresh private file. Select Easy and clear both arenas without retries. From the repository root run the following commands with the private paths substituted.
+## Reproduction
+
+Enable TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and TTT2_TF_GAMEPLAY_TRACE with a fresh private path per launch. Use Hard or Very Hard. Jump as the owner approaches about 750–775 mm, vary forward input and repeat until an airborne hit lands. Tap up after landing, recover and let the next strike occur. Confirm posture 12 on the floor. Posture 25 also occurs in ordinary jumps. For the red test clear the first two waves, then hold RB to release lock, change lanes and retreat across the arena in both directions. Check the model visually during removal. Use separate uninterrupted traces for the two tests.
 
 ```
-python port/tools/check_force_loading.py LOG --transfer --difficulty easy
-python port/tools/check_force_encounters.py TRACE
+python port/tools/check_force_loading.py LOG --difficulty very-hard
+python port/tools/check_force_pressure.py PRESSURE_TRACE --wake
+python port/tools/check_force_pressure.py KO_TRACE --red
 ```
 
-The checker uses the latest strike command and projected torso positions to flag possible unseen damage. It cannot establish exact contact or occlusion. See M14-Tulip-Pair.zip for the earlier Normal opening and retry procedure.
+The checker associates damage with the last command within 90 ticks and checks projected torsos at the HP change. It cannot establish exact contact or visual occlusion. See M14.2-Encounters.zip for the complete two-arena route.
 
-## Remaining M14 work
+## Remaining work
 
-Repeat under pressure on Normal and higher difficulties. Measure wake-up windows, support approach and handoffs with other fighters. Check a clean miss, depth dodge and eligible multi-target exchange. Review gauge order and camera framing by eye. Keep concurrent attacks disabled. Retain earlier manual checks from the M13 handovers.
+Keep concurrent attacks disabled. Repeat wake-up checks in later waves and against bosses with more fighters. Review the early windup and the shortest Very Hard windows with a controller. Check a clean miss, depth dodge and eligible multi-target exchange. Retain earlier manual gauge and framing checks.
