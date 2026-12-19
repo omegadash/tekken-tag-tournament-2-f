@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 parked at Grip14, M13 in progress.** Finish the gameplay checks below before authoring more encounters. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 implemented, M14 Tulip pair in progress.** Finish the gameplay checks below before authoring more encounters. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -74,7 +74,9 @@ Start opens five Force actions. Use up or down and A to select. Retry Run starts
 
 **Verification.** Miguel changed from Normal to Hard without resetting the encounter. Both first-stage retries kept Hard. B and Start resumed. Character Select and Exit returned to their native destinations. Jun on Easy tested both stage-two retries at 4,600 and zero points respectively. See handover/START-HERE.md for replay checks. Repeat rapid inputs on a physical controller and check stock Practice and Arcade.
 
-## M14 · Encounters and pressure · P1, planned after M13
+## M14 · Encounters and pressure · P1, in progress
+
+**First encounter.** Tulip wave one starts with the left Combot. The right Combot enters 72 simulation ticks later. The stage plan keeps this timer separate from KO replacements and gates. The Normal idle replay recorded four lead-to-support handoffs at 24 ticks after recovery. Retry restarts the timer. The opening pays 200 points. Keep single attack ownership while measuring pressure. See handover/START-HERE.md for tests and limitations.
 
 At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Make Stage and UpdateStage encounter data configurable. Author staggered pairs, rear entries, opposing flanks and replacements. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 

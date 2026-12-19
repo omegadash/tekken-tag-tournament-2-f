@@ -153,7 +153,31 @@ int main()
     assert(moved.SameArtwork(StageHud{}));
     Stage stage;
     stage.Begin();
+    assert(stage.active == 1 && stage.pending == 8 && stage.entryTicks == 72);
+    for (unsigned tick = 1; tick < 72; ++tick)
+    {
+        assert(!stage.Tick(0, 8, false));
+        assert(stage.active == 1 && !stage.score && stage.entryTicks == 72-tick);
+    }
+    assert(stage.Tick(0, 8, false) == 8 && !stage.pending && !stage.entryTicks);
     assert(stage.active == 9 && stage.defeated == 0);
+    assert(stage.Tick(0, 0, false) == 0);
+    // An early KO cannot open the gate, award twice, or suppress the timed slot.
+    Stage fast;
+    fast.Begin();
+    for (unsigned tick = 1; tick < 72; ++tick)
+    {
+        assert(!fast.Tick(8000, 15, false));
+        assert(!fast.active && fast.phase == Phase::Fight && fast.score == 100);
+    }
+    assert(fast.Tick(8000, 15, false) == 8 && fast.active == 8 && fast.defeated == 1);
+    fast.Tick(8000, 8, false);
+    assert(fast.phase == Phase::Advance && fast.score == 200 && fast.defeated == 2);
+    Stage loss;
+    loss.Begin();
+    for (unsigned i = 1; i < 72; ++i) loss.Tick(0,0,false);
+    assert(!loss.Tick(0,1,true) && loss.phase == Phase::Lost && !loss.score);
+    assert(!loss.Tick(0,0,false) && !loss.Active(3));
     for (unsigned wave = 0; wave < 4; ++wave)
     {
         assert(stage.wave == wave && !stage.Active(Stage::bossSlot));
@@ -231,7 +255,7 @@ int main()
         run.Restart();
         assert(run.difficulty == tekken_force::Difficulty::VeryHard);
         assert(run.Enter(next,full) == full && next.arena == Stage::tulip && next.wave == 0 &&
-               next.score == 0 && next.defeated == 0 && next.active == 9);
+               next.score == 0 && next.defeated == 0 && next.active == 1 && next.entryTicks == 72);
         run = {};
         assert(run.Advance(stage, 165u << 16));
         assert(run.Enter(next, full) == full && next.score == 4600);
@@ -251,7 +275,7 @@ int main()
         next.Tick(0, 0, true);
         assert(next.phase == Phase::Lost && !next.CanContinue());
         assert(run.Enter(next, full) == full && next.arena == Stage::tulip);
-        assert(next.score == 0 && next.defeated == 0 && next.active == 9 && !next.Finished());
+        assert(next.score == 0 && next.defeated == 0 && next.active == 1 && next.entryTicks == 72 && !next.Finished());
     }
     stage = {};
     stage.Begin();

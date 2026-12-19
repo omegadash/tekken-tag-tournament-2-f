@@ -1544,6 +1544,10 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
             !turn.strikePending && CanWalk(base, owner);
         const bool stalled = (++g_turnFrames > 300 || turn.blocked >= 30) && CanWalk(base, owner);
         if (!(interrupted || finished || stalled)) return;
+        if (std::getenv("TTT2_TF_DIAG"))
+            std::fprintf(stderr,"[tf-turn] tick=%llu released=%d reason=%s delay=%u\n",
+                         (unsigned long long)g_cameraTick,g_attackOwner,
+                         interrupted ? "interrupted" : finished ? "recovered" : "stalled",EnemyPace().pause);
         auto& released = g_enemies[g_attackOwner];
         released.strikePending = released.committed = false;
         released.followupTick = 0;
@@ -3207,9 +3211,9 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         g_bodyMotion[i + 1] = {};
         const float projection = std::max(0.5f, ReadFloat(base, RenderCamera(base) + kProjectionOffset));
         const float offscreen = tekken_force::kCameraBaseDistance * g_camera.pullback / projection + 2600.f;
-        const float side = i == 0 ? -1.f : 1.f;
-        const float depth = i == 2 ? 800.f : i == 3 ? -650.f : 0.f;
-        ActivateEnemy(ctx, base, enemy, player, along + side * (offscreen + (i == 2 ? 1400.f : 0.f)), depth);
+        const auto entry = tekken_force::Stage::entries[i];
+        ActivateEnemy(ctx, base, enemy, player,
+                      along + entry.side * (offscreen + entry.extraDistance), entry.depth);
         const unsigned hp = g_stage.Boss() ? 300 : 90 + 25 * g_stage.wave;
         GWrite32(base, enemy + 108, hp << 16);
         CallOnFighter(ctx, base, __imp__sub_824D0D58, enemy + kLife - 4);
@@ -3228,6 +3232,21 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         for (auto& enemy : g_enemies) enemy.support = {};
         SaveBodyPositions(base);
     }
+}
+
+namespace {
+bool ProjectMarker(const std::array<float,3>& marker, float& x, float& y);
+
+// A projected torso sample estimates framing, without claiming to detect
+// occlusion. Keep the slot and generation in the trace for attribution.
+bool TorsoInFrame(uint8_t* base, uint32_t fighter)
+{
+    if (!SolidBody(base,fighter) || !g_camera.ready) return false;
+    float x, y;
+    const float height = GRead8(base,fighter+kPosture) >= kFirstDownedPosture ? 450.f : 1100.f;
+    return ProjectMarker({ReadFloat(base,fighter),ReadFloat(base,fighter+4)+height,
+                          ReadFloat(base,fighter+8)}, x, y);
+}
 }
 
 // One record on the simulation thread. The pose sample carries its own tick
@@ -3253,13 +3272,16 @@ void TraceGameplay(uint8_t* base, int x, int z)
         R"("hp":%u,"motion":"%s","axes":[%d,%d],"rb":%d,"request":[%.2f,%.2f],"accepted":[%.2f,%.2f],)"
         R"("root":[%.2f,%.2f],"visible":[%.2f,%.2f],"poseTick":%llu,"move":%u,"frame":%u,)"
         R"("free":%d,"pin":%d,"pending":%d,"committed":%d,"basis":%.4f,"commitGen":%u,)"
+        R"("canWalk":%d,"entryTicks":%u,"pendingSlots":%u,"turnDelay":%u,"playerInFrame":%d,"down":%d,)"
         R"("facing":%.4f,"target":%d,"generation":%u,"owner":%d,"camera":%d,"velocity":%.3f,"enemies":[)",
         (unsigned long long)last,g_stage.arena,g_stage.wave+1,int(g_stage.phase),g_stage.score,
         g_stage.gate-StageAlong(base,p),GRead32(base,p+kLife)>>16,motion,x,z,int(g_rbEvent),
         g_requested.x,g_requested.z,g_accepted.x,g_accepted.z,ReadFloat(base,p),ReadFloat(base,p+8),
         body.lastVisible.x,body.lastVisible.z,(unsigned long long)body.visibleTick,
         GRead32(base,p+280),GRead32(base,p+212),int(g_controls.freeMovement),int(g_focus.pinned),int(g_focus.pending),
-        int(g_commit.active),g_commit.angle,g_commit.target.generation,ReadFloat(base,p+184),target,
+        int(g_commit.active),g_commit.angle,g_commit.target.generation,
+        int(CanWalk(base,p)),g_stage.entryTicks,g_stage.pending,g_attackPause,int(TorsoInFrame(base,p)),
+        int(GRead8(base,p+kPosture) >= kFirstDownedPosture),ReadFloat(base,p+184),target,
         target<0 ? 0 : g_enemies[target].generation,g_attackOwner,int(camera.mode),camera.velocity);
     for (unsigned i=0; i<enemies.size(); ++i)
     {
@@ -3279,10 +3301,15 @@ void TraceGameplay(uint8_t* base, int x, int z)
                     penetration = std::max(penetration,tekken_force::HorizontalContactRadius(a,other)-gap);
                 }
         }
-        std::fprintf(out,R"(%s{"id":%u,"gen":%u,"live":%d,"hp":%u,"along":%.2f,"depth":%.2f,"range":%.2f,)"
+        const char* role = !SolidBody(base,e) ? "inactive" : ai.entering ? "entry" :
+            int(i) != g_attackOwner ? (ai.disengageFrames ? "disengage" : "support") :
+            ai.phase == EnemyPhase::Approach ? "approach" :
+            ai.phase == EnemyPhase::Windup ? "windup" :
+            (ai.strikePending || ai.strikeTick == last || ai.followupSent == last) ? "strike" : "recovery";
+        std::fprintf(out,R"(%s{"role":"%s","inFrame":%d,"id":%u,"gen":%u,"live":%d,"hp":%u,"along":%.2f,"depth":%.2f,"range":%.2f,)"
             R"("phase":%d,"entry":%d,"path":[%.2f,%.2f],"blocked":%u,"timer":%u,"strike":%d,"follow":%llu,)"
             R"("sent":%d,"coreOverlap":%.2f,"visible":[%.2f,%.2f],"poseTick":%llu,"facing":%.4f})",
-            i ? "," : "",e,ai.generation,int(SolidBody(base,e)),e ? GRead32(base,e+kLife)>>16 : 0,
+            i ? "," : "",role,int(TorsoInFrame(base,e)),e,ai.generation,int(SolidBody(base,e)),e ? GRead32(base,e+kLife)>>16 : 0,
             dx*g_camera.rightX+dz*g_camera.rightZ,FloorDepth(dx,dz),std::hypot(dx,dz),int(ai.phase),
             int(ai.entering),ai.path.x,ai.path.z,ai.blocked,ai.framesLeft,int(ai.strikeTick==last),
             (unsigned long long)ai.followupTick,int(ai.followupSent==last),penetration,b.lastVisible.x,b.lastVisible.z,

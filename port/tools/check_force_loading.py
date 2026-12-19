@@ -64,12 +64,21 @@ def check(path, transfer, difficulty=None):
                 verified_pace = True
             if state == "spawn" and "[tf-stage]" in line:
                 require(difficulty is None or verified_pace, "missing difficulty at spawn")
+                if arena == 46:
+                    require("wave=1 phase=0 active=1 spawn=1 ko=0 " in line, "missing Tulip lead")
+                    state = "partner"
+                    continue
                 require("wave=1 phase=0 active=9 spawn=9 ko=0 " in line, "missing opening pair")
-                print(f"PASS arena {arena}, player {fighter}, score {score}, two active enemies")
-                index += 1
-                if index == len(arenas):
-                    return
-                state = "waiting"
+            elif state == "partner" and "[tf-stage]" in line:
+                require("wave=1 phase=0 active=9 spawn=8 ko=0 " in line or
+                        "wave=1 phase=0 active=8 spawn=8 ko=1 " in line, "missing delayed Combot")
+            else:
+                continue
+            print(f"PASS arena {arena}, player {fighter}, score {score}, opening pair entered")
+            index += 1
+            if index == len(arenas):
+                return
+            state = "waiting"
     raise ValueError(f"{path}: incomplete replay at arena {arenas[index][0]} ({state})")
 
 

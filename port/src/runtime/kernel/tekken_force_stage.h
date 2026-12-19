@@ -36,10 +36,25 @@ struct Stage
     // Slots in gauge order: CPU lead, CPU reserve (boss), player reserve, extra.
     static constexpr unsigned bossSlot = 1;
     static constexpr unsigned bossWave = 4;
-    static constexpr std::array<unsigned, 5> totals{2, 3, 4, 4, 1};
+    // Slot masks separate timed entries from replacements earned by a KO.
+    struct WavePlan
+    {
+        unsigned opening, delayed, delayTicks, replacements;
+    };
+    static constexpr WavePlan tulipPair{0b0001, 0b1000, 72, 0};
+    static constexpr std::array<WavePlan,5> waves{{
+        {0b1001, 0, 0, 0}, {0b1101, 0, 0, 0}, {0b1101, 0, 0, 1},
+        {0b1101, 0, 0, 1}, {0b0010, 0, 0, 0}
+    }};
+    struct Entry { float side, depth, extraDistance; };
+    static constexpr std::array<Entry,4> entries{{
+        {-1, 0, 0}, {1, 0, 0}, {1, 800, 1400}, {1, -650, 0}
+    }};
+    WavePlan Plan() const { return arena == tulip && wave == 0 ? tulipPair : waves[wave]; }
     static constexpr float travel = 4500.f;
     unsigned wave = 0;
-    unsigned remaining = 0; // Reinforcements that have not entered yet.
+    unsigned remaining = 0; // KO replacements only.
+    unsigned pending = 0, entryTicks = 0;
     unsigned active = 0;
     unsigned defeated = 0;
     unsigned score = 0;
@@ -58,8 +73,11 @@ struct Stage
         phase = Phase::Fight;
         attacks = 0;
         dropSlot = -1;
-        active = Boss() ? 0b0010u : wave == 0 ? 0b1001u : 0b1101u;
-        remaining = totals[wave] > 3 ? totals[wave] - 3 : 0;
+        const auto plan = Plan();
+        active = plan.opening;
+        pending = plan.delayed;
+        entryTicks = plan.delayTicks;
+        remaining = plan.replacements;
     }
 
     // Return slots to spawn. A KO counts only once its removal finishes.
@@ -93,7 +111,15 @@ struct Stage
             }
             else active &= ~bit;
         }
-        if (!active)
+        // Publish after removals so an inactive model's stale KO cannot
+        // count on the same tick it enters. A fast KO must not skip the pair.
+        if (pending && (!entryTicks || --entryTicks == 0))
+        {
+            active |= pending;
+            spawn |= pending;
+            pending = 0;
+        }
+        if (!active && !pending)
         {
             phase = Boss() ? Phase::Clear : Phase::Advance;
             gate = along + travel;

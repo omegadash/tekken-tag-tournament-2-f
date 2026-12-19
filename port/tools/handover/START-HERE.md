@@ -1,30 +1,23 @@
-# Tekken Force M13.3 · Pause menu
+# Tekken Force M14 · Tulip staggered pair
 
 ## Resume
 
-Use tekken-force-m13-pause based on M13.2 at 690754d. Check Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Preserve the tested Grip14, M13.1, M13.2 and M13.3 builds and profiles. Build each new checkpoint separately. Do not push or merge without explicit authorization.
+Use tekken-force-m14-tulip, based on M13.3 at 194b405. Check Git status before editing. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Preserve prior tested builds and profiles. Use a separate build directory. Every commit needs an updated documentation ZIP and verified private recovery archive. Keep logs, game data, builds, profiles, captures and private history local. Do not push or merge without authorization.
 
-Include an updated documentation-only ZIP under port/tools/handover and verify a separate private recovery archive for each commit. A fresh checkout needs its own local hook. Keep assets, captures, profiles, builds, logs, local paths and private history out of the public handover.
+## Encounter
 
-## Controls
+Tulip wave one opens with slot 0 from the left. Slot 3 enters from the right at depth -650 mm after 72 simulation ticks. The delay starts again on retry. During the wait, slot 3 has no gauge, target eligibility or attack turn. An early KO cannot open the gate before the queued fighter is removed. The pair pays 200 points. Stage two retains simultaneous entry. Later waves, three active slots, replacements, solo boss, rewards, normal attack timing and one attack owner remain unchanged.
 
-Start pauses Force. Use up or down on the D-pad or left stick and A to choose. Release between presses. B or Start resumes. In the difficulty picker, B cancels to the pause menu. Start resumes without applying a change.
-
-- Retry Run restarts Tulip at full health and zero points with the current fighter and difficulty. From stage two it reloads the roster through the native arena transfer.
-- Retry Stage restarts wave one at full health with the current arena, roster, entry score and difficulty.
-- Character Select returns to the fighter grid for a fresh run and difficulty selection.
-- Change Difficulty opens the existing picker at the current setting. Confirm to resume in place. New decisions use the updated timing. Existing attacks keep their committed timing.
-- Exit returns to the main menu.
+Stage::Plan selects an opening mask, delayed mask, delay and KO replacement count. Stage::entries supplies side, depth and extra approach distance. UpdateStage activates only the returned slots. The trace role records entry, support, approach, windup, strike, recovery and disengagement.
 
 ## Tests
 
-Both host suites passed. The camera suite covers navigation, held input, picker cancellation and confirmation, resume, HUD cache changes, full-run restart and stage checkpoint restoration.
+Both host suites passed. Coverage includes the 72-tick boundary, early KO, stale removal, loss on arrival, retries, subsequent waves and the 9,200-point two-stage host route.
 
-For replay validation enable TTT2_TF_DIAG=1 and TTT2_TF_SELDIAG=1. From the repository root run python port/tools/check_force_pause.py LOG for the first sequence and append --campaign for the second.
+Two Normal Miguel replays and their retries showed slot 3 entering at tick 72 and supporting at tick 164. All four idle lead-to-support handoffs took 24 ticks after recovery. RB selected slot 3 on retry. Both clears paid 200 points and reached wave two with three active enemies. In the pressure test, stepping toward attacks produced six HP drops, plus one more during the retry. Both projected torsos were in frame at each drop. The six completed windows from first walkable sample after damage to the next strike command measured 100 to 154 ticks. No knockdowns occurred, so wake-up pressure remains unverified. Pass --require-damage to the pair checker for this test.
 
-1. Miguel on Tulip, Normal. Change to Hard, retry the stage, retry the run, resume with B and Start separately, choose Character Select, select Jun on Normal and Exit. Verify the fighter grid and main menu visually. The checker confirms 11 events and rejects the early failed resume replay.
-2. Jun on Easy cleared 13 Combots and the boss on Tulip with 116 HP. Stage two opened with 146 HP and 4,600 points. Retry Stage restored 180 HP at 4,600 points on stage two. Retry Run returned to Tulip wave one with 180 HP and zero points. Both retained Jun and Easy. The campaign checker confirmed all five events.
+Enable TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and TTT2_TF_GAMEPLAY_TRACE with a fresh private path. Select Miguel on Normal. Wait for several turns, retry the stage, test RB, defeat the pair and advance. Run python port/tools/check_force_loading.py LOG --difficulty normal and python port/tools/check_force_pair.py TRACE from the repository root. Read the tf-turn events for release reasons. Projected torso position estimates framing. The most recent strike identifies a likely attacker. This does not establish exact contact or visual occlusion.
 
-## Remaining checks
+## Remaining M14 work
 
-Repeat with a physical pad, including rapid inputs just as the pause screen opens. Check stock Practice and Arcade separately. The current automated checks use scripted controller input. Retain earlier manual audio, balance and Grip14 regression checks. The next planned work is M14 encounter pressure. Review the roadmap before changing combat.
+Continue measuring wake-up and offscreen pressure with other fighters and controller inputs. Check a clean miss, a depth dodge and an eligible multi-target exchange. Rear entries, opposing flanks, replacement variations and full two-arena gameplay acceptance remain open. Keep one attack owner until the fairness checks support changing it. Retain earlier manual checks from the M13 handovers.
