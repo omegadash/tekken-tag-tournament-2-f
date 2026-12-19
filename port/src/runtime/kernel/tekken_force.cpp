@@ -95,7 +95,7 @@ extern "C" PPC_FUNC(__imp__sub_823D53C0);
 extern "C" PPC_FUNC(__imp__sub_823D11B8);
 extern "C" PPC_FUNC(__imp__sub_822A8160);
 extern "C" PPC_FUNC(__imp__sub_82314EA0);
-void TekkenForceBlankScreen(bool on);
+void TekkenForceBlankScreen(bool on, bool loading = false);
 void TekkenForcePublishOverlay(uint8_t* base);
 
 unsigned TekkenForceBossCostume();
@@ -3729,7 +3729,8 @@ PPC_FUNC(sub_82303BB0)
 
 // The overlay adds target indicators. The gauges themselves use native HUD sprites.
 namespace {
-std::atomic<bool> g_blank{ false };
+enum class Cover { None, Setup, Loading };
+std::atomic<Cover> g_cover{ Cover::None };
 float GaugeX(unsigned index)
 {
     if (g_stage.Boss()) return 534.f;
@@ -3761,10 +3762,10 @@ bool ProjectMarker(const std::array<float,3>& marker, float& x, float& y)
 constexpr float kGaugeY = 672.0f;
 }
 
-void TekkenForceBlankScreen(bool on)
+void TekkenForceBlankScreen(bool on, bool loading)
 {
     static const bool keep = [] { const char* e = std::getenv("TTT2_TF_NOBLANK"); return e && *e == '1'; }();
-    g_blank.store(on && !keep, std::memory_order_relaxed);
+    g_cover.store(!on || keep ? Cover::None : loading ? Cover::Loading : Cover::Setup, std::memory_order_relaxed);
 }
 
 void TekkenForceNewRun(int arena)
@@ -3797,15 +3798,14 @@ void TekkenForcePublishOverlay(uint8_t* base)
     static bool published = false;
     std::vector<GpuOverlayRect> rects;
     const bool gameplay = InPractice(base) && g_camera.ready && !(GRead32(base, kPracticeFlags) & 0x40000000u);
-    if (g_blank.load(std::memory_order_relaxed))
+    const auto cover = g_cover.load(std::memory_order_relaxed);
+    const bool covered = cover != Cover::None;
+    if (covered)
         rects.push_back({ 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f });
     tekken_force::StageHud hud;
-    if (g_run.carriedLife && g_blank.load(std::memory_order_relaxed))
-    {
-        hud.loading = true;
-        hud.score = g_run.entryScore;
-    }
-    else if (g_fullRoster && gameplay && !g_blank.load(std::memory_order_relaxed))
+    if (cover == Cover::Loading)
+        hud = tekken_force::StageHud::Loading(g_run);
+    else if (g_fullRoster && gameplay && !covered)
     {
         char name[24]{};
         const uint32_t boss = EnemyPartner(base);
@@ -3821,7 +3821,7 @@ void TekkenForcePublishOverlay(uint8_t* base)
             ProjectMarker({g_pickup.x, g_camera.floorY + 220.f, g_pickup.z}, hud.pickupX, hud.pickupY);
     }
     g_markerX = g_markerY = 0;
-    if (gameplay && !g_blank.load(std::memory_order_relaxed) && !g_controls.freeMovement &&
+    if (gameplay && !covered && !g_controls.freeMovement &&
         !g_stage.Finished() && g_target && SolidBody(base,g_target) &&
         !Defeated(base,PlayerFighter(base)) && g_focus.selected.generation)
     {

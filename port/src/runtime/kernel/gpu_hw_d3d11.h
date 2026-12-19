@@ -3029,6 +3029,7 @@ private:
         return overlayBlend_.Get();
     }
 
+    ComPtr<ID3D11PixelShader> loadingPs_;
     tekken_force::StageHud uploadedHud_;
     ComPtr<ID3D11Texture2D> stageTex_;
     ComPtr<ID3D11ShaderResourceView> stageSrv_;
@@ -3043,6 +3044,35 @@ private:
             hud = tekken_force::currentHud;
         }
         if (!hud.wave && !hud.loading && !hud.marked) return;
+        if (hud.loading)
+        {
+            // Animate at presentation time even while guest model loading stalls.
+            // The moving light is an activity indicator, not estimated progress.
+            if (!loadingPs_)
+                loadingPs_ = PresentShader(R"(
+                    float4 main(float4 pos : SV_Position) : SV_Target {
+                        float2 uv = (pos.xy - origin) / dstSize;
+                        float x = uv.x + .28 * (uv.y - .5);
+                        float band = saturate(1 - abs(uv.y - .5) * 2);
+                        float ribs = smoothstep(.83, .89, frac(x * 32));
+                        float3 color = float3(.008,.018,.044)
+                            + float3(.013,.09,.14) * band * band * (.86 + .14 * ribs);
+                        float sweep = saturate(1 - abs(x - srcSize.x) * 6);
+                        color += float3(.01,.07,.09) * sweep * band;
+                        if (abs(uv.y - .648) < .003 && abs(x - .54) < .18)
+                            color = float3(.07,.24,.32) + float3(.28,.65,.68) * sweep;
+                        return float4(color,1);
+                    })", "Force loading");
+            PresentCB cb{};
+            cb.originX = pictureArea_.TopLeftX;
+            cb.originY = pictureArea_.TopLeftY;
+            cb.dstW = pictureArea_.Width;
+            cb.dstH = pictureArea_.Height;
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            cb.srcW = .54f - .34f * std::cos(float(ms % 2400) * .002617994f);
+            PostPass(backRtv_.Get(), pictureArea_, loadingPs_.Get(), nullptr, cb);
+        }
         if (!stageTex_ || !hud.SameArtwork(uploadedHud_))
         {
             std::vector<uint32_t> pixels;

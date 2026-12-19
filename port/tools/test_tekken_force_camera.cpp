@@ -61,6 +61,13 @@ int main()
     assert(marker.x == 418 && marker.y == 1185);
     marker.Track(3,2,-500,2050,0);
     assert(marker.x == -500 && marker.y == 2050);
+    const auto firstLoad = StageHud::Loading({});
+    assert(firstLoad.loading && firstLoad.arena == Stage::tulip && !firstLoad.wave && !firstLoad.score);
+    assert(!firstLoad.SameArtwork(StageHud{}));
+    const auto secondLoad = StageHud::Loading({Stage::secondArena, 4600, 1});
+    assert(secondLoad.loading && secondLoad.arena == Stage::secondArena && secondLoad.score == 4600);
+    assert(!firstLoad.SameArtwork(StageHud::Loading({Stage::secondArena, 0, 1})));
+    assert(!secondLoad.SameArtwork(StageHud::Loading({Stage::secondArena, 0, 1})));
     StageHud moved;
     moved.marked = true;
     moved.markerX = .5f;

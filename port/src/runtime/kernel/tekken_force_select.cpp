@@ -1,19 +1,9 @@
-// Tekken Force Test: the player chooses one fighter and the rest of the Practice setup is made for them.
-//
-// The test reuses the game's own Practice character select (one CharaSelectMode, a cursor per side, a stage grid on the
-// select controller). This file drives that screen the way a player would, through the port's synthetic presses:
-//   * the TAG / SOLO window is answered (TAG: the roster actors need the second slot of each side), and the player's own
-//     pick is the only thing they see;
-//   * two Combots and the boss are picked for each arena. Practice supplies the third Combot;
-//   * the screen is held black from the moment the player has picked until the match is on, so no other select or stage
-//     screen shows (TekkenForceBlankScreen: an overlay rectangle).
-// The cursors, the grids and the pick rules are the game's: a side may not take a fighter twice, so the Combot's bit is
-// given back to the side's free list before each repeated pick.
+// Force accepts one native fighter selection. Register the remaining roster
+// through the native slot writer without navigating the opponent grid.
 #include "kernel_shared.h"
 #include "online_2v2.h"
 #include "menu_host.h"
 #include "tekken_force_stage.h"
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -22,7 +12,7 @@
 #include <random>
 #include <string>
 
-void TekkenForceBlankScreen(bool on);          // tekken_force.cpp
+void TekkenForceBlankScreen(bool on, bool loading = false);          // tekken_force.cpp
 void TekkenForcePublishOverlay(uint8_t* base); // tekken_force.cpp
 int TekkenForceContinue(uint8_t* base);
 void TekkenForceNewRun(int arena);
@@ -38,12 +28,14 @@ constexpr uint32_t kGrids = 0x8200C8BCu;          // {table, count} per grid: th
 constexpr uint32_t kStageGrid = 4;
 constexpr int kCombot = 49;                       // the roster's Combot (character grid cell 53)
 constexpr int kTulipFestival = tekken_force::Stage::tulip;
-constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008;
+constexpr uint16_t kLeft = 0x0004;
 constexpr uint16_t kA = 0x1000;
 
 // Cursor object fields (the same ones online_2v2_pick.cpp uses).
-constexpr uint32_t kCell = 0x38, kFreeHigh = 0x148, kPicks = 0x154, kTurn = 0x158, kState = 312;
-constexpr uint32_t kPicking = 19, kSideOnePicking = 33, kPlayStyleWindow = 2, kSideOnePlayStyleWindow = 32;
+constexpr uint32_t kCell = 0x38, kNextState = 316, kWaiting = 324, kSlots = 336, kPicks = 0x154, kTurn = 0x158, kState = 312;
+constexpr uint32_t kPicking = 19, kPlayStyleWindow = 2, kCpuIdle = 30;
+constexpr uint32_t kPlayerReady = 23, kCpuReady = 39, kStagePicking = 27, kStageReady = 38;
+constexpr uint32_t kLastModel = 404, kBattleArena = 772, kInvalidModel = 139;
 // Select controller fields: the stage phase (1: choosing) and the stage cursor.
 constexpr uint32_t kStagePhase = 0x138, kStageCursor = 0x12C;
 
@@ -72,35 +64,7 @@ int GridCell(uint8_t* base, uint32_t grid, uint32_t field, int value)
     return -1;
 }
 
-// The first press of the shortest path through the grid's neighbour table (up, down, left, right at +8).
-uint16_t GridStep(uint8_t* base, uint32_t grid, int from, int to)
-{
-    const uint32_t table = GRead32(base, kGrids + 8 * grid);
-    const int count = int((std::min)(GRead32(base, kGrids + 8 * grid + 4), 64u));
-    if (!table || from < 0 || to < 0 || from >= count || to >= count) return 0;
-    constexpr uint16_t kDirs[4] = { kUp, kDown, kLeft, kRight };
-    uint16_t first[64] = {};
-    int queue[64], head = 0, tail = 0;
-    bool seen[64] = {};
-    seen[from] = true;
-    queue[tail++] = from;
-    while (head < tail)
-    {
-        const int c = queue[head++];
-        if (c == to) return first[c];
-        for (int d = 0; d < 4; ++d)
-        {
-            const int n = int(GRead32(base, table + 32 * uint32_t(c) + 8 + 4 * uint32_t(d)));
-            if (n < 0 || n >= count || seen[n]) continue;
-            seen[n] = true;
-            first[n] = c == from ? kDirs[d] : first[c];
-            queue[tail++] = n;
-        }
-    }
-    return 0;
-}
-
-enum Phase { kOff, kWindow, kUser, kPartner, kCpuLead, kCpuPartner, kStage, kDone, kGaveUp };
+enum Phase { kOff, kWindow, kUser, kRoster, kStage, kDone, kGaveUp };
 Phase g_phase = kOff;
 std::atomic<bool> g_pickingRoster{false};
 enum class Transfer { Idle, OpenMenu, Confirm, WaitSelect, Pick };
@@ -110,7 +74,6 @@ int64_t g_transferAt = 0;
 std::atomic<bool> g_transferring{false};
 bool g_wasSelecting = false;
 int64_t g_pressAt = 0, g_phaseAt = 0;
-int g_stageConfirmed = 0;
 int g_boss = 0;
 std::atomic<unsigned> g_costume{0};
 
@@ -146,7 +109,7 @@ void PressTag(uint16_t toward)
 void SetPhase(Phase p)
 {
     g_phase = p;
-    g_pickingRoster.store(p >= kPartner && p < kDone, std::memory_order_relaxed);
+    g_pickingRoster.store(p >= kRoster && p < kDone, std::memory_order_relaxed);
     g_phaseAt = Ms();
     g_tagStep = 0;
     if (Diag()) std::fprintf(stderr, "[tf-select] phase %d\n", int(p));
@@ -169,7 +132,7 @@ void TransferFrame(PPCContext& ctx, uint8_t* base, bool selecting)
         g_retainedFighter = TekkenForceContinue(base);
         if (g_retainedFighter < 0) return;
         g_transferring.store(true);
-        TekkenForceBlankScreen(true);
+        TekkenForceBlankScreen(true, true);
         g_transferAt = Ms();
         g_transfer = Transfer::OpenMenu;
         Press(0x0010); // Start
@@ -200,27 +163,47 @@ void TransferFrame(PPCContext& ctx, uint8_t* base, bool selecting)
     }
 }
 
-void PickEnemy(uint8_t* base, uint32_t controller, uint32_t cursor, int64_t now, int id = kCombot)
+// The roster stores costume-specific IDs, not grid cells or fighter IDs.
+// Resolve each entry before changing either side. The native writer updates
+// the slot count, availability mask and the select controller's mirror.
+uint32_t DefaultModel(PPCContext ctx, uint8_t* base, int fighter)
 {
-    const int target = GridCell(base, GRead32(base, controller + 76), 0, id);
-    if (target < 0) return;
-    if (id == kCombot)
-        GWrite32(base, cursor + kFreeHigh, GRead32(base, cursor + kFreeHigh) | (1u << (kCombot - 32)));
-    if (now - g_pressAt < 140) return;
-    const int cell = int32_t(GRead32(base, cursor + kCell));
-    if (cell != target)
-    {
-        // The transfer is hidden. Position only the cursor, then let the
-        // native picker observe the new cell before sending its usual A.
-        if (g_transfer == Transfer::Pick)
-        {
-            GWrite32(base, cursor + kCell, target);
-            return;
-        }
-        if (const uint16_t step = GridStep(base, GRead32(base, controller + 76), cell, target)) Press(step);
-        return;
-    }
-    Press(kA);
+    ctx.r3.s32 = fighter;
+    ctx.r4.u64 = 0;
+    sub_82276218(ctx, base);
+    return ctx.r3.u32;
+}
+
+void RegisterModel(PPCContext ctx, uint8_t* base, uint32_t side, uint32_t model)
+{
+    ctx.r3.u64 = side;
+    ctx.r4.u64 = model;
+    ctx.r5.u64 = 1;
+    ctx.r6.u64 = 0;
+    sub_8227CFC0(ctx, base);
+    GWrite32(base, side + kLastModel, model);
+    if (GRead32(base, side + kPicks) == 2) GWrite32(base, side + kTurn, 0);
+}
+
+bool RegisterRoster(PPCContext& ctx, uint8_t* base, uint32_t player, uint32_t cpu)
+{
+    if (GRead32(base, player + kState) != kPicking || GRead32(base, player + kSlots) != 2 ||
+        GRead32(base, player + kPicks) != 1 || GRead32(base, player + kTurn) != 1 ||
+        GRead32(base, cpu + kState) != kCpuIdle || GRead32(base, cpu + kPicks) != 0) return false;
+    const auto combot = DefaultModel(ctx, base, kCombot);
+    const auto boss = DefaultModel(ctx, base, g_boss);
+    if (combot >= kInvalidModel || boss >= kInvalidModel) return false;
+    RegisterModel(ctx, base, player, combot);
+    GWrite32(base, cpu + kWaiting, 0);
+    GWrite32(base, cpu + kSlots, 2);
+    RegisterModel(ctx, base, cpu, combot);
+    RegisterModel(ctx, base, cpu, boss);
+    // Same state pair requested by the completed CPU side in sub_8227F108.
+    GWrite32(base, cpu + kNextState, kCpuReady);
+    GWrite32(base, player + kNextState, kPlayerReady);
+    if (Diag()) std::fprintf(stderr, "[tf-select] roster models=%u/%u/%u/%u\n",
+        GRead32(base, player+348), GRead32(base, player+352), GRead32(base, cpu+348), GRead32(base, cpu+352));
+    return true;
 }
 }
 
@@ -228,12 +211,10 @@ bool TekkenForceTransitioning() { return g_transferring.load(); }
 bool TekkenForcePickingRoster() { return TekkenForceTransitioning() || g_pickingRoster.load(std::memory_order_relaxed); }
 unsigned TekkenForceBossCostume() { return g_costume; }
 
-void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
+static void UpdateSelection(PPCContext& ctx, uint8_t* base)
 {
-    if (!TfOn()) return;
     const bool selecting = online2v2::Selecting();
     TransferFrame(ctx, base, selecting);
-    TekkenForcePublishOverlay(base);
     if (selecting != g_wasSelecting)
     {
         g_wasSelecting = selecting;
@@ -246,9 +227,8 @@ void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
                 EndTransfer();
                 TekkenForceNewRun(kTulipFestival);
             }
-            g_stageConfirmed = 0;
             SetPhase(kWindow);
-            TekkenForceBlankScreen(true);
+            TekkenForceBlankScreen(true, g_transfer == Transfer::Pick);
         }
         else if (g_phase == kDone)
             EndTransfer();
@@ -297,7 +277,7 @@ void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
     }
 
     // A pick that has not gone through in 25 s stops the automation: the player finishes the select themself.
-    if ((g_phase >= kPartner || g_transfer == Transfer::Pick) && g_phase < kDone && now - g_phaseAt > 25000)
+    if ((g_phase >= kRoster || g_transfer == Transfer::Pick) && g_phase < kDone && now - g_phaseAt > 25000)
     {
         std::fprintf(stderr, "[tf-select] gave up in phase %d\n", int(g_phase));
         SetPhase(kGaveUp);
@@ -323,61 +303,44 @@ void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
         if (g_transfer == Transfer::Pick)
         {
             if (GRead32(base, s0 + kState) == kPicking && !GRead32(base, s0 + kPicks))
-                PickEnemy(base, c, s0, now, g_retainedFighter);
+            {
+                // The next arena keeps the fighter without replaying a pick.
+                if (GRead32(base, s0 + kSlots) != 2 || g_retainedFighter < 0 || g_retainedFighter >= 63) break;
+                const auto model = DefaultModel(ctx, base, g_retainedFighter);
+                if (model >= kInvalidModel) break;
+                RegisterModel(ctx, base, s0, model);
+            }
         }
         else if (static const long auto_ms = [] { const char* e = std::getenv("TTT2_TF_AUTOUSER"); return e ? std::atol(e) : 0L; }();
             auto_ms > 0 && now - g_phaseAt > auto_ms && now - g_pressAt > 1500 && GRead32(base, s0 + kPicks) == 0)
             Press(kA);
         if (GRead32(base, s0 + kPicks) >= 1)
         {
-            TekkenForceBlankScreen(true);
+            TekkenForceBlankScreen(true, true);
             RollBoss(base, GRead32(base, c + 76));
-            SetPhase(kPartner);
+            SetPhase(kRoster);
         }
         break;
-    case kPartner:
-        if (GRead32(base, s0 + kPicks) >= 2) { SetPhase(kCpuLead); break; }
-        if (GRead32(base, s0 + kPicks) == 1 && GRead32(base, s0 + kTurn) == 1 && GRead32(base, s0 + kState) == kPicking)
-            PickEnemy(base, c, s0, now);
-        break;
-    case kCpuLead:
-        if (GRead32(base, s1 + kPicks) >= 1) { SetPhase(kCpuPartner); break; }
-        if (GRead32(base, s1 + kState) == kSideOnePlayStyleWindow && now - g_pressAt > 450) PressTag(kLeft);
-        else if (GRead32(base, s1 + kState) == kSideOnePicking) PickEnemy(base, c, s1, now);
-        break;
-    case kCpuPartner:
-        if (GRead32(base, s1 + kPicks) >= 2) { SetPhase(kStage); break; }
-        if (GRead32(base, s1 + kPicks) == 1 && GRead32(base, s1 + kState) == kSideOnePicking)
-            PickEnemy(base, c, s1, now, g_boss);
+    case kRoster:
+        if (RegisterRoster(ctx, base, s0, s1)) SetPhase(kStage);
         break;
     case kStage:
     {
         const bool transfer = g_transfer == Transfer::Pick;
         const uint32_t phase = GRead32(base, c + kStagePhase);
         const int arena = transfer ? tekken_force::Stage::secondArena : kTulipFestival;
-        const int cell = int32_t(GRead32(base, c + kStageCursor));
-        // During a transfer the cursor can arrive before the grid accepts
-        // input. Retry until the game reports its confirmed stage phase.
-        if (phase == 1)
-        {
-            if (now - g_pressAt <= 160) break;
-            const int target = GridCell(base, kStageGrid, 4, arena);
-            if (target < 0) break;
-            if (cell != target)
-            {
-                if (transfer)
-                {
-                    g_stageConfirmed = 0;
-                    GWrite32(base, c + kStageCursor, target);
-                }
-                else if (const uint16_t step = GridStep(base, kStageGrid, cell, target)) Press(step);
-                break;
-            }
-            if (++g_stageConfirmed <= 2) break;
-            Press(kA);
-            if (transfer) break;
-        }
-        else if (!transfer || phase != 2 || g_stageConfirmed <= 2) break;
+        // sub_8227B2F0 commits the arena to the battle settings and plays
+        // cue 8256. Commit the same result without a menu sound or pad event.
+        if (phase != 1 || GRead32(base, s0 + kState) != kStagePicking) break;
+        const int cell = GridCell(base, kStageGrid, 4, arena);
+        if (cell < 0) break;
+        PPCContext settings = ctx;
+        sub_825B7370(settings, base);
+        if (!settings.r3.u32) break;
+        GWrite32(base, c + kStageCursor, cell);
+        GWrite32(base, settings.r3.u32 + kBattleArena, arena);
+        GWrite32(base, c + kStagePhase, 2);
+        GWrite32(base, s0 + kNextState, kStageReady);
         if (Diag()) std::fprintf(stderr, "[tf-select] arena=%d cell=%d\n", arena, cell);
         SetPhase(kDone);
         break;
@@ -385,4 +348,12 @@ void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
     default:
         break;
     }
+}
+
+void TekkenForceSelectFrame(PPCContext& ctx, uint8_t* base)
+{
+    if (!TfOn()) return;
+    UpdateSelection(ctx, base);
+    // Include the confirmation frame in the loading screen.
+    TekkenForcePublishOverlay(base);
 }

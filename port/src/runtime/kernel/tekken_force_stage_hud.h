@@ -57,6 +57,15 @@ struct StageHud
                phase == other.phase && boss == other.boss && arena == other.arena && loading == other.loading;
     }
 
+    static StageHud Loading(const Run& run)
+    {
+        StageHud hud;
+        hud.loading = true;
+        hud.arena = run.arena;
+        hud.score = run.entryScore;
+        return hud;
+    }
+
     static StageHud From(const Stage& stage, float along, const char* name)
     {
         const float fraction = stage.phase == Phase::Advance

@@ -1,0 +1,66 @@
+"""Check a Force replay with TTT2_TF_SELDIAG=1 and TTT2_TF_DIAG=1.
+
+Run with a single launch log. Add --transfer for a full Tulip clear and
+second arena entry. This checks native selection state, not audible output.
+"""
+import argparse
+from pathlib import Path
+import re
+
+
+def check(path, transfer):
+    arenas = [(46, 0), (15, 4600)] if transfer else [(46, 0)]
+    index = 0
+    fighter = None
+    state = "waiting"
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for number, line in enumerate(stream, 1):
+            def require(condition, message):
+                if not condition:
+                    raise ValueError(f"{path}:{number}: {message}")
+
+            arena, score = arenas[index]
+            require("[tf-select] gave up" not in line and "return to select timed out" not in line,
+                    "selection timed out")
+            if "[tf-select] boss=" in line:
+                require(state == "waiting", "unexpected second draw")
+                state = "confirmed"
+                continue
+            if state == "waiting":
+                continue
+            if "[tf-sel]" in line:
+                require("s1 st=32 " not in line and "s1 st=33 " not in line,
+                        "CPU picker opened")
+            if "[tf-select] roster models=" in line:
+                require(state == "confirmed", "unexpected roster registration")
+                models = list(map(int, line.split("models=")[1].split("/")))
+                require(len(models) == 4 and models[1:3] == [98, 98] and
+                        all(0 <= m < 139 for m in models), "invalid roster")
+                state = "registered"
+            if "[tf-select] arena=" in line:
+                require(state == "registered" and f"arena={arena} " in line, "wrong stage selection")
+                state = "loading"
+            run = re.search(r"\[tf-run\] arena=(\d+) player=(\d+) score=(\d+) life=(\d+)/(\d+)", line)
+            if run:
+                actual, player, points, life, full = map(int, run.groups())
+                require(state == "loading" and actual == arena and points == score, "bad run entry")
+                require(0 < life <= full and (index or life == full), "unexpected life")
+                require(fighter is None or fighter == player, "fighter changed during transfer")
+                fighter = player
+                state = "spawn"
+            if state == "spawn" and "[tf-stage]" in line:
+                require("wave=1 phase=0 active=9 spawn=9 ko=0 " in line, "missing opening pair")
+                print(f"PASS arena {arena}, player {fighter}, score {score}, two active enemies")
+                index += 1
+                if index == len(arenas):
+                    return
+                state = "waiting"
+    raise ValueError(f"{path}: incomplete replay at arena {arenas[index][0]} ({state})")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--transfer", action="store_true")
+    args = parser.parse_args()
+    check(args.log, args.transfer)

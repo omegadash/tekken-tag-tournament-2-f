@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 playable checkpoint, acceptance open.** Finish the gameplay checks below before authoring more encounters. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 in progress.** Finish the gameplay checks below before authoring more encounters. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -52,25 +52,41 @@ Jun reached wave four in shortLaunchGrip10. The saved tests cover the late chang
 
 **19 December · Grip14.** Check both forearms against the chest and head. The palm now follows the chest on frames 4–6, with a small wrist turn during the hold. In walkThrow42 and walkThrow43 all 548 paired samples through frame 59 kept palm contact. Three interruption samples showed an estimated 0.30 mm at the head as the damage check discarded the old pose. No other forearm crossings against the chest, neck or head appeared in 560 paired samples through frame 61. Six completed throws dealt 35 HP each.
 
-**Next engineering check.** Verify the X+A wrist connection in both directions at each depth limit with a physical controller. Check the first two frames for a sudden change in elbow angle and the later hold for contact at the cheek. Repeat the grounded follow-up during live play and review the target marker during Miguel's spin. Test the release into depth movement. Check other launch reactions with different fighters, paired attacks, native guard and spinning moves. Distinguish screen occlusion from model overlap. Keep comparing final joint positions with the aligned body spheres. Check fifth-model deformation, owner turns reaching 300 ticks after evasion and interruptions on the follow-up tick. Repeat Miguel on a physical stick and D-pad at both depth limits. The local transfer's TTT2-M12/PC-RESULTS.md records trial names, hashes and outstanding cases. M13 stays on hold.
+**Next engineering check.** Verify the X+A wrist connection in both directions at each depth limit with a physical controller. Check the first two frames for a sudden change in elbow angle and the later hold for contact at the cheek. Repeat the grounded follow-up during live play and review the target marker during Miguel's spin. Test the release into depth movement. Check other launch reactions with different fighters, paired attacks, native guard and spinning moves. Distinguish screen occlusion from model overlap. Keep comparing final joint positions with the aligned body spheres. Check fifth-model deformation, owner turns reaching 300 ticks after evasion and interruptions on the follow-up tick. Repeat Miguel on a physical stick and D-pad at both depth limits. The local transfer's TTT2-M12/PC-RESULTS.md records trial names, hashes and outstanding cases. M12 is parked at Grip14. Keep its outstanding controller checks open.
 
 **M12 exit.** Rebuild the desktop game and run both host suites with assertions enabled. Compare the same fighter, input timing, camera setting, arena and wave. Split camera deltas at loads and resets. For the GO stop use right 85 ms, neutral 85 ms, right 1,420 ms. Also hold 2,050 ms to cross. Measure accepted stride, camera gap, pan over 90 stationary ticks, and first tick with speed below 0.1 and gap at most 702 mm. The host probe targets at most 600 mm further pan and 30 ticks. Repeat with the stationary override and pullbacks 0/50/200. Record any exceptions for A1–D4 before closeout. Keep traces and guest assets outside Git.
 
 **Physical Miguel check.** Record pad model and mapping. Run Tulip at 50, D-pad first, then left stick. Facing each way, walk into a fighter and hold forward, back-walk and guard, then double-tap each depth direction and hold the second press through an RB cycle. Hold RB at least 300 ms, release, dash freely and tap RB mid-dash. Repeat after a KO. Check the first 30 pursuit ticks for a reverse step, input loss, wrong move, camera kick, overlap or snap. Scripted D-pad and stick playback reproduced two stance resets of 84.4 and 19.8 mm. Carrying the short displayed lean into the first swept native stride removed both reversals in the repeat. Hardware remains pending.
 
-## M13 · Encounters and pressure · P1, planned after M12
+## M13 · Game flow, difficulty and pause menu · P1
+
+### M13.1 · Selection and loading
+
+After one fighter confirmation, register two Combots and the boss directly. Practice supplies the third Combot. Skip automated enemy picks and their sounds. Keep the player confirmation and normal game audio. Show an animated stage and entry-score panel until gameplay. Check both stages, cancellation, timeout recovery, the first wave, the boss draw and retained fighter. Keep stock modes unchanged.
+
+### M13.2 · Enemy difficulty
+
+Offer Easy, Normal, Hard and Very Hard after fighter confirmation. Default to Normal with Grip14 timing. Tune approach, decision intervals and recovery while preserving native hit detection, damage and one attack owner. Keep the chosen setting through stage transfers and retries. Compare the same Tulip opening and check for fair recovery windows.
+
+### M13.3 · Force pause menu
+
+Replace Practice options in Force with exactly five actions. Retry Run starts Tulip at full life and zero score. Retry Stage restores wave one of the current arena at full life with its entry score and roster. Character Select returns to fighter selection. Change Difficulty updates the current run in place. Exit returns to the main menu. Pause or B resumes.
+
+**Exit.** Test Miguel on Tulip with two active Combots. Verify movement, targeting and X+A. Compare difficulty changes without resetting the encounter. Test both retries from stage two, including 4,600 points for Retry Stage and zero for Retry Run. Check held input, return paths, stock Practice and Arcade.
+
+## M14 · Encounters and pressure · P1, planned after M13
 
 At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Make Stage and UpdateStage encounter data configurable. Author staggered pairs, rear entries, opposing flanks and replacements. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 
 **Exit.** Repeat 13 Combot removals and a boss per arena without starvation, recurring unseen damage, permanent wake-up pressure or duplicate payouts. Show one clean miss, a depth dodge and an eligible multi-victim exchange.
 
-## M14 · Route and boss approach · P1, planned after M13
+## M15 · Route and boss approach · P1, planned after M14
 
 At 00:06–11, 00:47–49, 01:06–12 and 05:58–06:00 travel and fights alternate without visible rollback of cleared sections. Keep local position, 4,500 mm gate fraction, maximum progress and fired waves separate. Stage::Tick owns transitions. Publish cumulative progress alongside StageHud::From's local bar. Give the boss a bounded region with a safety release, stable axes and no early targeting of the reserve.
 
 **Exit.** Verify all eight crossings in one run. Retreat, airborne reaction, RB cycle and slot reuse cannot repeat or skip a fight. Stage display and checkpoint agree. Retry rebuilds only the current stage from wave one.
 
-## M15 · Pickups, time and score · P2, planned after M14
+## M16 · Pickups, time and score · P2, planned after M15
 
 At 04:04–10 two items occupy different depths. An item is visible around 01:08 at the boss. Replace the single item state with stable IDs, positions and explicit expiry. Snapshot before actor reuse, publish a list via the immutable HUD, preserve the amount, radius and cap, and test persistence into another wave and the boss. Define retry and transfer clearing explicitly.
 
@@ -78,13 +94,13 @@ Timing stays optional pending owner approval. The recording shows 60 seconds ini
 
 **Exit.** Two pickups remain independently collectible, capped healing cannot be banked and every removal pays once across slot reuse. Untimed score remains 9,200. Any timed variant needs overflow, slow boss, expiry, pause and simultaneous KO tests.
 
-## M16 · Route variety and presentation · P2, planned after M15
+## M17 · Route variety and presentation · P2, planned after M16
 
 Bryan's street, rocky ground, bridge and uphill fortress provide variation examples. Generalise Stage::CanContinue, Run::Advance, selection, results and HUD together. Check walls, depth range, entry visibility and camera clearance per existing TTT2 arena. On slopes sample ground per actor, smoothing ground elevation for the camera independently of launches. Keep scope and arena additions subject to owner approval. No assumed boss order or asset imports.
 
 **Exit.** Every enabled route continues, retries, clears and returns to selection without clipping, floating pickups, hidden fighters or checkpoint leakage. Retain both current arenas for regression.
 
-## M17 · Release evidence · P3, planned after feature acceptance
+## M18 · Release evidence · P3, planned after feature acceptance
 
 Repeat Jun's full route, Kazuya's crowd and physical Miguel on both controls. Include keyboard, scripted and manual play, pullback extremes, widescreen HUD, stock Arcade and Practice, pause, reset, all checkpoint outcomes, reselection and boss draws. Compare frame continuity and performance with diagnostics off. Check the extra actor's mesh separately from floor spacing.
 
@@ -92,4 +108,4 @@ Repeat Jun's full route, Kazuya's crowd and physical Miguel on both controls. In
 
 ## Differences from the proposal
 
-The proposed M12–M17 labels fit the first available numbers. M12 retains one strike owner, fixed depth, native damage and the existing route. Support routing and input validation belong to the fundamentals pass. Encounter authoring, boss-specific bounds, persistent items, timers and extra arenas remain future work. Controlled host fixtures and segmented native replays supplied the comparisons. The bounded depth variant was evaluated by reprojection only. The old upstream feasibility phase is unnecessary.
+The proposed M12–M18 labels fit the first available numbers. M12 retains one strike owner, fixed depth, native damage and the existing route. Support routing and input validation belong to the fundamentals pass. Encounter authoring, boss-specific bounds, persistent items, timers and extra arenas remain future work. Controlled host fixtures and segmented native replays supplied the comparisons. The bounded depth variant was evaluated by reprojection only. The old upstream feasibility phase is unnecessary.

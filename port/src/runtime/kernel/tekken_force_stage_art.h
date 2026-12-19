@@ -85,9 +85,11 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     if (hud.loading)
     {
         Plate(g, 52, 97, 664, 115, ice);
-        Label(g, L"STAGE  2 / 2", 384, 153, 540, 53, ice, true);
+        Label(g, L"TEKKEN FORCE", 384, 124, 400, 18, gold);
+        Label(g, hud.arena == Stage::tulip ? L"STAGE  1 / 2" : L"STAGE  2 / 2",
+              384, 173, 540, 43, ice, true);
         Plate(g, 151, 220, 466, 41, silver);
-        Label(g, L"LOADING...", 267, 240, 176, 15);
+        Label(g, L"LOADING", 267, 240, 176, 15);
         std::swprintf(value, 32, L"SCORE   %05u", hud.score);
         Label(g, value, 492, 240, 192, 15, gold);
         return g.GetLastStatus() == Ok;
