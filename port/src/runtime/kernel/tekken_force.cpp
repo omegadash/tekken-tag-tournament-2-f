@@ -2,6 +2,7 @@
 #include "gpu_render.h"
 #include "tekken_force_settings.h"
 #include "tekken_force_controls.h"
+#include "tekken_force_focus.h"
 #include "tekken_force_camera_diagnostics.h"
 #include "tekken_force_camera_follow.h"
 #include "tekken_force_arena.h"
@@ -32,6 +33,8 @@ extern "C" PPC_FUNC(__imp__sub_82541C90);
 extern "C" PPC_FUNC(__imp__sub_82542D18);
 extern "C" PPC_FUNC(__imp__sub_822CB9F0);
 extern "C" PPC_FUNC(__imp__sub_82294410);
+extern "C" PPC_FUNC(__imp__sub_82446C38);
+extern "C" PPC_FUNC(__imp__sub_822F5E50);
 extern "C" PPC_FUNC(__imp__sub_822CC7C8);
 extern "C" PPC_FUNC(__imp__sub_822CBD80);
 extern "C" PPC_FUNC(__imp__sub_822CD798);
@@ -160,6 +163,7 @@ struct FixedCamera
     std::array<uint32_t, 16> stationaryView{}, stationaryProjection{}, stationaryVp{};
     bool stationaryReady = false;
     tekken_force::HorizontalCameraFollow horizontal;
+    tekken_force::FollowInput input{};
     float initialAlong = 0.0f;
     float floorY = 0.0f;
 };
@@ -182,6 +186,16 @@ struct EnemyController
     uint32_t entryLife = 0;
     uint32_t lastLife = 0;
     unsigned disengageFrames = 0;
+    unsigned generation = 0, blocked = 0;
+    tekken_force::SupportSpot support{};
+    unsigned occupancy = 0;
+    int lead = -1;
+    tekken_force::FloorPoint path{};
+    uint64_t strikeTick = 0, followupSent = 0, contactUntil = 0;
+    tekken_force::ApproachContact contact{};
+    tekken_force::StrikeBasis basis{};
+    uint32_t committedMove = 0;
+    bool committed = false;
 };
 
 constexpr unsigned kMaxEnemies = 4;
@@ -190,7 +204,31 @@ int g_attackOwner = -1;
 unsigned g_nextAttacker = 0;
 unsigned g_attackPause = kEnemyStartDelay;
 unsigned g_turnFrames = 0;
+struct PlayerCommit
+{
+    bool active = false;
+    uint64_t tick = 0;
+    tekken_force::FocusId target{};
+    float angle = 0;
+    uint32_t life = 0;
+    bool singleButton = false;
+};
+PlayerCommit g_commit;
+tekken_force::Focus g_focus;
+unsigned g_generation = 0;
 uint32_t g_target = 0;
+// The pose phase follows the gameplay decision. Keep its identity with
+// the diagnostic sample so RB transitions can be compared on the same tick.
+struct PoseSample
+{
+    uint64_t tick = 0;
+    uint32_t animation = 0, pose = 0;
+};
+PoseSample g_poseSample;
+tekken_force::LockMarker g_marker;
+float g_markerX = 0, g_markerY = 0;
+tekken_force::TargetAction g_rbEvent{};
+tekken_force::FloorPoint g_requested{}, g_accepted{};
 tekken_force::PlayerControls g_controls;
 tekken_force::TargetAction g_targetAction = tekken_force::TargetAction::None;
 thread_local int g_drawingEnemyGauge = -1;
@@ -231,14 +269,43 @@ struct BodyMotion
     uint32_t walkMove = 0;
     uint32_t walkFrame = 0;
     tekken_force::FloorPoint lastVisible{};
+    // Native walk/idle carry uses the sweep before visual attack clearance.
+    tekken_force::FloorPoint sweptPose{};
     uint64_t visibleTick = ~uint64_t(0);
     uint32_t visibleLife = 0;
     bool wasInMove = false;
+    bool standingFinish = false;
+    bool rising = false;
+    bool walkRecovery = false;
+    bool stoppedWalk = false;
+    uint64_t riseTick = ~uint64_t(0);
+    uint64_t displayedWalkTick = ~uint64_t(0);
+    tekken_force::FloorPoint displayedWalk{};
+    int walkIntent = 0, idleDirection = 0;
+    uint64_t attackExitTick = ~uint64_t(0);
+    uint64_t releaseTick = ~uint64_t(0);
+    uint32_t releaseFrame = 0;
+    tekken_force::FloorPoint releaseOrigin{};
+    uint64_t launchTick = ~uint64_t(0);
+    struct
+    {
+        uint64_t tick = ~uint64_t(0);
+        tekken_force::FloorPoint at{};
+        uint32_t life = 0;
+        bool returning = false;
+    } grip;
+    struct
+    {
+        uint64_t tick = ~uint64_t(0);
+        tekken_force::FloorPoint shift{};
+        uint32_t life = 0;
+    } yield;
 };
 std::array<BodyMotion, kMaxEnemies + 1> g_bodyMotion;
 tekken_force::FloorPoint g_stepAxis{};
 int g_stepDirection = 0;
-uint32_t g_stepTarget = 0;
+bool g_arenaRun = false;
+
 uint32_t g_walkEntryMoveset = 0, g_forwardWalkEntry = 0;
 
 bool Enabled()
@@ -342,6 +409,11 @@ void ResetControllers(uint8_t* base)
     g_attackPause = kEnemyStartDelay;
     g_turnFrames = 0;
     g_target = 0;
+    g_focus = {};
+    g_marker = {};
+    g_markerX = g_markerY = 0;
+    g_poseSample = {};
+    g_commit = {};
     g_controls = {};
     g_targetAction = tekken_force::TargetAction::None;
     const float previousPullback = g_camera.pullback;
@@ -372,6 +444,7 @@ void ResetControllers(uint8_t* base)
     g_walkMotion = {};
     g_bodyMotion = {};
     g_walkEntryMoveset = 0;
+    g_arenaRun = false;
     g_stepDirection = 0;
     g_cameraCombatFrames = 0;
 }
@@ -442,6 +515,18 @@ uint32_t ForwardWalkEntry(uint8_t* base, uint32_t moveset)
         }
     }
     return g_forwardWalkEntry;
+}
+
+uint32_t ForwardRunEntry(uint8_t* base, uint32_t moveset)
+{
+    const auto table = GRead32(base,moveset+416);
+    const auto count = GRead32(base,moveset+420);
+    for (uint32_t i=0; i<count; ++i)
+    {
+        const auto entry = table + i*112;
+        if (std::strcmp(MoveName(base,entry),"sRUN__00F")==0) return entry;
+    }
+    return 0;
 }
 
 bool NativeWalk(uint8_t* base, uint32_t fighter)
@@ -525,7 +610,7 @@ void SamplePlayerControls()
         std::chrono::steady_clock::now().time_since_epoch()).count());
     const auto action=g_controls.Sample(now,(buttons&0x0200u)!=0,depth,(buttons&0xF000u)!=0);
     if (g_stage.phase == tekken_force::Phase::Advance)
-        g_controls.SampleAdvance(now, horizontal, (buttons & kAttackButtons) != 0);
+        g_controls.SampleAdvance(now, horizontal, (buttons & kAttackButtons) != 0, (buttons & 0x0200u) != 0);
     if (action!=tekken_force::TargetAction::None) g_targetAction=action;
 }
 
@@ -559,73 +644,52 @@ bool RejectHit(uint8_t* base, uint32_t attacker, uint32_t defender)
            !GRead32(base, attacker + kOnStage) || !GRead32(base, defender + kOnStage);
 }
 
-uint32_t AttackTarget(uint8_t* base, uint32_t player, int horizontal, int depth)
-{
-    if (g_target && !Defeated(base, g_target) && GRead32(base, g_target + kOnStage)) return g_target;
-    uint32_t target = 0;
-    float bestScore = 0.0f;
-    const float inputLength = std::hypot(float(horizontal), float(depth));
-    for (const uint32_t enemy : Enemies(base))
-    {
-        if (!enemy || Defeated(base, enemy) || !GRead32(base, enemy + kOnStage)) continue;
-        const float x = ReadFloat(base, enemy) - ReadFloat(base, player);
-        const float z = ReadFloat(base, enemy + 8) - ReadFloat(base, player + 8);
-        const float across = FloorDepth(x, z);
-        const float distance = std::hypot(x, z);
-        float score = distance;
-        if (inputLength > 0.0f && distance > 1.0f)
-        {
-            const float along = x * g_camera.rightX + z * g_camera.rightZ;
-            const float alignment = (along * horizontal + across * depth) / (distance * inputLength);
-            score += (1.0f - alignment) * 650.0f;
-        }
-        if (!target || score < bestScore)
-        {
-            target = enemy;
-            bestScore = score;
-        }
-    }
-    return target;
-}
-
 void UpdateTarget(uint8_t* base, uint32_t player)
 {
     SamplePlayerControls();
-    const uint32_t previous = g_target;
+    const auto action = g_rbEvent = g_targetAction;
+    // GO is always arena-controlled, even if RB was tapped with no actors.
+    if (g_stage.phase == tekken_force::Phase::Advance) g_controls.freeMovement = true;
+    g_targetAction = tekken_force::TargetAction::None;
     const auto enemies = Enemies(base);
-    const auto action=g_targetAction;
-    g_targetAction=tekken_force::TargetAction::None;
-    const auto valid = [&](uint32_t enemy) {
-        return enemy && !Defeated(base, enemy) && GRead32(base, enemy + kOnStage);
-    };
-    if (action==tekken_force::TargetAction::Release || g_controls.freeMovement)
+    tekken_force::Candidates choices{};
+    for (unsigned i=0; i<enemies.size(); ++i)
     {
-        g_target=0;
-        FaceFreeMovement(base,player);
+        const auto e = enemies[i];
+        if (!e || (g_fullRoster && !g_stage.Active(i)) ||
+            !GRead32(base,e+kOnStage) || Defeated(base,e)) continue;
+        const float x = ReadFloat(base,e)-ReadFloat(base,player);
+        const float z = ReadFloat(base,e+8)-ReadFloat(base,player+8);
+        const auto& ai = g_enemies[i];
+        choices[i] = {g_fullRoster ? ai.generation : i+1, x*g_camera.rightX+z*g_camera.rightZ,
+            FloorDepth(x,z),ai.entering,ai.contactUntil && ai.contactUntil >= g_cameraTick};
     }
-    else if (action==tekken_force::TargetAction::Cycle)
+    int x,z;
+    TekkenForceReadMoveAxes(x,z);
+    const bool safe = CanWalk(base,player) && !Defeated(base,player) && !g_stage.Finished();
+    if ((safe && g_commit.tick != g_cameraTick) || (g_commit.active &&
+        (GRead32(base,player+kLife) != g_commit.life || GRead8(base,player+kPosture) >= kFirstDownedPosture)))
+        g_commit = {};
+    const auto previous = g_focus.selected;
+    g_focus.Decide(choices,action,g_controls.freeMovement,safe && !g_commit.active,
+                   x,z,GRead32(base,player+1024) ? -1 : 1);
+    g_target = g_focus.selected.generation ? enemies[g_focus.selected.slot] : 0;
+    // Keep the extra Practice roster link intact. Only its temporary native
+    // pose binding below sees the extra fighter as the opponent.
+    if (safe && !g_commit.active)
     {
-        auto current = std::find(enemies.begin(), enemies.end(), g_target);
-        const unsigned start = current == enemies.end() ? 0 : unsigned(current - enemies.begin()) + 1;
-        for (unsigned step = 0; step < enemies.size(); ++step)
+        if (g_target)
         {
-            const uint32_t candidate = enemies[(start + step) % enemies.size()];
-            if (valid(candidate)) { g_target = candidate; break; }
+            if (g_target != kPracticeExtra) GWrite32(base,player+kOpponent,g_target);
+            FaceForStrike(base,player,g_target);
         }
+        else if (g_controls.freeMovement) FaceFreeMovement(base,player);
     }
-    if (action==tekken_force::TargetAction::Nearest) g_target=0;
-    if (!g_controls.freeMovement && !valid(g_target))
-    {
-        g_target = 0;
-        g_target = AttackTarget(base, player, 0, 0);
-    }
-    if (!g_controls.freeMovement && !g_target) g_controls.freeMovement=true;
-    // Practice uses the extra actor's opponent link as a mode selector. Keep
-    // its roster link stable and bind the actual target in the pose/hit paths.
-    if (g_target && g_target != kPracticeExtra) GWrite32(base, player + kOpponent, g_target);
-    if (g_target && CanWalk(base, player)) FaceForStrike(base, player, g_target);
-    if ((g_target != previous || action!=tekken_force::TargetAction::None) && std::getenv("TTT2_TF_DIAG"))
-        std::fprintf(stderr, "[tf-target] actor=%08X free=%u\n", g_target,unsigned(g_controls.freeMovement));
+    if ((previous != g_focus.selected || action != tekken_force::TargetAction::None) &&
+        std::getenv("TTT2_TF_DIAG"))
+        std::fprintf(stderr,"[tf-target] actor=%08X free=%u pin=%u gen=%u tick=%llu\n",
+            g_target,unsigned(g_controls.freeMovement),unsigned(g_focus.pinned),
+            g_focus.selected.generation,(unsigned long long)g_cameraTick);
 }
 
 uint32_t FighterPose(const PPCContext& ctx, uint8_t* base, uint32_t fighter)
@@ -719,9 +783,10 @@ void RefreshBodyCores(const PPCContext& ctx, uint8_t* base)
             const float y = ReadFloat(base, sphere + 4);
             const float radius = ReadFloat(base, sphere + 12);
             // A freshly spawned/unbuilt skeleton may have no usable sphere.
-            if (radius > 0.0f && radius < 900.0f && std::hypot(x, z) < 900.0f && std::isfinite(y))
+            if (radius > 0.0f && radius < 900.0f && std::hypot(x, z) < 4000.f && std::isfinite(y))
                 body.core[i] = {{x, z}, y, radius};
         }
+        tekken_force::AnchorBodyCore(body.core);
     }
 }
 
@@ -746,6 +811,11 @@ void MoveWithBodyContact(PPCContext& ctx, uint8_t* base, uint32_t fighter, Floor
     if (accepted.x != start.x || accepted.z != start.z)
         SetFloorPosition(ctx, base, fighter, accepted.x, accepted.z);
     if (body) body->position = FloorPosition(base, fighter);
+    if (body == &g_bodyMotion[0])
+    {
+        g_requested = {end.x-start.x, end.z-start.z};
+        g_accepted = {body->position.x-start.x, body->position.z-start.z};
+    }
 }
 
 void SaveBodyPositions(uint8_t* base)
@@ -753,6 +823,9 @@ void SaveBodyPositions(uint8_t* base)
     const auto actors = ArenaActors(base);
     for (unsigned i = 0; i < actors.size(); ++i)
     {
+        // A reinforcement resets its own slot in UpdateStage. Preserve the
+        // other fighters' visible anchors and consumed animation offsets.
+        if (actors[i] && g_bodyMotion[i].fighter == actors[i]) continue;
         g_bodyMotion[i] = {};
         if (!SolidBody(base, actors[i])) continue;
         g_bodyMotion[i] = {actors[i], FloorPosition(base, actors[i]),
@@ -764,6 +837,41 @@ bool LockedLinearWalk(uint8_t* base, uint32_t fighter)
 {
     return fighter == PlayerFighter(base) && g_target && !g_controls.freeMovement &&
            !g_controls.depthMotion && NativeLinearWalk(base, fighter);
+}
+
+float MoveApart(PPCContext& ctx, uint8_t* base, unsigned index,
+                uint32_t separateFrom, FloorPoint direction, float distance);
+
+static int LookTraceLevel()
+{
+    static const int level = [] {
+        const char* value = std::getenv("TTT2_TF_LOOK_TRACE");
+        return value && *value == '2' ? 2 : value && *value == '1' ? 1 : 0;
+    }();
+    return level;
+}
+
+// Allow a walking guard to yield to the occupied get-up pose just as
+// it would to the standing player. Keep the same per-actor push limit,
+// depth clamp, third-body sweep and pending walk restoration.
+static void ReserveRise(PPCContext& ctx, uint8_t* base, const BodyMotion& player)
+{
+    const auto at = player.sweptPose;
+    for (unsigned i = 1; i < g_bodyMotion.size(); ++i)
+    {
+        const auto& other = g_bodyMotion[i];
+        if (!SolidBody(base,other) || !CanWalk(base,other.fighter) ||
+            g_enemies[i-1].entering || g_enemies[i-1].committed ||
+            other.visibleTick + 1 != g_cameraTick ||
+            other.visibleLife != GRead32(base,other.fighter+kLife)) continue;
+        const float x = other.position.x-at.x, z = other.position.z-at.z;
+        const float length = std::hypot(x,z);
+        if (length < 1.f) continue;
+        const FloorPoint away{x/length,z/length};
+        const float needed = tekken_force::BodySeparation(at,player.core,other.position,other.core,away);
+        if (needed < 1.f) continue;
+        MoveApart(ctx,base,i,0,away,std::min(needed+1.f,tekken_force::kPoseLimit));
+    }
 }
 
 void ResolveNativeBodyMotion(PPCContext& ctx, uint8_t* base)
@@ -787,15 +895,15 @@ void ResolveNativeBodyMotion(PPCContext& ctx, uint8_t* base)
                 CanWalk(base, fighter) &&
                 ((!motion.wasInMove && !NativeWalk(base, fighter) && !NativeLateralMove(base, fighter)) ||
                  std::strstr(MoveName(base, GRead32(base, fighter + 280)), "sDASH"));
-            if (tekken_force::RecenteredRoot(start, motion.lastVisible, end, idleOrDash))
+            if (tekken_force::RecenteredRoot(start, motion.sweptPose, end, idleOrDash))
             {
                 // The duel also overwrites the model transform. Keep the
                 // per-frame animation origin (including a dash's offset)
                 // when it is continuous with the last accepted pose.
                 const FloorPoint animated{ReadFloat(base, fighter + 20), ReadFloat(base, fighter + 28)};
-                const auto pose = std::hypot(animated.x - motion.lastVisible.x,
-                                             animated.z - motion.lastVisible.z) <= 300.f
-                    ? animated : motion.lastVisible;
+                const auto pose = std::hypot(animated.x - motion.sweptPose.x,
+                                             animated.z - motion.sweptPose.z) <= 300.f
+                    ? animated : motion.sweptPose;
                 WriteFloat(base, fighter, start.x);
                 WriteFloat(base, fighter + 8, start.z);
                 SetPoseFloorPosition(base, fighter, FighterPose(ctx, base, fighter), pose.x, pose.z);
@@ -803,23 +911,83 @@ void ResolveNativeBodyMotion(PPCContext& ctx, uint8_t* base)
             }
             // Walk and idle replace the native pose origin. Carry the swept
             // endpoint into the new stance and any pending walk restoration.
-            if (motion.wasInMove && CanWalk(base, fighter) &&
+            // One pass may exhaust the guard's push budget. While the
+            // same lead is still displayed, retry once on the next tick.
+            const bool rise = motion.rising && motion.riseTick != g_cameraTick &&
+                motion.visibleTick + 1 == g_cameraTick && motion.visibleLife == GRead32(base,fighter+kLife) &&
+                g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement &&
+                !g_controls.depthMotion && !g_commit.active;
+            const bool carry = rise && motion.walkRecovery && LockedLinearWalk(base,fighter) &&
+                g_rbEvent == tekken_force::TargetAction::None &&
+                tekken_force::HoldRiseLead(motion.sweptPose,start,{g_camera.rightX,g_camera.rightZ},motion.walkIntent);
+            if ((motion.wasInMove || carry) && CanWalk(base, fighter) &&
                 (NativeLinearWalk(base, fighter) || !NativeWalk(base, fighter)) &&
                 !NativeLateralMove(base, fighter))
             {
-                start = ClipBodyTravel(base, motion, start, motion.lastVisible);
-                motion.position = end = start;
+                if (motion.standingFinish && motion.visibleTick + 1 == g_cameraTick &&
+                    motion.visibleLife == GRead32(base,fighter+kLife))
+                    motion.attackExitTick = g_cameraTick;
+                auto accepted = ClipBodyTravel(base, motion, start, motion.sweptPose);
+                if (rise) motion.riseTick = g_cameraTick;
+                if (rise && tekken_force::BlockedRise(start,motion.sweptPose,accepted))
+                {
+                    ReserveRise(ctx,base,motion);
+                    accepted = ClipBodyTravel(base,motion,start,motion.sweptPose);
+                    if (LookTraceLevel() == 2)
+                        std::fprintf(stderr,"[tf-rise-root] %llu %.2f %.2f %.2f %.2f %.2f %.2f\n",
+                            (unsigned long long)g_cameraTick,start.x,start.z,motion.sweptPose.x,
+                            motion.sweptPose.z,accepted.x,accepted.z);
+                }
+                motion.position = end = start = accepted;
                 motion.wasInMove = false;
                 g_motion[0] = {};
                 g_walkMotion[0] = {};
                 SetFloorPosition(ctx, base, fighter, start.x, start.z);
             }
         }
+        // On release the native loop may commit the whole unused tail
+        // as it switches to idle. Its individual strides have already
+        // been consumed. Preserve knockback, attacks and actual turns.
+        if (player && !motion.walkIntent && (motion.stoppedWalk || motion.walkMove) &&
+            g_stage.phase == tekken_force::Phase::Fight && g_target &&
+            !g_controls.freeMovement && !g_controls.depthMotion && !g_commit.active &&
+            g_rbEvent == tekken_force::TargetAction::None && CanWalk(base,fighter) &&
+            !NativeLateralMove(base,fighter) && motion.visibleLife == GRead32(base,fighter+kLife) &&
+            g_cameraTick - motion.visibleTick <= 1)
+        {
+            if (motion.displayedWalkTick + 1 == g_cameraTick && !motion.walkRecovery &&
+                std::hypot(start.x-motion.displayedWalk.x,start.z-motion.displayedWalk.z) <= 48.f)
+            {
+                motion.position = start = ClipBodyTravel(base,motion,start,motion.displayedWalk);
+                motion.displayedWalkTick = ~uint64_t(0);
+            }
+            if (!NativeWalk(base,fighter)) end = start;
+        }
         const bool lateral = player && NativeLateralMove(base, fighter);
-        const bool steeredWalk = player && (g_controls.depthMotion || g_controls.freeMovement) &&
-            CanWalk(base, fighter);
+        const bool steeredWalk = CanWalk(base, fighter) && (player ?
+            (g_controls.depthMotion || g_controls.freeMovement || !g_target) : NativeWalk(base,fighter));
         if (LockedLinearWalk(base, fighter))
         {
+            // Miguel can lean 85 mm ahead of his idle root. At walk entry
+            // keep the displayed origin, then consume the native stride once.
+            // Never carry an old lean through a loop, hit, retreat or RB tap.
+            if (!motion.walkMove && !motion.wasInMove && !motion.lateral &&
+                motion.visibleTick + 1 == g_cameraTick &&
+                motion.visibleLife == GRead32(base, fighter + kLife) &&
+                g_rbEvent == tekken_force::TargetAction::None && SolidBody(base, g_target))
+            {
+                int x, z;
+                TekkenForceReadMoveAxes(x,z);
+                const float along = (ReadFloat(base,g_target)-start.x)*g_camera.rightX +
+                                    (ReadFloat(base,g_target+8)-start.z)*g_camera.rightZ;
+                if (!z)
+                {
+                    const auto entry = tekken_force::WalkEntryPoint(start, motion.sweptPose,
+                        {g_camera.rightX,g_camera.rightZ}, x, along);
+                    if (entry.x != start.x || entry.z != start.z)
+                        motion.position = start = ClipBodyTravel(base, motion, start, entry);
+                }
+            }
             // The native root gets the accumulated walk cycle again when the
             // loop restarts. The animation phase consumes the per-frame motion.
             SetFloorPosition(ctx, base, fighter, start.x, start.z);
@@ -834,6 +1002,28 @@ void ResolveNativeBodyMotion(PPCContext& ctx, uint8_t* base)
             SetFloorPosition(ctx, base, fighter, accepted.x, accepted.z);
         motion.position = accepted;
     }
+}
+
+// A standing non-walk can also be guard, hit stun or a paired move. Only
+// extend an unchanged, single-button attack commitment into the pose pass.
+// Chords (including throw inputs) retain native positioning and look control.
+bool CommittedStrike(uint8_t* base, uint32_t player)
+{
+    // The native sweep supplies up to four attack shapes. A button
+    // sampled just before a transition is insufficient on its own.
+    const auto shapes = GRead8(base,player+890);
+    return shapes > 0 && shapes <= 4 && g_commit.active && g_commit.singleButton && !g_stage.Finished() &&
+        g_commit.life == GRead32(base,player+kLife) &&
+        GRead8(base,player+kPosture) < kFirstDownedPosture;
+}
+
+constexpr uint32_t kMiguel = 36;
+
+bool MiguelRecovering(uint8_t* base, uint32_t fighter)
+{
+    return g_stage.phase == tekken_force::Phase::Fight && GRead32(base,fighter+84) == kMiguel &&
+        tekken_force::MiguelReleaseFloor(GRead8(base,fighter+kPosture),
+            MoveName(base,GRead32(base,fighter+280)),GRead32(base,fighter+212));
 }
 
 void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
@@ -853,9 +1043,10 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
         const auto& body = g_bodyMotion[i];
         visible[i] = g_cameraTick - body.visibleTick <= 1 ? body.lastVisible : body.position;
     }
+    const FloorPoint priorPlayer = visible[0];
     for (unsigned i = 0; i < visible.size(); ++i)
     {
-        const auto& body = g_bodyMotion[i];
+        auto& body = g_bodyMotion[i];
         if (!SolidBody(base, body)) continue;
         const uint32_t pose = FighterPose(ctx, base, body.fighter);
         if (!pose) continue;
@@ -863,19 +1054,166 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
         active[i] = true;
         poses[i] = pose;
         requested[i] = proposed;
+        // The guest constructs another walk origin between steering and
+        // publication. Keep the model, sweeps and corrected floor together.
+        if (NativeWalk(base,body.fighter) && CanWalk(base,body.fighter) &&
+            (i || g_controls.freeMovement || g_controls.depthMotion || !g_target))
+            proposed = body.position;
+        // The late walk can advance farther than the early sweep.
+        // Start the next contact sweep at that displayed position so
+        // the guard sees the occupied space before it leans in.
+        const FloorPoint right{g_camera.rightX,g_camera.rightZ};
+        const bool held = !i && body.idleDirection && body.visibleTick + 1 == g_cameraTick &&
+            body.visibleLife == GRead32(base,body.fighter+kLife) && !g_commit.active &&
+            g_stage.phase == tekken_force::Phase::Fight && g_target && !g_controls.freeMovement &&
+            !g_controls.depthMotion && g_rbEvent == tekken_force::TargetAction::None &&
+            CanWalk(base,body.fighter) && !NativeLateralMove(base,body.fighter);
+        if (held && body.displayedWalkTick + 1 == g_cameraTick && LockedLinearWalk(base,body.fighter) &&
+            tekken_force::AgainstWalk(body.displayedWalk,visible[i],right,body.walkIntent))
+            visible[i] = body.displayedWalk;
         const FloorPoint start = visible[i];
+        // The gameplay root may stop against a crowd or at the depth
+        // limit while the last attack pose is still far ahead. Keep the
+        // model on its own swept path through the late walk publication.
+        if (!i)
+        {
+            const bool fresh = g_cameraTick - body.visibleTick <= 1 &&
+                body.visibleLife == GRead32(base,body.fighter+kLife);
+            const bool mobile = CanWalk(base,body.fighter);
+            // The last stride can feed a fresh origin into the idle
+            // animation. Keep X/Z on the accepted floor until movement,
+            // damage, a new move or a target change takes over.
+            body.stoppedWalk = fresh && mobile && !body.walkIntent &&
+                (body.stoppedWalk || body.walkMove) && !g_commit.active &&
+                g_stage.phase == tekken_force::Phase::Fight && g_target &&
+                g_rbEvent == tekken_force::TargetAction::None && !g_controls.freeMovement &&
+                !g_controls.depthMotion && !NativeLateralMove(base,body.fighter) &&
+                (!NativeWalk(base,body.fighter) || NativeLinearWalk(base,body.fighter));
+            if (body.stoppedWalk) proposed = body.position;
+            else if (held && !NativeWalk(base,body.fighter) && !body.rising && !body.standingFinish &&
+                     !body.walkRecovery && tekken_force::AgainstWalk(start,proposed,right,body.idleDirection))
+                proposed = start;
+            if (MiguelRecovering(base,body.fighter))
+            {
+                // The hit has its own native timing. Sweep only Miguel's
+                // remaining animation motion against the surrounding crowd.
+                const auto frame = GRead32(base,body.fighter+212);
+                if (body.releaseTick == g_cameraTick) proposed = start;
+                else
+                {
+                    const auto origin = proposed;
+                    if (fresh && body.releaseTick+1 == g_cameraTick && body.releaseFrame &&
+                        (frame == body.releaseFrame || frame == body.releaseFrame+1))
+                        proposed = tekken_force::MiguelReleaseStep(start,body.releaseOrigin,origin);
+                    body.releaseOrigin = origin;
+                    body.releaseTick = g_cameraTick;
+                    body.releaseFrame = frame;
+                }
+            }
+            else body.releaseFrame = 0;
+            const auto state = GRead8(base,body.fighter+kPosture);
+            const bool finishing = fresh && (body.standingFinish || body.walkRecovery || body.rising) &&
+                g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement &&
+                !g_controls.depthMotion && mobile && !NativeLateralMove(base,body.fighter);
+            const bool keepPose = tekken_force::HoldStoppedPose(body.stoppedWalk,body.walkRecovery,
+                                                               start,body.position);
+            body.walkRecovery = false;
+            if (finishing && NativeWalk(base,body.fighter) && !NativeLinearWalk(base,body.fighter))
+            {
+                // The last target may be gone. Do not wait for selection
+                // to stop a dash resetting to the pre-attack root.
+                if (g_rbEvent == tekken_force::TargetAction::None &&
+                    tekken_force::HoldDashLead(start,proposed,{g_camera.rightX,g_camera.rightZ},body.walkIntent))
+                {
+                    proposed = start;
+                    body.walkRecovery = true;
+                }
+            }
+            else if (finishing)
+            {
+                auto goal = body.position;
+                if (keepPose)
+                    goal = start;
+                else if (body.rising && LockedLinearWalk(base,body.fighter) &&
+                    g_rbEvent == tekken_force::TargetAction::None &&
+                    tekken_force::HoldRiseLead(start,goal,{g_camera.rightX,g_camera.rightZ},body.walkIntent))
+                    goal = start;
+                else if (LockedLinearWalk(base,body.fighter) && SolidBody(base,g_target) &&
+                         g_rbEvent == tekken_force::TargetAction::None)
+                {
+                    const float along = (ReadFloat(base,g_target)-goal.x)*g_camera.rightX +
+                                        (ReadFloat(base,g_target+8)-goal.z)*g_camera.rightZ;
+                    goal = tekken_force::PursuitGoal(goal,start,{g_camera.rightX,g_camera.rightZ},
+                                                     body.walkIntent,along);
+                }
+                body.walkRecovery = goal.x != body.position.x || goal.z != body.position.z ||
+                    std::hypot(start.x-body.position.x,start.z-body.position.z) > 48.f;
+                if (body.walkRecovery) proposed = goal;
+            }
+            // Follow a knockdown into its get-up frames only. Postures
+            // 2 and 3 also occur during ordinary movement and guarding.
+            if (mobile)
+                body.rising = body.rising && body.walkRecovery;
+            else
+                body.rising = !g_commit.active && g_stage.phase == tekken_force::Phase::Fight &&
+                    !g_controls.freeMovement && (state == tekken_force::kLaunchPosture || state == 20 ||
+                    (fresh && body.rising && (state == 2 || state == 3)));
+            body.standingFinish = !mobile && state == 1 &&
+                (!g_commit.active || g_commit.singleButton);
+            // A recoiling opponent can be well ahead of its gameplay root.
+            // Sweep the lunge against the same blockers and depth band as
+            // the eventual walk commit, then check visible bodies as usual.
+            // The last KO can start GO before the finisher ends. Keep
+            // its depth clipped until native walking actually resumes.
+            if (body.standingFinish && (g_stage.phase == tekken_force::Phase::Advance ||
+                (g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement)))
+                proposed = ClipBodyTravel(base,body,body.position,proposed);
+            else if (GRead8(base,body.fighter+kPosture) == 5 && !mobile &&
+                     (!g_commit.active || g_commit.singleButton) &&
+                     g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement)
+                tekken_force::ClampArenaDepth(proposed.x,proposed.z,g_camera.centerX,g_camera.centerZ,
+                                              g_camera.rightX,g_camera.rightZ);
+        }
         // A turn or the next attack in a combo can change the pose origin
         // on frame one. Preserve damage impulses and grounded reactions.
-        if (g_cameraTick - body.visibleTick <= 1 &&
+        if (!body.walkRecovery && g_cameraTick - body.visibleTick <= 1 &&
             GRead8(base, body.fighter + kPosture) < kFirstDownedPosture &&
             body.visibleLife == GRead32(base, body.fighter + kLife))
             proposed = tekken_force::PoseStep(start, proposed);
-        float travel = 1.0f;
-        for (unsigned j = 0; j < visible.size(); ++j)
-            if (i != j && SolidBody(base, g_bodyMotion[j]))
-                travel = std::min(travel,
-                    tekken_force::BodyTravelFraction(start, proposed, body.core, visible[j], g_bodyMotion[j].core));
-        visible[i] = {std::lerp(start.x, proposed.x, travel), std::lerp(start.z, proposed.z, travel)};
+        const auto sweep = [&](FloorPoint to) {
+            float travel = 1.0f;
+            for (unsigned j = 0; j < visible.size(); ++j)
+                if (i != j && SolidBody(base, g_bodyMotion[j]))
+                    travel = std::min(travel,
+                        tekken_force::BodyTravelFraction(start, to, body.core, visible[j], g_bodyMotion[j].core));
+            return FloorPoint{std::lerp(start.x,to.x,travel),std::lerp(start.z,to.z,travel)};
+        };
+        const auto posture = GRead8(base,body.fighter+kPosture);
+        if (!i && (posture == tekken_force::kLaunchPosture || posture == 20) &&
+            g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement &&
+            g_cameraTick - body.visibleTick <= 1 && body.visibleLife == GRead32(base,body.fighter+kLife) &&
+            tekken_force::RecoveryFloor(posture,CanWalk(base,body.fighter),g_commit.active && !g_commit.singleButton))
+        {
+            // A direct sweep can pin the falling player against a leaning
+            // attacker. Try a short oblique slide from the same start.
+            visible[i] = body.visibleTick == g_cameraTick ? start :
+                tekken_force::RecoverFall(start,proposed,GRead32(base,body.fighter+212),[&](FloorPoint to) {
+                    tekken_force::ClampArenaDepth(to.x,to.z,g_camera.centerX,g_camera.centerZ,
+                                                  g_camera.rightX,g_camera.rightZ);
+                    return sweep(to);
+                });
+        }
+        else if (body.walkRecovery)
+        {
+            // With a retained lead the goal is purely a depth adjustment.
+            // An oblique retry could undo that lead against a blocker.
+            const bool retained = proposed.x != body.position.x || proposed.z != body.position.z;
+            visible[i] = body.visibleTick == g_cameraTick ? start :
+                retained ? sweep(proposed) :
+                tekken_force::RecoverPose(start,proposed,sweep,body.rising ? 32.f : 120.f);
+        }
+        else
+            visible[i] = sweep(proposed);
         starts[i] = visible[i];
         // The sweep blocks new penetration, but a guard or strike can already
         // have leaned into the player at the start of the model update.
@@ -918,10 +1256,44 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
             if (best.x != from.x || best.z != from.z)
                 tekken_force::SlideCrowd(visible, starts, g_bodyMotion, active, i, best, clamp);
         }
-    }
-    if (active[0])
-    {
-        g_bodyMotion[0].wasInMove = !CanWalk(base, g_bodyMotion[0].fighter);
+        auto& player = g_bodyMotion[0];
+        player.wasInMove = !CanWalk(base,player.fighter);
+        const bool strike = player.wasInMove && CommittedStrike(base,player.fighter) &&
+            player.visibleLife == g_commit.life;
+        // An attack shape can end before the final turning pose clears
+        // the defender. Let only the player yield in this gap. Do not
+        // prolong the hit, push the crowd again or move the walk origin.
+        const bool gap = player.wasInMove && g_commit.active && g_commit.singleButton &&
+            player.visibleLife == g_commit.life && player.visibleLife == GRead32(base,player.fighter+kLife) &&
+            g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement &&
+            GRead8(base,player.fighter+kPosture) < kFirstDownedPosture &&
+            !GRead8(base,player.fighter+890);
+        // A counterhit can drop the commitment a tick before the
+        // attacker's torso clears. The player's standing reaction may
+        // still be pinned between the attacker and a launched opponent.
+        const bool reaction = player.standingFinish && !g_commit.active &&
+            g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement &&
+            g_attackOwner >= 0 && active[g_attackOwner+1] &&
+            player.visibleLife == GRead32(base,player.fighter+kLife);
+        // A buffered standing move can outlive both the attack button
+        // and the enemy's turn. Retain player-only clearance until it ends.
+        const bool followThrough = player.standingFinish && !g_commit.active && !reaction &&
+            g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement &&
+            player.visibleLife == GRead32(base,player.fighter+kLife);
+        if ((strike || reaction || gap || followThrough) && player.visibleTick == g_cameraTick &&
+            (player.lastVisible.x != player.sweptPose.x || player.lastVisible.z != player.sweptPose.z))
+        {
+            // Republishing the same attack cannot grant a second push.
+            visible[0] = player.lastVisible;
+        }
+        else
+        {
+            player.sweptPose = visible[0];
+            if ((strike || reaction) && player.visibleTick + 1 == g_cameraTick)
+                tekken_force::ResolveAttackPose(visible,starts,priorPlayer,g_bodyMotion,active,clamp);
+            else if ((gap || followThrough) && player.visibleTick + 1 == g_cameraTick)
+                visible[0] = tekken_force::LimitAttackPose(visible,priorPlayer,g_bodyMotion,active,clamp);
+        }
         g_camera.horizontal.ObservePose(visible[0].x * g_camera.rightX + visible[0].z * g_camera.rightZ, g_cameraTick);
     }
     for (unsigned i = 0; i < visible.size(); ++i)
@@ -978,7 +1350,32 @@ void SeparateBodyCores(PPCContext& ctx, uint8_t* base)
             if (overlap < 1.0f) continue;
             const float moved = MoveApart(ctx, base, j, a.fighter, away, std::min(overlap, remaining[j]));
             remaining[j] = std::max(0.0f, remaining[j] - moved);
-            const float needed = std::min(overlap - moved, remaining[i]);
+            float needed = std::min(overlap - moved, remaining[i]);
+            // A breathing guard backed against another guard can
+            // otherwise nudge a held walk backwards a mm each tick.
+            // Try one short tangent first. Preserve actual hits, crowd
+            // pressure and the original per-body push budget.
+            if (!i && needed > 1.f && needed <= 8.f && remaining[j] > 0.f &&
+                a.walkIntent && LockedLinearWalk(base,a.fighter) && !g_commit.active &&
+                g_stage.phase == tekken_force::Phase::Fight && CanWalk(base,a.fighter) &&
+                CanWalk(base,b.fighter) && !g_enemies[j-1].committed && !g_enemies[j-1].entering)
+            {
+                for (const auto& blocker : g_bodyMotion)
+                {
+                    if (&blocker==&a || &blocker==&b || !SolidBody(base,blocker)) continue;
+                    const FloorPoint probe{b.position.x+away.x*needed,b.position.z+away.z*needed};
+                    if (tekken_force::BodyTravelFraction(b.position,probe,b.core,
+                                                         blocker.position,blocker.core)>=1.f) continue;
+                    const auto tangent = tekken_force::GuardTangent(b.position,blocker.position,away);
+                    if (tangent.x*away.x+tangent.z*away.z < .2f) continue;
+                    const float slide = tekken_force::BodySeparation(a.position,a.core,b.position,b.core,tangent);
+                    if (slide <= 0.f || slide > std::min(16.f,remaining[j])) continue;
+                    const float movedSide = MoveApart(ctx,base,j,a.fighter,tangent,slide);
+                    remaining[j] = std::max(0.f,remaining[j]-movedSide);
+                    needed = std::min(needed,tekken_force::BodySeparation(a.position,a.core,b.position,b.core,away));
+                    break;
+                }
+            }
             if (needed > 1.0f)
                 remaining[i] = std::max(0.0f, remaining[i] -
                     MoveApart(ctx, base, i, b.fighter, {-away.x, -away.z}, needed));
@@ -1076,8 +1473,10 @@ void MovePlayer(PPCContext& ctx, uint8_t* base, uint32_t fighter)
             g_controls.running && horizontal > 0 ? kWalkStep * 2.25f : kWalkStep;
         const float step = horizontal && depth ? speed * 0.70710678f : speed;
         MoveOnFloor(ctx,base,fighter,horizontal*step,depth*step);
-        g_camera.horizontal.ObserveWalk(before,
-            ReadFloat(base,fighter)*g_camera.rightX+ReadFloat(base,fighter+8)*g_camera.rightZ);
+        const float after = ReadFloat(base,fighter)*g_camera.rightX+ReadFloat(base,fighter+8)*g_camera.rightZ;
+        g_camera.input.sprint = speed > kWalkStep;
+        g_camera.input.accepted = after - before;
+        g_camera.horizontal.ObserveWalk(before, after);
         return;
     }
     const auto start = FloorPosition(base, fighter);
@@ -1088,13 +1487,10 @@ void MovePlayer(PPCContext& ctx, uint8_t* base, uint32_t fighter)
     const float side = GRead32(base, fighter + 1024) ? -1.0f : 1.0f;
     // Hold the direction chosen when the sidestep starts. An enemy crossing
     // screen centre during the hold must not reverse a held depth input.
-    if (g_stepDirection != depth || g_stepTarget != g_target)
+    if (g_stepDirection != depth)
     {
-        const float stageAlong = dx * g_camera.rightX + dz * g_camera.rightZ;
-        const float orientation = std::abs(stageAlong) < 50.0f ? side : std::copysign(1.0f, stageAlong);
-        g_stepAxis = {-dz * orientation / distance, dx * orientation / distance};
+        g_stepAxis = tekken_force::StepAxis(dx,dz,g_camera.rightX,g_camera.rightZ);
         g_stepDirection = depth;
-        g_stepTarget = g_target;
     }
     const float vx = horizontal * side * dx / distance + depth * g_stepAxis.x;
     const float vz = horizontal * side * dz / distance + depth * g_stepAxis.z;
@@ -1135,13 +1531,18 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
     {
         const uint32_t owner = enemies[g_attackOwner];
         const auto& turn = g_enemies[g_attackOwner];
-        const bool interrupted = !owner || Defeated(base, owner) ||
-            GRead8(base, owner + kPosture) >= kFirstDownedPosture;
+        const bool interrupted = !owner || !SolidBody(base,owner) ||
+            GRead8(base,owner+kPosture) >= kFirstDownedPosture ||
+            (turn.lastLife && GRead32(base,owner+kLife) < turn.lastLife);
         const bool finished = turn.phase == EnemyPhase::Recover && !turn.framesLeft &&
             !turn.strikePending && CanWalk(base, owner);
-        const bool stalled = ++g_turnFrames > 300 && CanWalk(base, owner);
+        const bool stalled = (++g_turnFrames > 300 || turn.blocked >= 30) && CanWalk(base, owner);
         if (!(interrupted || finished || stalled)) return;
-        g_enemies[g_attackOwner].strikePending = false;
+        auto& released = g_enemies[g_attackOwner];
+        released.strikePending = released.committed = false;
+        released.followupTick = 0;
+        released.basis = {};
+        g_enemies[g_attackOwner].blocked = 0;
         g_enemies[g_attackOwner].disengageFrames = 90;
         g_nextAttacker = (unsigned(g_attackOwner) + 1) % kMaxEnemies;
         g_attackOwner = -1;
@@ -1159,6 +1560,7 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
                        ReadFloat(base, enemy + 8) - ReadFloat(base, player + 8)) > 4500.0f) continue;
         g_attackOwner = int(i);
         g_turnFrames = 0;
+        g_enemies[i].contact = {};
         g_enemies[i].phase = EnemyPhase::Approach;
         g_enemies[i].framesLeft = 0;
         g_enemies[i].disengageFrames = 0;
@@ -1170,6 +1572,11 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
                  EnemyController& controller, unsigned index)
 {
     controller.walking = false;
+    controller.path = {};
+    const unsigned previousBlocks = controller.blocked;
+    controller.blocked = 0;
+    if (controller.entering || int(index) == g_attackOwner || !CanWalk(base,enemy) || Defeated(base,enemy))
+        controller.support = {};
     if (!controller.entryLife) controller.entryLife = GRead32(base, enemy + kLife);
     if (GRead32(base, enemy + kLife) < controller.entryLife)
     {
@@ -1197,28 +1604,45 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     }
     if (defeated || Defeated(base, player))
     {
-        controller.strikePending = false;
+        controller.followupTick = 0;
+        controller.strikePending = controller.committed = false;
         return;
     }
 
     // Native target-relative inputs and facing must always refer to the player.
     GWrite32(base, enemy + kOpponent, player);
+    const bool ownsTurn = g_attackOwner == int(index) && !controller.entering;
+    const bool playerDown = GRead8(base,player+kPosture) >= kFirstDownedPosture;
+    if (playerDown || !ownsTurn) controller.followupTick = 0;
     if (!CanWalk(base, enemy))
     {
         controller.strikePending = false;
+        controller.contact = {};
+        // During the seven-tick native input window, only the original
+        // uninterrupted move may accept the second command.
+        if (controller.followupTick)
+        {
+            const auto move = GRead32(base,enemy+280);
+            if (!controller.committedMove) controller.committedMove = move;
+            if (controller.committedMove != move || GRead8(base,enemy+kPosture) >= kFirstDownedPosture)
+                controller.followupTick = 0;
+        }
         return;
     }
-    FaceForStrike(base, enemy, player);
     const float x = ReadFloat(base, player) - ReadFloat(base, enemy);
     const float z = ReadFloat(base, player + 8) - ReadFloat(base, enemy + 8);
     const float along = x * g_camera.rightX + z * g_camera.rightZ;
     const float depth = FloorDepth(x, z);
     const float range = std::hypot(along, depth);
     if (controller.entering && range < 2200.0f) controller.entering = false;
-    const bool ownsTurn = g_attackOwner == int(index) && !controller.entering;
-    if (ownsTurn && GRead8(base, player + kPosture) >= kFirstDownedPosture)
+    if (!controller.committed && (!ownsTurn || controller.phase != EnemyPhase::Windup ||
+                                  controller.basis.along*along > 0))
+        FaceForStrike(base,enemy,player);
+    if (ownsTurn && playerDown)
     {
         controller.phase = EnemyPhase::Approach;
+        controller.contact = {};
+        controller.committed = false;
         controller.framesLeft = 0;
         controller.strikePending = false;
         return;
@@ -1243,10 +1667,14 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
         if (ownsTurn && tekken_force::StrikeAligned(depth) &&
             (range <= kEnemyStrikeRange || contact))
         {
+            if (!controller.contact.Ready(range <= kEnemyStrikeRange, contact)) return;
+            controller.contact = {};
+            controller.basis = {controller.generation,along,GRead32(base,enemy+kLife)};
             controller.phase = EnemyPhase::Windup;
             controller.framesLeft = kEnemyWindup - g_stage.wave;
             return;
         }
+        controller.contact = {};
         const auto approach = tekken_force::ApproachOffset(along, depth, kEnemyApproachGap, contact);
         forward = ownsTurn ? approach.x : along;
         across = ownsTurn ? approach.z : depth;
@@ -1262,7 +1690,31 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
         // waiting fighters do not form two overlapping silhouettes.
         const float playerDepth = FloorDepth(ReadFloat(base, player) - g_camera.centerX,
                                               ReadFloat(base, player + 8) - g_camera.centerZ);
-        const auto [waitAlong, waitDepth] = tekken_force::WaitingOffset(index, playerDepth);
+        const auto enemies = Enemies(base);
+        unsigned occupancy = 0;
+        std::array<tekken_force::SupportSpot,4> occupied{};
+        for (unsigned j=0; j<enemies.size(); ++j)
+        {
+            const auto other = enemies[j];
+            if (j == index || !SolidBody(base,other)) continue;
+            occupancy |= 1u << j;
+            const float dx = ReadFloat(base,other)-ReadFloat(base,player);
+            const float dz = ReadFloat(base,other+8)-ReadFloat(base,player+8);
+            occupied[j] = g_enemies[j].support;
+            if (occupied[j].index < 0 || int(j) == g_attackOwner)
+                occupied[j] = {{dx*g_camera.rightX+dz*g_camera.rightZ,FloorDepth(dx,dz)},0};
+        }
+        if (controller.support.index < 0 || occupancy != controller.occupancy ||
+            controller.lead != g_attackOwner || previousBlocks == 12)
+        {
+            controller.support = tekken_force::ChooseSupport({-along,-depth},playerDepth,
+                controller.support.index,occupied);
+            controller.occupancy = occupancy;
+            controller.lead = g_attackOwner;
+        }
+        const float waitAlong = controller.support.offset.x;
+        const float waitDepth = std::clamp(playerDepth + controller.support.offset.z,
+            -tekken_force::kArenaHalfDepth,tekken_force::kArenaHalfDepth) - playerDepth;
         forward = along + waitAlong;
         across = depth + waitDepth;
         // Orbit toward a free quadrant instead of crossing through the player.
@@ -1286,8 +1738,22 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     if (distance < 35.0f) return;
     const float speed = controller.entering ? kEnemyRunStep : kEnemyStep;
     const float scale = std::min(1.0f, speed / distance);
-    controller.walking = true;
-    MoveOnFloor(ctx, base, enemy, forward * scale, across * scale);
+    controller.path = {forward * scale, across * scale};
+    if (previousBlocks && !controller.entering)
+    {
+        // Slide on the floor before retrying pressure. At the strip boundary
+        // choose the inward tangent. Keep one handedness away from the edge.
+        const float lane = FloorDepth(ReadFloat(base,enemy)-g_camera.centerX,
+                                      ReadFloat(base,enemy+8)-g_camera.centerZ);
+        const float sign = std::abs(lane) > 780.f ? std::copysign(1.f,-lane*forward) :
+            (index & 1 ? 1.f : -1.f);
+        controller.path = {-sign * across * scale,sign * forward * scale};
+    }
+    const auto start = FloorPosition(base,enemy);
+    MoveOnFloor(ctx, base, enemy, controller.path.x, controller.path.z);
+    const auto end = FloorPosition(base,enemy);
+    controller.walking = std::hypot(end.x-start.x,end.z-start.z) >= 1.f;
+    controller.blocked = controller.walking ? 0 : previousBlocks + 1;
 }
 
 void PrepareCamera(uint8_t* base, uint32_t camera, uint32_t player, uint32_t dummy)
@@ -1335,9 +1801,18 @@ void UpdateCameraFollow(uint8_t* base)
             const uint32_t player = PlayerFighter(base);
             targetOffset = (ReadFloat(base, g_target) - ReadFloat(base, player)) * g_camera.rightX +
                            (ReadFloat(base, g_target + 8) - ReadFloat(base, player + 8)) * g_camera.rightZ;
-            if (horizontal * targetOffset <= 0) targetOffset = 0.0f;
+            if (horizontal * targetOffset <= 0 || (!NativeWalk(base,player) &&
+                !tekken_force::ForwardRun(MoveName(base,GRead32(base,player+280)))))
+                targetOffset = 0.0f;
         }
-        const float delta=g_camera.horizontal.Update(g_cameraTick, targetOffset);
+        const uint32_t player = PlayerFighter(base);
+        auto input = g_camera.input;
+        input.sprint &= g_stage.phase == tekken_force::Phase::Advance && CanWalk(base, player);
+        input.remaining = g_stage.gate - ((ReadFloat(base,player)-g_camera.centerX)*g_camera.rightX +
+                                         (ReadFloat(base,player+8)-g_camera.centerZ)*g_camera.rightZ);
+        input.combat = g_stage.phase == tekken_force::Phase::Fight && !input.accepted &&
+            !(NativeDuelLocomotion() && NativeWalk(base,player));
+        const float delta=g_camera.horizontal.Update(g_cameraTick, targetOffset, input);
         const float dx=delta*g_camera.rightX,dz=delta*g_camera.rightZ;
         g_camera.eye[0]+=dx;g_camera.eye[2]+=dz;
         g_camera.target[0]+=dx;g_camera.target[2]+=dz;
@@ -1576,6 +2051,52 @@ PPC_FUNC(sub_822E2060)
     if (ExtraActive(base)) CallOnFighter(ctx, base, __imp__sub_82317BD0, kPracticeExtra, PlayerFighter(base));
 }
 
+// Scope the opponent to the native animation/pose calls. The extra fighter
+// cannot replace a permanent roster link. All native consumers must see the
+// same living generation, including the phase that supplies look direction.
+static uint32_t PoseOpponent(uint8_t* base)
+{
+    const auto id = g_commit.active ? g_commit.target : g_focus.selected;
+    if (!id.generation || id.slot < 0 || id.slot >= int(kMaxEnemies) ||
+        (g_fullRoster && g_enemies[id.slot].generation != id.generation)) return 0;
+    const auto fighter = Enemies(base)[id.slot];
+    return SolidBody(base,fighter) ? fighter : 0;
+}
+
+static void WithPlayerOpponent(PPCContext& ctx, uint8_t* base, PPCFunc* native, bool argument)
+{
+    const uint32_t player = ctx.r3.u32;
+    if (!InPractice(base) || !g_camera.ready || player != PlayerFighter(base))
+    {
+        native(ctx,base);
+        return;
+    }
+    const auto saved = GRead32(base,player+kOpponent);
+    const auto bound = PoseOpponent(base);
+    // Native reaction and paired throw processing retain the attacker.
+    const bool tracking = bound && !Defeated(base,player) && (CanWalk(base,player) || g_commit.active);
+    if (tracking)
+    {
+        GWrite32(base,player+kOpponent,bound);
+        if (argument) ctx.r4.u32 = bound;
+    }
+    if (g_poseSample.tick != g_cameraTick) g_poseSample = {g_cameraTick};
+    if (argument) g_poseSample.animation = ctx.r4.u32;
+    else g_poseSample.pose = GRead32(base,player+kOpponent);
+    native(ctx,base);
+    if (tracking) GWrite32(base,player+kOpponent,saved);
+}
+
+PPC_FUNC(sub_82318FC0)
+{
+    WithPlayerOpponent(ctx,base,__imp__sub_82318FC0,true);
+}
+
+PPC_FUNC(sub_82320C88)
+{
+    WithPlayerOpponent(ctx,base,__imp__sub_82320C88,false);
+}
+
 PPC_FUNC(sub_822E2590)
 {
     __imp__sub_822E2590(ctx, base);
@@ -1589,6 +2110,690 @@ PPC_FUNC(sub_822E2590)
     }
 }
 
+// Phase 1 resamples the animation origin after the arena has swept it.
+// Reuse the accepted floor for the model only, then restore the guest
+// matrix before the next simulation step. Do not edit any joint or root.
+struct ModelFloor
+{
+    uint32_t pose = 0;
+    FloorPoint original{}, published{};
+};
+using ModelFloors = std::array<ModelFloor, kMaxEnemies + 1>;
+static thread_local ModelFloors* g_modelFloors = nullptr;
+
+// Identify the two live animation partners independently of target selection.
+// No offset is retained after an interruption, reset or reuse of the slot.
+static FloorPoint ThrowDisplayOffset(uint8_t* base, const BodyMotion& body)
+{
+    const auto& player = g_bodyMotion[0];
+    if (g_stage.phase != tekken_force::Phase::Fight || !SolidBody(base,player) ||
+        GRead8(base,body.fighter+kPosture) != 12 || GRead8(base,player.fighter+kPosture) != 12 ||
+        GRead32(base,player.fighter+84) != kMiguel ||
+        player.visibleTick != g_cameraTick || player.visibleLife != GRead32(base,player.fighter+kLife) ||
+        std::strcmp(MoveName(base,GRead32(base,player.fighter+280)), "Mt_rpk_n")) return {};
+    const auto frame = GRead32(base,player.fighter+212);
+    for (unsigned i=0;i<kMaxEnemies;++i)
+    {
+        const auto& other = g_bodyMotion[i+1];
+        if ((&body != &player && &body != &other) || !g_enemies[i].generation || !SolidBody(base,other) ||
+            other.visibleTick != g_cameraTick || other.visibleLife != GRead32(base,other.fighter+kLife) ||
+            GRead8(base,other.fighter+kPosture) != 12 || GRead32(base,other.fighter+212) != frame ||
+            GRead32(base,other.fighter+kOpponent) != player.fighter ||
+            std::strcmp(MoveName(base,GRead32(base,other.fighter+280)), "Mt_rpk_y")) continue;
+        return tekken_force::MiguelThrowOffset(player.position,other.position,frame,&body == &other);
+    }
+    return {};
+}
+
+static void PublishArenaFloor(const PPCContext& ctx, uint8_t* base, uint32_t fighter)
+{
+    if (!g_modelFloors) return;
+    auto* body = FighterBody(fighter);
+    if (!body || body->visibleTick != g_cameraTick ||
+        body->visibleLife != GRead32(base,fighter+kLife)) return;
+
+    const auto& player = g_bodyMotion[0];
+    // Keep the floor through gaps between shapes in a string. The gap
+    // itself never earns a push or a head override. Native walking
+    // defenders also resample their stride after the movement sweep.
+    const bool attacking = g_commit.active && g_commit.singleButton && player.wasInMove &&
+        player.visibleTick == g_cameraTick && player.visibleLife == g_commit.life &&
+        SolidBody(base,player) && GRead8(base,player.fighter+kPosture) < kFirstDownedPosture;
+    // Both actors can resample a stride after the collision sweep during
+    // guard or a buffered continuation. Keep the solved translations for
+    // display only, without another push or a change of aim.
+    const bool playerWalk = SolidBody(base,player) && CanWalk(base,player.fighter);
+    // A KO drops the lock before the striking animation has ended.
+    // Keep its swept origin until recovery. Native dashes lack the later
+    // linear-walk publication, so also retain their swept origin.
+    const bool dash = playerWalk && std::strstr(MoveName(base,GRead32(base,player.fighter+280)), "sDASH");
+    const bool standing = player.visibleTick == g_cameraTick && SolidBody(base,player) &&
+        player.visibleLife == GRead32(base,player.fighter+kLife) &&
+        tekken_force::StandingMoveFloor(
+            g_stage.phase == tekken_force::Phase::Fight && !g_controls.freeMovement,
+            g_commit.active, GRead8(base,player.fighter+kPosture), player.wasInMove, playerWalk, dash);
+    const bool recovery = g_stage.phase == tekken_force::Phase::Fight &&
+        !g_controls.freeMovement && player.visibleTick == g_cameraTick && SolidBody(base,player) &&
+        player.visibleLife == GRead32(base,player.fighter+kLife) &&
+        tekken_force::RecoveryFloor(GRead8(base,player.fighter+kPosture),playerWalk,
+                                    g_commit.active && !g_commit.singleButton);
+    const auto shift = ThrowDisplayOffset(base,*body);
+    if (shift.x != 0 || shift.z != 0)
+    {
+        auto& floor = (*g_modelFloors)[body - g_bodyMotion.data()];
+        if (floor.pose) return;
+        const auto pose = FighterPose(ctx,base,fighter);
+        if (!pose) return;
+        const FloorPoint from{ReadFloat(base,pose+48),ReadFloat(base,pose+56)};
+        floor = {pose,from,{from.x+shift.x,from.z+shift.z}};
+        WriteFloat(base,pose+48,floor.published.x);
+        WriteFloat(base,pose+56,floor.published.z);
+        return;
+    }
+    if (body == &player)
+    {
+        // On return to neutral, keep the swept steps back from a long
+        // finisher. The idle matrix can snap to the root a few ticks early.
+        const bool idle = playerWalk && !g_commit.active &&
+            !NativeWalk(base,fighter) && !NativeLateralMove(base,fighter);
+        if (g_stage.phase == tekken_force::Phase::Advance)
+        {
+            // Arena steering already consumed the sprint displacement.
+            // Publishing the run cycle again causes a snap at the gate.
+            if (!player.standingFinish && !idle && !(playerWalk && (g_arenaRun ||
+                tekken_force::ForwardRun(MoveName(base,GRead32(base,fighter+280)))))) return;
+        }
+        else if (!player.walkRecovery && !standing && !recovery &&
+                 !((idle || (!g_target && playerWalk && NativeLinearWalk(base,fighter))) && !g_controls.freeMovement))
+        {
+            // A counterhit cancels the commitment next tick. On the hit
+            // itself the old lunge can still resample through the attacker.
+            // Keep only the fresh post-hit sweep, with no push or aim.
+            const bool miguelChord = g_commit.active && !g_commit.singleButton &&
+                GRead32(base,fighter+84) == kMiguel;
+            const bool interrupted = g_commit.active && (g_commit.singleButton || miguelChord) &&
+                player.wasInMove && player.visibleLife < g_commit.life &&
+                GRead8(base,fighter+kPosture) == 1;
+            // The unpaired reach can resample 580 mm through the defender
+            // just before the first spin frame. Keep the swept approach.
+            const bool grab = miguelChord && g_commit.life == player.visibleLife &&
+                !std::strcmp(MoveName(base,GRead32(base,fighter+280)),"ThrmvLB2_00");
+            if (playerWalk || (!attacking && !interrupted && !grab && !MiguelRecovering(base,fighter))) return;
+        }
+    }
+    else if (!CanWalk(base,fighter))
+    {
+        const auto posture = GRead8(base,fighter+kPosture);
+        // Keep a launched fighter on its own swept path. Once the hit
+        // lands the attacker may already be out of active shapes.
+        bool launch = false;
+        const bool following = g_cameraTick - body->launchTick <= 1;
+        if ((posture == tekken_force::kLaunchPosture || following) && g_stage.phase == tekken_force::Phase::Fight &&
+            SolidBody(base,player) && GRead8(base,player.fighter+kPosture) < kFirstDownedPosture &&
+            (!g_commit.active || g_commit.singleButton))
+        {
+            const auto name = MoveName(base,GRead32(base,fighter+280));
+            launch = tekken_force::LaunchFloor(posture,name,following);
+            if (launch) body->launchTick = g_cameraTick;
+        }
+        if (posture >= kFirstDownedPosture && !launch) return;
+        // After a hit P1 can be in reaction for the rest of the enemy's
+        // lunge. Keep the attacker's own swept floor through that period,
+        // but never inherit the turn across an interruption or slot reuse.
+        const auto slot = body - g_bodyMotion.data() - 1;
+        const auto& enemy = g_enemies[slot];
+        const bool enemyStrike = g_attackOwner == slot && enemy.committed &&
+            enemy.basis.generation && enemy.basis.generation == enemy.generation &&
+            enemy.basis.life == body->visibleLife && enemy.phase == EnemyPhase::Recover &&
+            g_stage.phase == tekken_force::Phase::Fight;
+        // A continuation after a KO has no target until P1 can walk.
+        // Only the living opponent that actually made contact may retain
+        // its own swept floor here. Do not assign a lock or a new aim.
+        const bool recent = !g_target && enemy.generation && enemy.contactUntil &&
+            enemy.contactUntil >= g_cameraTick;
+        const bool standingTarget = standing && posture == 1 &&
+            (recent || (fighter == g_target && fighter == PoseOpponent(base)));
+        // An adjacent guard can resample its stride while the player
+        // recovers to neutral, before the first input for a locked walk.
+        // Retain both accepted poses for the same recovery interval.
+        const bool besideWalk = g_stage.phase == tekken_force::Phase::Fight &&
+            player.visibleTick == g_cameraTick && SolidBody(base,player) &&
+            player.visibleLife == GRead32(base,player.fighter+kLife) &&
+            (player.walkRecovery || (playerWalk && LockedLinearWalk(base,player.fighter)));
+        // A guard outside the current lock can still be within reach
+        // of a buffered standing attack after the commitment expires.
+        if (!attacking && !enemyStrike && !standingTarget && !launch && !recovery &&
+            !besideWalk && !(standing && player.standingFinish)) return;
+        if (standingTarget && !enemyStrike && LookTraceLevel())
+            std::fprintf(stderr,"[tf-standing-target] %llu %u\n",
+                (unsigned long long)g_cameraTick, fighter);
+    }
+
+    auto& floor = (*g_modelFloors)[body - g_bodyMotion.data()];
+    if (floor.pose) return;
+    const auto pose = FighterPose(ctx,base,fighter);
+    if (!pose) return;
+    floor = {pose,{ReadFloat(base,pose+48),ReadFloat(base,pose+56)},body->lastVisible};
+    WriteFloat(base,pose+48,floor.published.x);
+    WriteFloat(base,pose+56,floor.published.z);
+}
+
+// Phase 2 of sub_824C2E88 performs a separate native look calculation.
+// It reads fighter+152 again after the animation and pose bindings ended.
+PPC_FUNC(sub_822F5E50)
+{
+    const uint32_t player = ctx.r3.u32;
+    // The roster link still points at a retired opponent during GO.
+    // Leave the authored head pose intact. The native look routine
+    // dereferences its opponent, so a null temporary binding is unsafe.
+    const bool active = InPractice(base) && g_camera.ready && SolidBody(base,player);
+    if (active && g_fullRoster && player == PlayerFighter(base) &&
+        (g_stage.phase == tekken_force::Phase::Advance || g_stage.phase == tekken_force::Phase::Clear))
+    {
+        if (g_stage.phase == tekken_force::Phase::Advance) PublishArenaFloor(ctx,base,player);
+        return;
+    }
+    const bool arena = active && !g_stage.Finished();
+    if (arena) PublishArenaFloor(ctx,base,player);
+    if (!arena || player != PlayerFighter(base))
+    {
+        __imp__sub_822F5E50(ctx,base);
+        return;
+    }
+    const uint32_t saved = GRead32(base,player+kOpponent);
+    const uint32_t bound = PoseOpponent(base);
+    const bool walk = CanWalk(base,player);
+    const bool strike = CommittedStrike(base,player);
+    const bool track = !g_controls.freeMovement && bound && bound == g_target && (walk || strike);
+    if (track) GWrite32(base,player+kOpponent,bound);
+    __imp__sub_822F5E50(ctx,base);
+    if (track) GWrite32(base,player+kOpponent,saved);
+    static const bool trace = std::getenv("TTT2_TF_GAMEPLAY_TRACE") != nullptr;
+    if (trace)
+        std::fprintf(stderr,"[tf-look] %llu %u %u %u\n",(unsigned long long)g_cameraTick,
+            saved,track ? bound : 0,GRead32(base,player+kOpponent));
+}
+
+// The visible skin samples the model matrix again in the next battle
+// update, after hit resolution. Replay only the previous pose's accepted
+// floor for this call. Keep the current root and hit volumes untouched.
+static ModelFloors g_drawFloors{};
+static uint64_t g_drawTick = ~uint64_t(0);
+
+// Cache a single matched model sample. Only the skin pass consumes
+// the pose. Hit resolution and the following animation use native locals.
+// The twist and sleeve links on Miguel's rig branch from the clavicle
+// and upper arm. They do not inherit the elbow or wrist automatically.
+struct GripRig
+{
+    unsigned palm;
+    std::array<unsigned,9> joints;
+};
+static constexpr GripRig kGripRigs[] = {
+    {96,{11,12,13,24,38,39,40,41,48}},
+    {81,{ 7, 8, 9,23,32,33,34,35,46}}
+};
+// Parent and segment for each joint relative to the clavicle.
+static constexpr unsigned kGripSegments[] = {0,1,2,0,0,0,1,1,0};
+static_assert(std::size(kGripSegments)==kGripRigs[0].joints.size());
+
+struct GripArm
+{
+    bool active = false;
+    std::array<tekken_force::grip::Basis,std::size(kGripSegments)> local{};
+    std::array<tekken_force::GripPoint,std::size(kGripSegments)> offset{};
+};
+struct GripPose
+{
+    uint32_t first = 0, victim = 0;
+    unsigned frame = 0;
+    std::array<GripArm,std::size(kGripRigs)> arms{};
+};
+static GripPose g_gripPose{};
+
+static tekken_force::GripPoint GripRow(uint8_t* base, uint32_t at)
+{
+    return {ReadFloat(base,at),ReadFloat(base,at+4),ReadFloat(base,at+8)};
+}
+
+static void PrepareGripArm(uint8_t* base, unsigned frame, uint32_t first, uint32_t victim,
+                           unsigned side, GripArm& pose)
+{
+    using namespace tekken_force::grip;
+    if (!GripWindow(frame,side!=0)) return;
+    const auto& rig = kGripRigs[side];
+    auto joint = [&](uint32_t root,unsigned j) { return GripRow(base,root+j*144+112); };
+    const auto shoulder = joint(first,rig.joints[0]), elbow = joint(first,rig.joints[1]);
+    const auto wrist = joint(first,rig.joints[2]), hand = joint(first,rig.palm)-wrist;
+    const unsigned nearArm = frame<=2 || side ? 11 : 7;
+    const auto guard = joint(victim,nearArm), other = joint(victim,nearArm+1);
+    const Torso body{joint(victim,0),joint(victim,4),joint(victim,74)};
+    Point bend{},target{};
+    if (!Reach(frame,side!=0,shoulder,elbow,wrist,hand,guard,other,bend,target,body)) return;
+    const auto seated = SeatPalm(target,hand,body,guard,other);
+    if (!Touching(target+seated,body,guard,other)) return;
+
+    // The main three links rotate in place. Rotate the secondary
+    // offsets with the corresponding segment to avoid stretching cloth.
+    const Point from[] = {Unit(elbow-shoulder),Unit(wrist-elbow),Unit(hand)};
+    const Point to[] = {Unit(bend-shoulder),Unit(target-bend),Unit(seated)};
+    const auto clavicle = rig.joints[0]-1;
+    Basis parents[3]{};
+    for (unsigned i=0; i<3; ++i) parents[0][i] = GripRow(base,first+clavicle*144+64+i*16);
+    for (unsigned j=0; j<rig.joints.size(); ++j)
+    {
+        const auto index = rig.joints[j], segment = kGripSegments[j];
+        const auto bone = first+index*144;
+        if (GRead32(base,bone+136) != first+(clavicle+segment)*144) return;
+        auto turn = [&](Point v) { return Turn(v,from[segment],to[segment]); };
+        Basis world{};
+        for (unsigned i=0; i<3; ++i) world[i] = turn(GripRow(base,bone+64+i*16));
+        Point delta{};
+        if (j>=3)
+        {
+            const auto at = joint(first,index);
+            delta = segment ? bend-shoulder+turn(at-elbow) : shoulder-joint(first,clavicle)+turn(at-shoulder);
+        }
+        if (!Relative(world,parents[segment],pose.local[j],delta,j>=3 ? &pose.offset[j] : nullptr)) return;
+        if (j<2) parents[j+1] = world;
+    }
+    pose.active = true;
+}
+
+static void PrepareGripPose(uint8_t* base, unsigned frame, uint32_t first, uint32_t victim, unsigned slot)
+{
+    if (!first || !victim) return;
+    for (unsigned side=0; side<g_gripPose.arms.size(); ++side)
+    {
+        auto& arm = g_gripPose.arms[side];
+        PrepareGripArm(base,frame,first,victim,side,arm);
+        if (!arm.active) continue;
+        g_gripPose.first = first;
+        g_gripPose.victim = slot;
+        g_gripPose.frame = frame;
+    }
+}
+
+static void SwapGripPose(uint8_t* base, GripPose& pose)
+{
+    for (unsigned side=0; side<pose.arms.size(); ++side)
+    {
+        auto& arm = pose.arms[side];
+        if (!arm.active) continue;
+        const auto& rig = kGripRigs[side];
+        for (unsigned j=0; j<rig.joints.size(); ++j)
+            for (unsigned i=0; i<(j<3 ? 3u : 4u); ++i)
+            {
+                const auto at = pose.first+rig.joints[j]*144+i*16;
+                const auto old = GripRow(base,at);
+                auto& row = i<3 ? arm.local[j][i] : arm.offset[j];
+                WriteFloat(base,at,row.x);
+                WriteFloat(base,at+4,row.y);
+                WriteFloat(base,at+8,row.z);
+                row = old;
+            }
+    }
+}
+
+PPC_FUNC(sub_82446C38)
+{
+    ModelFloors restore{};
+    if (InPractice(base) && g_camera.ready && g_drawTick != ~uint64_t(0) && g_cameraTick == g_drawTick+1)
+    {
+        for (unsigned i=0; i<g_drawFloors.size(); ++i)
+        {
+            const auto& f = g_drawFloors[i];
+            const auto& body = g_bodyMotion[i];
+            if (!f.pose || (i && f.original.x == f.published.x && f.original.z == f.published.z) ||
+                body.visibleTick != g_drawTick || !SolidBody(base,body) ||
+                body.visibleLife != GRead32(base,body.fighter+kLife) ||
+                FighterPose(ctx,base,body.fighter) != f.pose) continue;
+            restore[i] = {f.pose,{ReadFloat(base,f.pose+48),ReadFloat(base,f.pose+56)},f.published};
+            WriteFloat(base,f.pose+48,f.published.x);
+            WriteFloat(base,f.pose+56,f.published.z);
+            if (LookTraceLevel() == 2)
+                std::fprintf(stderr,"[tf-draw] %llu %u %.2f %.2f %.2f %.2f\n",(unsigned long long)g_drawTick,
+                    i,restore[i].original.x,restore[i].original.z,f.published.x,f.published.z);
+        }
+    }
+    auto pose = g_gripPose;
+    bool apply = false;
+    const auto player = g_bodyMotion[0].fighter;
+    if (pose.first && restore[0].pose && restore[pose.victim].pose)
+    {
+        const auto skeleton = CallOnFighter(ctx,base,__imp__sub_82397F60,player);
+        apply = skeleton && GRead8(base,skeleton+60) && GRead32(base,skeleton+32) == pose.first;
+    }
+    if (apply) SwapGripPose(base,pose);
+    __imp__sub_82446C38(ctx,base);
+    if (apply)
+    {
+        SwapGripPose(base,pose);
+        if (LookTraceLevel() == 2)
+            for (unsigned side=0; side<pose.arms.size(); ++side)
+            {
+                if (!pose.arms[side].active) continue;
+                const auto& rig = kGripRigs[side];
+                const auto& ids = rig.joints;
+                for (unsigned j : {ids[0],ids[1],ids[2],ids[3],ids[5],ids[6],ids[7],rig.palm})
+                {
+                    const auto bone = pose.first+j*144;
+                    const auto p = GripRow(base,bone+112);
+                    std::fprintf(stderr,"[tf-grip-draw] %llu %u %u %u %.2f %.2f %.2f\n",
+                        (unsigned long long)g_drawTick,player,j,pose.frame,p.x,p.y,p.z);
+                }
+            }
+    }
+    for (const auto& f : restore)
+    {
+        if (!f.pose || ReadFloat(base,f.pose+48) != f.published.x ||
+            ReadFloat(base,f.pose+56) != f.published.z) continue;
+        WriteFloat(base,f.pose+48,f.original.x);
+        WriteFloat(base,f.pose+56,f.original.z);
+    }
+}
+
+static void TraceSkeleton(const PPCContext& ctx, uint8_t* base, uint32_t player)
+{
+    const auto level = LookTraceLevel();
+    if (!level || !g_camera.ready || !InPractice(base) || !player || player != PlayerFighter(base)) return;
+    const auto s=CallOnFighter(ctx,base,__imp__sub_82397F60,player);
+    if (!s || !GRead8(base,s+60) || !GRead32(base,s+20)) return;
+    const auto count=GRead32(base,GRead32(base,s+20)+16), first=GRead32(base,s+32);
+    if (!first || count>600) return;
+    if (g_modelFloors && (*g_modelFloors)[0].pose && count >= 22)
+    {
+        const auto& floor = (*g_modelFloors)[0];
+        std::fprintf(stderr,"%s %llu %.2f %.2f %.2f %.2f %.2f %.2f\n",
+            g_bodyMotion[0].walkRecovery ? "[tf-walk-recovery]" :
+            CanWalk(base,player) && !NativeWalk(base,player) && !NativeLateralMove(base,player) ? "[tf-idle]" :
+            g_stage.phase == tekken_force::Phase::Advance ? "[tf-travel]" :
+            g_commit.active ? "[tf-model]" : "[tf-stance]", (unsigned long long)g_cameraTick,floor.original.x,floor.original.z,
+            floor.published.x,floor.published.z,ReadFloat(base,first+112),ReadFloat(base,first+120));
+    }
+    for (unsigned i : {0u,2u,4u,5u,74u,106u})
+    {
+        if (i >= count || (i != 5 && level != 2)) continue;
+        uint32_t j=first+i*144;
+        int parent=int(GRead32(base,j+136)-first)/144;
+        // Emit one whole record so other diagnostic threads cannot split
+        // a late joint sample and leave the earlier pose as a false jump.
+        char line[1536];
+        int n = std::snprintf(line,sizeof(line),"[tf-bone] %llu 1 %u %d",
+                              (unsigned long long)g_cameraTick,i,parent);
+        for (int c=0;c<32 && n>=0 && n<int(sizeof(line));++c)
+            if (c%4<3) n += std::snprintf(line+n,sizeof(line)-n," %.4f",ReadFloat(base,j+4*c));
+        std::fprintf(stderr,"%s\n",line);
+    }
+}
+PPC_FUNC(sub_82294410)
+{
+    const auto fighter=ctx.r3.u32;
+    __imp__sub_82294410(ctx,base);
+    TraceSkeleton(ctx,base,fighter);
+}
+
+// Rebuild one displayed skeleton and keep its skin at the same
+// position. Restore the guest matrix with the other floors afterwards.
+static void ShiftThrowModel(const PPCContext& ctx, uint8_t* base, ModelFloor& floor,
+                            uint32_t fighter, uint32_t pose, float dx, float dz)
+{
+    if (!floor.pose) floor = {pose,{ReadFloat(base,pose+48),ReadFloat(base,pose+56)},{}};
+    floor.published = {ReadFloat(base,pose+48)+dx,ReadFloat(base,pose+56)+dz};
+    WriteFloat(base,pose+48,floor.published.x);
+    WriteFloat(base,pose+56,floor.published.z);
+    // The late FK pass refreshes the primary links but can leave
+    // secondary world matrices (notably fingers and head) at the old
+    // origin. Follow the same rigid translation exactly once. Never
+    // edit local rotations, offsets, or a matrix rebuilt by the guest.
+    const auto s = CallOnFighter(ctx,base,__imp__sub_82397F60,fighter);
+    const auto info = s && GRead8(base,s+60) ? GRead32(base,s+20) : 0u;
+    const auto first = info ? GRead32(base,s+32) : 0u;
+    const auto count = first ? GRead32(base,info+16) : 0u;
+    std::array<FloorPoint,600> before;
+    if (count <= before.size())
+        for (unsigned j=22; j<count; ++j)
+        {
+            const auto joint = first+j*144;
+            before[j] = {ReadFloat(base,joint+112),ReadFloat(base,joint+120)};
+        }
+    CallOnFighter(ctx,base,__imp__sub_82294410,fighter);
+    if (count <= before.size() && first && GRead32(base,s+32) == first)
+        for (unsigned j=22; j<count; ++j)
+        {
+            const auto joint = first+j*144;
+            const auto parent = GRead32(base,joint+136);
+            if (parent < first || parent >= first+count*144 ||
+                before[j].x != ReadFloat(base,joint+112) || before[j].z != ReadFloat(base,joint+120)) continue;
+            WriteFloat(base,joint+112,before[j].x+dx);
+            WriteFloat(base,joint+120,before[j].z+dz);
+        }
+    if (fighter == PlayerFighter(base)) TraceSkeleton(ctx,base,fighter);
+}
+
+// On a running hit the pair loses its shared origin immediately.
+// Start from the last displayed positions, including the attacker's
+// stomp. Its native follow-through can resample another 4 m of run
+// when the downed player changes posture. Keep that entrance on its
+// reserved floor until the move ends, even after the pair separates.
+static void RecoverBrokenGrip(const PPCContext& ctx, uint8_t* base, ModelFloors& floors)
+{
+    auto& p = g_bodyMotion[0];
+    if (!p.grip.life || p.grip.tick == g_cameraTick) return;
+    const bool fresh = p.grip.tick+1 == g_cameraTick && p.visibleTick == g_cameraTick &&
+        SolidBody(base,p) && g_stage.phase == tekken_force::Phase::Fight;
+    const bool hit = fresh && !p.grip.returning && p.visibleLife < p.grip.life &&
+        GRead8(base,p.fighter+kPosture) == tekken_force::kLaunchPosture;
+    if (!hit && !(fresh && p.grip.returning && p.visibleLife == p.grip.life && !CanWalk(base,p.fighter)))
+    {
+        p.grip = {};
+        return;
+    }
+    bool pending = false;
+    for (unsigned i = 0; i < g_bodyMotion.size(); ++i)
+    {
+        auto& body = g_bodyMotion[i];
+        auto& prior = body.grip;
+        if (!prior.life || prior.tick+1 != g_cameraTick || body.visibleTick != g_cameraTick ||
+            !SolidBody(base,body) || (i && prior.life != body.visibleLife)) continue;
+        const auto fighter = body.fighter;
+        const auto name = MoveName(base,GRead32(base,fighter+280));
+        const bool entry = i && g_enemies[i-1].entering && !std::strcmp(name,"Co_fumu_01");
+        if (i && !entry && std::strcmp(name,"Mt_rpk_y")) continue;
+        const auto pose = FighterPose(ctx,base,fighter);
+        if (!pose) continue;
+        const FloorPoint raw{ReadFloat(base,pose+48),ReadFloat(base,pose+56)};
+        const auto goal = entry ? body.lastVisible : raw;
+        const auto next = tekken_force::RecoverPose(prior.at,goal,[](FloorPoint to) { return to; });
+        const bool catching = std::hypot(next.x-goal.x,next.z-goal.z) > .01f;
+        if (next.x != raw.x || next.z != raw.z)
+            ShiftThrowModel(ctx,base,floors[i],fighter,pose,next.x-raw.x,next.z-raw.z);
+        if (LookTraceLevel() == 2)
+            std::fprintf(stderr,"[tf-grip-break] %llu %u %s %.2f %.2f %.2f %.2f %.2f %.2f\n",
+                (unsigned long long)g_cameraTick,i,name,prior.at.x,prior.at.z,raw.x,raw.z,next.x,next.z);
+        pending |= entry || catching;
+        if (!i || entry || catching) prior = {g_cameraTick,next,body.visibleLife,true};
+        else prior = {};
+    }
+    if (!pending) p.grip = {};
+}
+
+// The native push spheres are one pose behind the spin. A running
+// bystander can even disable its pelvis sphere. Use the final pelvis
+// and upper joint from the same model pass for all three fighters.
+static void ClearThrowBystanders(const PPCContext& ctx, uint8_t* base, ModelFloors& floors)
+{
+    const auto& player = g_bodyMotion[0];
+    // Miguel's common offset reaches zero on frame 65. The held
+    // actor still has a published matrix during the following release.
+    if (!InPractice(base) || !g_camera.ready || !SolidBody(base,player) ||
+        GRead32(base,player.fighter+84) != kMiguel || GRead8(base,player.fighter+kPosture) != 12)
+        return;
+    unsigned victim = 0;
+    for (unsigned i = 1; i < floors.size(); ++i)
+    {
+        if (!floors[i].pose) continue;
+        const auto shift = ThrowDisplayOffset(base,g_bodyMotion[i]);
+        if (shift.x || shift.z) { victim = i; break; }
+    }
+    // The spin offset ends at landing, but Miguel can still cross a
+    // guard as his arms swing back into stance.
+    const auto frame = GRead32(base,player.fighter+212);
+    if (!victim && !(frame >= 87 && MiguelRecovering(base,player.fighter))) return;
+    struct Sample
+    {
+        FloorPoint at{};
+        tekken_force::BodyCore core{};
+        tekken_force::GripShape shape{};
+        uint32_t first = 0;
+        bool limbs = false;
+        uint32_t pose = 0;
+    };
+    std::array<Sample,kMaxEnemies+1> samples{};
+    for (unsigned i = 0; i < samples.size(); ++i)
+    {
+        const auto& body = g_bodyMotion[i];
+        if (body.visibleTick != g_cameraTick || !SolidBody(base,body) ||
+            body.visibleLife != GRead32(base,body.fighter+kLife)) continue;
+        const auto s = CallOnFighter(ctx,base,__imp__sub_82397F60,body.fighter);
+        if (!s || !GRead8(base,s+60)) continue;
+        const auto info = GRead32(base,s+20), hip = GRead32(base,s+32);
+        if (!info || !hip || GRead32(base,info+16) < 5) continue;
+        const auto chest = hip + 4*144;
+        const FloorPoint root{ReadFloat(base,hip+112),ReadFloat(base,hip+120)};
+        const FloorPoint lean{ReadFloat(base,chest+112)-root.x,ReadFloat(base,chest+120)-root.z};
+        const float high = ReadFloat(base,chest+116), low = ReadFloat(base,hip+116);
+        if (!std::isfinite(high) || !std::isfinite(low) || !(std::hypot(lean.x,lean.z)<900.f)) continue;
+        auto& sample = samples[i];
+        sample.pose = FighterPose(ctx,base,body.fighter);
+        sample.at = root;
+        sample.core[0] = {lean,high,288.f};
+        sample.core[1] = {{},low,360.f};
+        const auto count = GRead32(base,info+16);
+        if (count <= 96 || count > 600) continue;
+        tekken_force::GripJoints joints{};
+        sample.limbs = true;
+        for (unsigned k=0; k<joints.size(); ++k)
+        {
+            const auto j = hip + tekken_force::kGripJoints[k]*144;
+            auto& p = joints[k];
+            p = {ReadFloat(base,j+112),ReadFloat(base,j+116),ReadFloat(base,j+120)};
+            if (!(std::abs(p.x-root.x)<2200.f && std::abs(p.z-root.z)<2200.f && std::abs(p.y-low)<2200.f))
+            {
+                sample.limbs = false;
+                break;
+            }
+        }
+        sample.first = hip;
+        if (sample.limbs) sample.shape = tekken_force::GripVolumes(joints);
+    }
+    if (!samples[0].pose || !samples[victim].pose) return;
+    if (victim && samples[0].limbs && samples[victim].limbs)
+    {
+        auto& held = samples[victim];
+        const auto shift = tekken_force::MiguelGripEase(samples[0].at,held.at,frame);
+        if (shift.x || shift.z)
+        {
+            ShiftThrowModel(ctx,base,floors[victim],g_bodyMotion[victim].fighter,held.pose,shift.x,shift.z);
+            held.at.x += shift.x;
+            held.at.z += shift.z;
+            for (auto& sphere : held.shape)
+            {
+                sphere.center.x += shift.x;
+                sphere.center.z += shift.z;
+            }
+        }
+        PrepareGripPose(base,frame,samples[0].first,held.first,victim);
+    }
+    for (unsigned i = 1; i < samples.size(); ++i)
+    {
+        auto& other = samples[i];
+        const auto fighter = g_bodyMotion[i].fighter;
+        if (!other.pose || i == victim || GRead8(base,fighter+kPosture) >= kFirstDownedPosture) continue;
+        const auto original = other.at;
+        // The native running attack can interrupt the grab at frame
+        // 12. Only bring back its missed continuation, otherwise the
+        // waiting actor crosses the spin and teleports back on idle.
+        if (g_enemies[i-1].entering && !g_enemies[i-1].committed &&
+            !std::strcmp(MoveName(base,GRead32(base,fighter+280)),"Co_fumuA00"))
+        {
+            const auto frame = GRead32(base,fighter+212);
+            other.at = tekken_force::ThrowEntryPose(g_bodyMotion[i].lastVisible,other.at,frame);
+            if (LookTraceLevel() == 2)
+                std::fprintf(stderr,"[tf-grip-entry] %llu %u %u %.2f %.2f %.2f %.2f\n",
+                    (unsigned long long)g_cameraTick,i,frame,original.x,original.z,other.at.x,other.at.z);
+        }
+        const auto entry = other.at;
+        for (unsigned partner : {victim,0u})
+        {
+            if (!victim) break; // Ordinary body sweeps resume after landing.
+            const auto& pivot = samples[partner];
+            const auto clip = [&](FloorPoint to) {
+                tekken_force::ClampArenaDepth(to.x,to.z,g_camera.centerX,g_camera.centerZ,
+                                              g_camera.rightX,g_camera.rightZ);
+                float f = 1.f;
+                for (unsigned j = 0; j < samples.size(); ++j)
+                    if (j != i && j != partner && samples[j].pose)
+                        f = std::min(f,tekken_force::BodyTravelFraction(other.at,to,other.core,
+                                                                       samples[j].at,samples[j].core));
+                return FloorPoint{std::lerp(other.at.x,to.x,f),std::lerp(other.at.z,to.z,f)};
+            };
+            other.at = tekken_force::ClearEnemyPose(pivot.at,pivot.core,other.at,other.core,clip,
+                                                   tekken_force::kBodyContactDistance);
+        }
+        // Let an active hit interrupt the grab. A waiting guard yields
+        // sideways to the first swing and the opposite way on recovery.
+        const auto& pivot = samples[0];
+        const float x = entry.x-pivot.at.x, z = entry.z-pivot.at.z;
+        const float length = std::hypot(x,z);
+        if (frame >= 25 && length > 1.f && length < 3200.f && other.limbs && pivot.limbs &&
+            !g_enemies[i-1].committed && (CanWalk(base,fighter) ||
+            (g_enemies[i-1].entering && GRead32(base,fighter+212)>12 &&
+             !std::strcmp(MoveName(base,GRead32(base,fighter+280)),"Co_fumuA00"))))
+        {
+            const float side = frame <= 65 ? -.5f : .68f;
+            const float scale = 1.f/(length*std::sqrt(1.f+side*side));
+            const FloorPoint away{(x-side*z)*scale,(z+side*x)*scale};
+            const FloorPoint shift{other.at.x-original.x,other.at.z-original.z};
+            float need = tekken_force::GripClearance(pivot.shape,other.shape,shift,away,false);
+            if (victim && samples[victim].limbs)
+                need = std::max(need,tekken_force::GripClearance(samples[victim].shape,other.shape,
+                                                               shift,away,frame <= 37));
+            auto& prior = g_bodyMotion[i].yield;
+            const float previous = prior.life == g_bodyMotion[i].visibleLife && prior.tick+1 == g_cameraTick
+                ? std::hypot(prior.shift.x,prior.shift.z) : 0.f;
+            const float distance = tekken_force::GuardYield(need,previous);
+            FloorPoint to{other.at.x+away.x*distance,other.at.z+away.z*distance};
+            tekken_force::ClampArenaDepth(to.x,to.z,g_camera.centerX,g_camera.centerZ,
+                                         g_camera.rightX,g_camera.rightZ);
+            float travel = 1.f;
+            for (unsigned j=0; j<samples.size(); ++j)
+                if (j != i && samples[j].pose)
+                    travel = std::min(travel,tekken_force::BodyTravelFraction(other.at,to,other.core,
+                                                                            samples[j].at,samples[j].core));
+            const FloorPoint extra{(to.x-other.at.x)*travel,(to.z-other.at.z)*travel};
+            other.at.x += extra.x;
+            other.at.z += extra.z;
+            prior = {g_cameraTick,extra,g_bodyMotion[i].visibleLife};
+        }
+        const float dx = other.at.x-original.x, dz = other.at.z-original.z;
+        if (!dx && !dz) continue;
+        // Update the displayed skeleton and skin together. Keep roots,
+        // hit timing and damage in the original simulation.
+        ShiftThrowModel(ctx,base,floors[i],fighter,other.pose,dx,dz);
+        if (LookTraceLevel() == 2)
+            std::fprintf(stderr,"[tf-grip-shift] %llu %u %.2f %.2f\n",
+                (unsigned long long)g_cameraTick,i,dx,dz);
+    }
+    if (GRead32(base,player.fighter+212) <= 65)
+        for (unsigned i = 0; i < samples.size(); ++i)
+        {
+            auto& actor = g_bodyMotion[i];
+            if (samples[i].pose && (!i || i == victim || g_enemies[i-1].entering))
+                actor.grip = {g_cameraTick,samples[i].at,actor.visibleLife,false};
+        }
+}
+
 PPC_FUNC(sub_822CD798)
 {
     // Native animation/root processing also runs between battle ticks.
@@ -1598,19 +2803,124 @@ PPC_FUNC(sub_822CD798)
         ResolveNativeBodyMotion(ctx, base);
         ResolveModelBodyMotion(ctx, base);
     }
+    ModelFloors floors{};
+    auto* outer = g_modelFloors;
+    g_modelFloors = &floors;
     __imp__sub_822CD798(ctx, base);
-    if (!ExtraActive(base)) return;
-    const uint32_t models = GRead32(base, kFighterModels);
-    // Sample the fifth skeleton in both native model-update phases.
-    for (const uint32_t phase : {1u, 2u})
+    if (ExtraActive(base))
     {
-        PPCContext sample = ctx;
-        sample.r3.u32 = models;
-        sample.r4.u32 = 4;
-        sample.r5.u32 = phase;
-        __imp__sub_82445A50(sample, base);
+        const uint32_t models = GRead32(base, kFighterModels);
+        // Sample the fifth skeleton in both native model-update phases.
+        for (const uint32_t phase : {1u, 2u})
+        {
+            PPCContext sample = ctx;
+            sample.r3.u32 = models;
+            sample.r4.u32 = 4;
+            sample.r5.u32 = phase;
+            __imp__sub_82445A50(sample, base);
+        }
+        CallOnFighter(ctx, base, __imp__sub_82294410, kPracticeExtra);
     }
-    CallOnFighter(ctx, base, __imp__sub_82294410, kPracticeExtra);
+    g_gripPose = {};
+    ClearThrowBystanders(ctx,base,floors);
+    if (g_camera.ready && InPractice(base))
+    {
+        RecoverBrokenGrip(ctx,base,floors);
+        // A guard can still be a short step off its root as the pair
+        // separates. Ease back only while that same fighter is walking.
+        for (unsigned i=1; i<floors.size(); ++i)
+        {
+            auto& body = g_bodyMotion[i];
+            auto& prior = body.yield;
+            if (!prior.life || prior.tick+1 != g_cameraTick || body.visibleTick != g_cameraTick ||
+                body.visibleLife != prior.life || !SolidBody(base,body) || !CanWalk(base,body.fighter) ||
+                g_stage.phase != tekken_force::Phase::Fight || g_enemies[i-1].committed) continue;
+            const float remaining = std::hypot(prior.shift.x,prior.shift.z);
+            if (remaining <= 48.f) continue;
+            const auto pose = FighterPose(ctx,base,body.fighter);
+            if (!pose) continue;
+            const float weight = 1.f-48.f/remaining;
+            const FloorPoint from{ReadFloat(base,pose+48),ReadFloat(base,pose+56)};
+            FloorPoint to{from.x+prior.shift.x*weight,from.z+prior.shift.z*weight};
+            tekken_force::ClampArenaDepth(to.x,to.z,g_camera.centerX,g_camera.centerZ,
+                                         g_camera.rightX,g_camera.rightZ);
+            float fraction = 1.f;
+            for (const auto& other : g_bodyMotion)
+                if (&other != &body && SolidBody(base,other) && other.visibleTick == g_cameraTick)
+                    fraction = std::min(fraction,tekken_force::BodyTravelFraction(
+                        from,to,body.core,other.lastVisible,other.core));
+            prior = {g_cameraTick,{(to.x-from.x)*fraction,(to.z-from.z)*fraction},body.visibleLife};
+            ShiftThrowModel(ctx,base,floors[i],body.fighter,pose,prior.shift.x,prior.shift.z);
+        }
+    }
+    g_modelFloors = outer;
+    g_drawFloors = floors;
+    g_drawTick = g_cameraTick;
+    for (const auto& floor : floors)
+    {
+        if (!floor.pose || ReadFloat(base,floor.pose+48) != floor.published.x ||
+            ReadFloat(base,floor.pose+56) != floor.published.z) continue;
+        WriteFloat(base,floor.pose+48,floor.original.x);
+        WriteFloat(base,floor.pose+56,floor.original.z);
+    }
+    if (LookTraceLevel() && g_camera.ready && InPractice(base))
+    {
+        for (const auto& body : g_bodyMotion)
+        {
+            if (!SolidBody(base,body) || body.visibleTick != g_cameraTick) continue;
+            const auto skeleton = CallOnFighter(ctx,base,__imp__sub_82397F60,body.fighter);
+            if (!skeleton || !GRead8(base,skeleton+60)) continue;
+            const auto info = GRead32(base,skeleton+20), first = GRead32(base,skeleton+32);
+            if (!info || !first || GRead32(base,info+16) < 22) continue;
+            if (&body != &g_bodyMotion[0] && (GRead8(base,body.fighter+kPosture) >= kFirstDownedPosture ||
+                g_cameraTick - body.launchTick <= 1))
+            {
+                const auto& floor = floors[&body - g_bodyMotion.data()];
+                std::fprintf(stderr,"[tf-air] %llu %u %u %s %u %d %.2f %.2f %.2f\n",
+                    (unsigned long long)g_cameraTick,body.fighter,GRead8(base,body.fighter+kPosture),
+                    MoveName(base,GRead32(base,body.fighter+280)),GRead32(base,body.fighter+212),
+                    int(floor.pose != 0),floor.original.x,floor.original.z,ReadFloat(base,first+116));
+            }
+            if (LookTraceLevel() == 2 && g_bodyMotion[0].fighter &&
+                GRead8(base,g_bodyMotion[0].fighter+kPosture) == 12)
+            {
+                for (unsigned j : tekken_force::kGripJoints)
+                {
+                    if (j >= GRead32(base,info+16)) continue;
+                    const auto joint = first+j*144;
+                    std::fprintf(stderr,"[tf-limb] %llu %u %u %d %.2f %.2f %.2f\n",
+                        (unsigned long long)g_cameraTick,body.fighter,j,int(GRead32(base,joint+136)-first)/144,
+                        ReadFloat(base,joint+112),ReadFloat(base,joint+116),ReadFloat(base,joint+120));
+                    if (j != 0 && j != 4) continue;
+                    std::fprintf(stderr,"[tf-grip-core] %llu %u %u %s %.2f %.2f %.2f\n",
+                        (unsigned long long)g_cameraTick,body.fighter,j,
+                        MoveName(base,GRead32(base,body.fighter+280)),
+                        ReadFloat(base,joint+112),ReadFloat(base,joint+116),ReadFloat(base,joint+120));
+                }
+            }
+            // Optional wrist and upper body diagnostics for Miguel X+A.
+            if (LookTraceLevel() == 2 && GRead8(base,body.fighter+kPosture) == 12)
+            {
+                const auto name = MoveName(base,GRead32(base,body.fighter+280));
+                if (!std::strcmp(name,"Mt_rpk_n") || !std::strcmp(name,"Mt_rpk_y"))
+                {
+                    std::fprintf(stderr,"[tf-bind] %llu %u %s %u\n",
+                        (unsigned long long)g_cameraTick,body.fighter,name,GRead32(base,body.fighter+212));
+                    for (unsigned j : {0u,2u,4u,5u,6u,7u,8u,9u,10u,11u,12u,13u,74u})
+                    {
+                        if (j >= GRead32(base,info+16)) continue;
+                        const auto joint = first+j*144;
+                        std::fprintf(stderr,"[tf-arm] %llu %u %u %d %.2f %.2f %.2f\n",
+                            (unsigned long long)g_cameraTick,body.fighter,j,int(GRead32(base,joint+136)-first)/144,
+                            ReadFloat(base,joint+112),ReadFloat(base,joint+116),ReadFloat(base,joint+120));
+                    }
+                }
+            }
+            std::fprintf(stderr,"[tf-floor] %llu %u %.2f %.2f %.2f %.2f\n",
+                (unsigned long long)g_cameraTick,body.fighter,body.lastVisible.x,body.lastVisible.z,
+                ReadFloat(base,first+112),ReadFloat(base,first+120));
+        }
+    }
 }
 
 PPC_FUNC(sub_822D3580)
@@ -1642,12 +2952,33 @@ PPC_FUNC(sub_822D3580)
         {
             const bool sameCycle = move == body->walkMove && frame >= body->walkFrame;
             const FloorPoint previous = sameCycle ? body->walkOffset : FloorPoint{};
-            const float dx = offset.x - previous.x, dz = offset.z - previous.z;
+            const FloorPoint delta{offset.x - previous.x,offset.z - previous.z};
             constexpr float kMaxWalkStep = 48.0f;
-            if (std::hypot(dx, dz) <= kMaxWalkStep)
+            if (std::hypot(delta.x,delta.z) <= kMaxWalkStep)
             {
                 const auto start = body->position;
-                body->position = ClipBodyTravel(base, *body, start, {start.x + dx, start.z + dz});
+                // Consume unused walk offsets, including a change of clip
+                // on the release tick. Only the delta uses sameCycle.
+                const bool stopping = g_stage.phase == tekken_force::Phase::Fight &&
+                    tekken_force::StopWalkStride(body->walkMove != 0,body->walkIntent,
+                                                body->visibleLife == GRead32(base,player+kLife));
+                auto step = stopping ? FloorPoint{} : delta;
+                if (!stopping && body->attackExitTick == g_cameraTick && g_stage.phase == tekken_force::Phase::Fight &&
+                    g_rbEvent == tekken_force::TargetAction::None && SolidBody(base,g_target) &&
+                    body->visibleLife == GRead32(base,player+kLife))
+                {
+                    const FloorPoint right{g_camera.rightX,g_camera.rightZ};
+                    const float along = (ReadFloat(base,g_target)-start.x)*right.x +
+                                        (ReadFloat(base,g_target+8)-start.z)*right.z;
+                    step = tekken_force::AttackExitStride(delta,right,body->walkIntent,along);
+                    if (LookTraceLevel() == 2)
+                        std::fprintf(stderr,"[tf-exit-stride] %llu %d %.3f %.3f %.3f\n",
+                            (unsigned long long)g_cameraTick,body->walkIntent,along,
+                            delta.x*right.x+delta.z*right.z,step.x*right.x+step.z*right.z);
+                }
+                // Record the raw offset below even when the stride is
+                // rejected, so it cannot reappear on the following frame.
+                body->position = ClipBodyTravel(base,*body,start,{start.x+step.x,start.z+step.z});
             }
         }
         body->walkMove = walk ? move : 0;
@@ -1656,7 +2987,66 @@ PPC_FUNC(sub_822D3580)
         body->walkTick = g_cameraTick;
     }
     SetFloorPosition(ctx, base, player, body->position.x, body->position.z);
-    CallOnFighter(ctx, base, __imp__sub_82294410, player);
+    // Do not undo the model sweep or advance a second time on the same
+    // tick. Keep the new stride for the next tick and restore the root.
+    const bool exitPose = tekken_force::KeepExitPose(body->wasInMove,
+        g_drawTick == g_cameraTick && g_drawFloors[0].pose && g_stage.phase == tekken_force::Phase::Fight &&
+        !g_controls.freeMovement && !g_controls.depthMotion,body->lastVisible,body->position);
+    if ((body->walkRecovery || exitPose) && body->visibleTick == g_cameraTick &&
+        body->visibleLife == GRead32(base,player+kLife))
+    {
+        const auto pose = FighterPose(ctx,base,player);
+        const auto to = FloorPosition(base,player);
+        SetPoseFloorPosition(base,player,pose,body->lastVisible.x,body->lastVisible.z);
+        CallOnFighter(ctx,base,sub_82294410,player);
+        SetPoseFloorPosition(base,player,pose,to.x,to.z);
+        if (LookTraceLevel())
+            std::fprintf(stderr,"[tf-walk-final] %llu %.2f %.2f %.2f %.2f\n",
+                (unsigned long long)g_cameraTick,to.x,to.z,body->lastVisible.x,body->lastVisible.z);
+        return;
+    }
+    // The last walk sample happens after other models are published.
+    // A striding or rising torso can be nearer than its gameplay root.
+    // Sweep just the extra visual step, then restore the accepted walk.
+    if (body->visibleTick == g_cameraTick && LockedLinearWalk(base,player) &&
+        body->visibleLife == GRead32(base,player+kLife))
+    {
+        const auto from = body->lastVisible;
+        const auto to = FloorPosition(base,player);
+        float travel = 1.0f;
+        for (const auto& other : g_bodyMotion)
+            if (&other != body && other.visibleTick == g_cameraTick && SolidBody(base,other) &&
+                other.visibleLife == GRead32(base,other.fighter+kLife) &&
+                (other.launchTick == g_cameraTick || g_drawFloors[&other-g_bodyMotion.data()].pose))
+                travel = std::min(travel,tekken_force::BodyTravelFraction(
+                    from,to,body->core,other.lastVisible,other.core));
+        // A full stride can also finish ahead of the early sweep.
+        // Keep the actual displayed endpoint for the next contact.
+        const float x = std::lerp(from.x,to.x,travel), z = std::lerp(from.z,to.z,travel);
+        body->displayedWalkTick = g_cameraTick;
+        body->displayedWalk = {x,z};
+        if (travel < 1.0f)
+        {
+            const auto pose = FighterPose(ctx,base,player);
+            if (body->stoppedWalk) body->lastVisible = {x,z};
+            g_drawFloors[0] = {pose,to,{x,z}};
+            SetPoseFloorPosition(base,player,pose,x,z);
+            CallOnFighter(ctx,base,sub_82294410,player);
+            SetPoseFloorPosition(base,player,pose,to.x,to.z);
+            if (LookTraceLevel())
+                std::fprintf(stderr,"[tf-rise-step] %llu %.2f %.2f %.2f %.2f\n",
+                    (unsigned long long)g_cameraTick,to.x,to.z,x,z);
+            return;
+        }
+    }
+    // A finishing stride can replace an idle pose saved earlier this
+    // tick. Give the skin the final stride, just like the joint sample.
+    if (g_drawTick == g_cameraTick && (g_drawFloors[0].pose || LockedLinearWalk(base,player)))
+    {
+        const auto at = FloorPosition(base,player);
+        g_drawFloors[0] = {FighterPose(ctx,base,player),at,at};
+    }
+    CallOnFighter(ctx, base, sub_82294410, player);
 }
 
 PPC_FUNC(sub_82323CF8)
@@ -1764,9 +3154,9 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         const auto p = FloorPosition(base, player);
         const uint32_t hp = GRead32(base, player + kLife);
         const uint32_t full = GRead32(base, player + 108);
-        if (hp && hp < full && std::hypot(p.x - g_pickup.x, p.z - g_pickup.z) <= 550.f)
+        const auto healed = tekken_force::PickupLife(hp,full,std::hypot(p.x-g_pickup.x,p.z-g_pickup.z));
+        if (healed != hp)
         {
-            const uint32_t healed = std::min(full, hp + (30u << 16));
             GWrite32(base, player + kLife, healed);
             GWrite32(base, player + kLife + 4, std::max(healed, GRead32(base, player + kLife + 4)));
             g_hasPickup = false;
@@ -1778,7 +3168,17 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         g_attackPause = kEnemyStartDelay;
         g_turnFrames = g_nextAttacker = 0;
         g_target = 0;
-        g_controls = {};
+        g_focus = {};
+        g_commit = {};
+        for (auto& ai : g_enemies)
+        {
+            ai.followupTick = 0;
+            ai.strikePending = ai.committed = false;
+            ai.basis = {};
+        }
+        if (previous == tekken_force::Phase::Advance)
+            g_controls.LeaveAdvance((TekkenForceReadButtons() & 0x0200u) != 0);
+        else g_controls = {};
         g_controls.freeMovement = g_stage.phase == tekken_force::Phase::Advance;
         g_targetAction = tekken_force::TargetAction::None;
     }
@@ -1788,6 +3188,7 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         if (!g_stage.Active(i)) GWrite32(base, enemy + kOnStage, 0);
         if (!(spawn & (1u << i))) continue;
         g_enemies[i] = {};
+        g_enemies[i].generation = ++g_generation;
         g_motion[i + 1] = {};
         g_walkMotion[i + 1] = {};
         g_entryMotion[i] = {};
@@ -1810,14 +3211,96 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         std::fprintf(stderr, "[tf-stage] wave=%u phase=%d active=%u spawn=%u ko=%u hp=%u\n",
                      g_stage.wave + 1, int(g_stage.phase), g_stage.active, spawn,
                      g_stage.defeated, GRead32(base, player + kLife) >> 16);
-    if (spawn) SaveBodyPositions(base);
+    if (spawn)
+    {
+        for (auto& enemy : g_enemies) enemy.support = {};
+        SaveBodyPositions(base);
+    }
+}
+
+// One record on the simulation thread. The pose sample carries its own tick
+// because the native model hook can follow the camera commit.
+void TraceGameplay(uint8_t* base, int x, int z)
+{
+    static FILE* out = [] {
+        const char* path = std::getenv("TTT2_TF_GAMEPLAY_TRACE");
+        return path && *path ? std::fopen(path,"w") : nullptr;
+    }();
+    static uint64_t last = ~uint64_t(0);
+    if (!out || last == g_cameraTick) return;
+    last = g_cameraTick;
+    const auto p = PlayerFighter(base);
+    const auto enemies = Enemies(base);
+    const auto& body = g_bodyMotion[0];
+    const auto& camera = g_camera.horizontal;
+    const auto slot = std::find(enemies.begin(),enemies.end(),g_target);
+    const int target = !g_target || slot == enemies.end() ? -1 : int(slot-enemies.begin());
+    const char* motion = !CanWalk(base,p) ? "native" : NativeDuelLocomotion() ? "duel" :
+                         g_controls.freeMovement ? "free" : "step";
+    std::fprintf(out,R"({"tick":%llu,"arena":%d,"wave":%u,"phase":%d,"score":%u,"gate":%.2f,)"
+        R"("hp":%u,"motion":"%s","axes":[%d,%d],"rb":%d,"request":[%.2f,%.2f],"accepted":[%.2f,%.2f],)"
+        R"("root":[%.2f,%.2f],"visible":[%.2f,%.2f],"poseTick":%llu,"move":%u,"frame":%u,)"
+        R"("free":%d,"pin":%d,"pending":%d,"committed":%d,"basis":%.4f,"commitGen":%u,)"
+        R"("facing":%.4f,"target":%d,"generation":%u,"owner":%d,"camera":%d,"velocity":%.3f,"enemies":[)",
+        (unsigned long long)last,g_stage.arena,g_stage.wave+1,int(g_stage.phase),g_stage.score,
+        g_stage.gate-StageAlong(base,p),GRead32(base,p+kLife)>>16,motion,x,z,int(g_rbEvent),
+        g_requested.x,g_requested.z,g_accepted.x,g_accepted.z,ReadFloat(base,p),ReadFloat(base,p+8),
+        body.lastVisible.x,body.lastVisible.z,(unsigned long long)body.visibleTick,
+        GRead32(base,p+280),GRead32(base,p+212),int(g_controls.freeMovement),int(g_focus.pinned),int(g_focus.pending),
+        int(g_commit.active),g_commit.angle,g_commit.target.generation,ReadFloat(base,p+184),target,
+        target<0 ? 0 : g_enemies[target].generation,g_attackOwner,int(camera.mode),camera.velocity);
+    for (unsigned i=0; i<enemies.size(); ++i)
+    {
+        const auto e=enemies[i];
+        const auto& ai=g_enemies[i];
+        const float dx=e ? ReadFloat(base,e)-ReadFloat(base,p) : 0;
+        const float dz=e ? ReadFloat(base,e+8)-ReadFloat(base,p+8) : 0;
+        const auto& b=g_bodyMotion[i+1];
+        float penetration = 0;
+        if (SolidBody(base,e) && b.visibleTick == body.visibleTick)
+        {
+            for (const auto& a : body.core)
+                for (const auto& other : b.core)
+                {
+                    const float gap = std::hypot(body.lastVisible.x+a.offset.x-b.lastVisible.x-other.offset.x,
+                                                 body.lastVisible.z+a.offset.z-b.lastVisible.z-other.offset.z);
+                    penetration = std::max(penetration,tekken_force::HorizontalContactRadius(a,other)-gap);
+                }
+        }
+        std::fprintf(out,R"(%s{"id":%u,"gen":%u,"live":%d,"hp":%u,"along":%.2f,"depth":%.2f,"range":%.2f,)"
+            R"("phase":%d,"entry":%d,"path":[%.2f,%.2f],"blocked":%u,"timer":%u,"strike":%d,"follow":%llu,)"
+            R"("sent":%d,"coreOverlap":%.2f,"visible":[%.2f,%.2f],"poseTick":%llu,"facing":%.4f})",
+            i ? "," : "",e,ai.generation,int(SolidBody(base,e)),e ? GRead32(base,e+kLife)>>16 : 0,
+            dx*g_camera.rightX+dz*g_camera.rightZ,FloorDepth(dx,dz),std::hypot(dx,dz),int(ai.phase),
+            int(ai.entering),ai.path.x,ai.path.z,ai.blocked,ai.framesLeft,int(ai.strikeTick==last),
+            (unsigned long long)ai.followupTick,int(ai.followupSent==last),penetration,b.lastVisible.x,b.lastVisible.z,
+            (unsigned long long)b.visibleTick,e ? ReadFloat(base,e+184) : 0.f);
+    }
+    std::fprintf(out,R"(],"animationTick":%llu,"animationTarget":%u,"poseTarget":%u,"link":%u,"aim":%d,"yaw":%d,"run":%d,"marker":[%.5f,%.5f],"cores":[)",
+        (unsigned long long)g_poseSample.tick,g_poseSample.animation,g_poseSample.pose,
+        GRead32(base,p+kOpponent),int(int16_t(GRead16(base,p+188))),
+        int(int16_t(GRead16(base,p+190))),int(tekken_force::ForwardRun(MoveName(base,GRead32(base,p+280)))),
+        g_markerX,g_markerY);
+    for (unsigned i=0; i<g_bodyMotion.size(); ++i)
+    {
+        const auto& b=g_bodyMotion[i];
+        const auto& s=b.core[0];
+        const auto& t=b.core[1];
+        std::fprintf(out,"%s[%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f]",i?",":"",
+            s.offset.x,s.offset.z,s.radius,s.height,t.offset.x,t.offset.z,t.radius,t.height);
+    }
+    std::fprintf(out, R"(],"sweptPose":[%.2f,%.2f],"single":%d,"shapes":%u,"posture":%u})" "\n",
+        body.sweptPose.x,body.sweptPose.z,int(g_commit.singleButton),
+        unsigned(GRead8(base,p+890)),unsigned(GRead8(base,p+kPosture)));
+    std::fflush(out);
 }
 
 // Resolve custom movement before the guest prepares this frame's hit volumes.
 PPC_FUNC(sub_82320AC8)
 {
     ++g_cameraTick;
-    TekkenForcePublishOverlay(base);
+    g_camera.input = {};
+    g_requested = g_accepted = {};
     if (InPractice(base) && g_camera.ready)
     {
         if (!TekkenForceTransitioning()) TekkenForceBlankScreen(false);
@@ -1831,6 +3314,23 @@ PPC_FUNC(sub_82320AC8)
             ConstrainArenaDepth(ctx,base,player);
             if (g_fullRoster) UpdateStage(ctx, base, player, enemies);
             UpdateTarget(base, player);
+            // Arena steering owns the distance. Transition the native animation
+            // once and leave its regular run loop in charge of frame timing.
+            if (!g_stage.Finished() && !Defeated(base,player))
+            {
+                const auto moveset = GRead32(base,player+136);
+                const bool run = tekken_force::ForwardRun(MoveName(base,GRead32(base,player+280)));
+                const bool sprint = g_stage.phase == tekken_force::Phase::Advance && g_controls.running;
+                if (moveset && sprint && !run && CanWalk(base,player))
+                {
+                    const auto entry = ForwardRunEntry(base,moveset);
+                    if (entry) CallOnFighter(ctx,base,__imp__sub_823165C8,player,
+                        (entry-GRead32(base,moveset+416))/112);
+                }
+                else if (moveset && run && !sprint && g_arenaRun)
+                    CallOnFighter(ctx,base,__imp__sub_823165C8,player,GRead16(base,moveset+138));
+                g_arenaRun = sprint;
+            }
             if (!g_controls.depthMotion || g_controls.freeMovement) g_stepDirection = 0;
             if (!g_stage.Finished() && !Defeated(base,player) && CanWalk(base,player)) MovePlayer(ctx,base,player);
             TekkenForceTraceCamera("follow-input",base,RenderCamera(base),player,g_cameraTick,
@@ -1858,6 +3358,9 @@ PPC_FUNC(sub_82320AC8)
             const uint32_t actors[] = {player,enemies[0],enemies[1],enemies[2],enemies[3]};
             int horizontal, depth;
             TekkenForceReadMoveAxes(horizontal,depth);
+            // Steering chooses the direction. The commit can cancel a
+            // released stride before the model samples the next offset.
+            g_bodyMotion[0].walkIntent = depth ? 0 : horizontal;
             if (!g_controls.freeMovement) depth=g_controls.depthMotion;
             for (unsigned i=0;i<g_walkMotion.size();++i)
             {
@@ -1930,6 +3433,25 @@ PPC_FUNC(sub_822CDA88)
         }
         UpdateCameraFollow(base);
     }
+    // Damage lands after the steering decision. Retire the HUD identity on
+    // that tick, keeping any in-flight attack independent of reacquisition.
+    if (g_target && !SolidBody(base,g_target))
+    {
+        g_target = 0;
+        g_focus.selected = {};
+        g_focus.pinned = false;
+    }
+    TekkenForcePublishOverlay(base);
+    int x, z;
+    TekkenForceReadMoveAxes(x,z);
+    auto& playerMotion = g_bodyMotion[0];
+    const auto intent = tekken_force::CommittedWalkIntent(playerMotion.walkIntent,x,z);
+    if (intent != playerMotion.walkIntent && LookTraceLevel() == 2)
+        std::fprintf(stderr,"[tf-walk-stop] %llu %d\n",
+            (unsigned long long)g_cameraTick,playerMotion.walkIntent);
+    playerMotion.walkIntent = intent;
+    playerMotion.idleDirection = tekken_force::IdleDirection(intent,x,z);
+    TraceGameplay(base,x,z);
     TekkenForceTraceCamera("follow-commit",base,RenderCamera(base),PlayerFighter(base),g_cameraTick,
         g_camera.eye.data(),g_camera.target.data());
 }
@@ -1981,13 +3503,26 @@ PPC_FUNC(sub_823AC118)
         if (ExtraInMove(base, kCombotFaceDown)) CallOnFighter(ctx, base, __imp__sub_823165C8, fighter, kCombotRiseFaceDown);
     }
     auto& enemy = g_enemies[slot - enemies.begin()];
+    const uint32_t player = PlayerFighter(base);
+    const auto legal = [&] {
+        if (g_attackOwner != slot-enemies.begin() || g_stage.phase != tekken_force::Phase::Fight ||
+            !SolidBody(base,player) || !SolidBody(base,fighter) ||
+            GRead8(base,player+kPosture) >= kFirstDownedPosture ||
+            GRead8(base,fighter+kPosture) >= kFirstDownedPosture) return false;
+        const float x=ReadFloat(base,player)-ReadFloat(base,fighter);
+        const float z=ReadFloat(base,player+8)-ReadFloat(base,fighter+8);
+        return enemy.basis.Allows(enemy.generation,GRead32(base,fighter+kLife),true,
+            x*g_camera.rightX+z*g_camera.rightZ,FloorDepth(x,z),
+            PlayerBlocksApproach(fighter,player,x,z,std::hypot(x,z)),kEnemyStrikeRange);
+    };
     if (enemy.followupTick && g_cameraTick >= enemy.followupTick)
     {
         const bool due = g_cameraTick == enemy.followupTick;
         enemy.followupTick = 0;
-        if (due && g_attackOwner == slot - enemies.begin() && !g_stage.Finished() &&
-            GRead32(base, fighter + kLife) == enemy.lastLife && GRead32(base, fighter + kOnStage))
+        const bool sameMove = enemy.committedMove && enemy.committedMove == GRead32(base,fighter+280);
+        if (due && enemy.committed && sameMove && legal())
         {
+            enemy.followupSent = g_cameraTick;
             GWrite32(base, held, (GRead32(base, held) & ~(kAttackButtons | kDirectionButtons)) | 0x8000u);
             GWrite32(base, pressed, (GRead32(base, pressed) & ~(kAttackButtons | kDirectionButtons)) | 0x8000u);
             return;
@@ -2000,19 +3535,16 @@ PPC_FUNC(sub_823AC118)
     if (enemy.strikePending && g_attackOwner == slot - enemies.begin())
     {
         enemy.strikePending = false;
-        const uint32_t player = PlayerFighter(base);
-        if (!player || Defeated(base, player)) return;
-        // The player can change lanes during windup. Keep the same turn
-        // deadline and approach again before committing an off-axis jab.
-        const float depth = FloorDepth(ReadFloat(base, player) - ReadFloat(base, fighter),
-                                       ReadFloat(base, player + 8) - ReadFloat(base, fighter + 8));
-        if (!tekken_force::StrikeAligned(depth))
+        if (!legal())
         {
             enemy.phase = EnemyPhase::Approach;
             enemy.framesLeft = 0;
             return;
         }
         g_turnFrames = 0;
+        enemy.committed = true;
+        enemy.committedMove = 0;
+        enemy.strikeTick = g_cameraTick;
         FaceForStrike(base, fighter, player);
         if (fighter == kPracticeExtra)
         {
@@ -2117,8 +3649,11 @@ PPC_FUNC(sub_82542D18)
     if (InPractice(base) && g_camera.ready &&
         (fighter == PlayerFighter(base) || IsEnemy(base, fighter)))
     {
-        if (fighter==PlayerFighter(base) && g_controls.freeMovement) FaceFreeMovement(base,fighter);
-        const float angle = ReadFloat(base, fighter + 184);
+        // Animation yaw may rotate through a native string. Keep the command
+        // side on the committed basis without overwriting the authored pose.
+        const bool committed = fighter == PlayerFighter(base) && g_commit.active &&
+            g_commit.life == GRead32(base,fighter+kLife) && !CanWalk(base,fighter);
+        const float angle = committed ? g_commit.angle : ReadFloat(base, fighter + 184);
         const float horizontal = std::sin(angle) * g_camera.rightX + std::cos(angle) * g_camera.rightZ;
         const uint32_t side = std::abs(horizontal) < 0.05f ? GRead32(base, fighter + 1024) : horizontal < 0.0f;
         GWrite32(base, fighter + 1020, side);
@@ -2146,17 +3681,23 @@ void TekkenForceFighterInput(PPCContext& ctx, uint8_t* base)
     }
     if (g_fullRoster) ctx.r3.u32 &= ~kTagButton;
     if (lr != 0x82303A1Cu || !CanWalk(base, fighter)) return;
-    int horizontal, depth;
-    TekkenForceReadMoveAxes(horizontal, depth);
-    if (!g_controls.freeMovement && (ctx.r3.u32 & kAttackButtons))
+    if (!(ctx.r3.u32 & kAttackButtons) || g_commit.active) return;
+    // Commit the already published selection. A pose callback or a queued RB
+    // cycle cannot author a second turn between input and native startup.
+    if (g_controls.freeMovement)
     {
-        const uint32_t enemy = AttackTarget(base, fighter, horizontal, depth);
-        if (enemy)
-        {
-            if (enemy != kPracticeExtra) GWrite32(base, fighter + kOpponent, enemy);
-        }
-        return;
+        int x,z;
+        TekkenForceReadMoveAxes(x,z);
+        FaceDirection(base,fighter,x*g_camera.rightX-z*g_camera.rightZ,
+                      x*g_camera.rightZ+z*g_camera.rightX);
     }
+    else if (g_target && SolidBody(base,g_target))
+    {
+        if (g_target != kPracticeExtra) GWrite32(base,fighter+kOpponent,g_target);
+    }
+    g_commit = {true,g_cameraTick,g_controls.freeMovement ? tekken_force::FocusId{} :
+        g_focus.selected,ReadFloat(base,fighter+184),GRead32(base,fighter+kLife),
+        std::has_single_bit(ctx.r3.u32 & kAttackButtons)};
 }
 
 PPC_FUNC(sub_82303BB0)
@@ -2244,9 +3785,7 @@ int TekkenForceContinue(uint8_t* base)
         return -1;
     }
     const uint16_t buttons = TekkenForceReadButtons();
-    const bool pressed = g_continueArmed && (buttons & 0x1000u) && !(buttons & 0x0030u);
-    g_continueArmed = !(buttons & 0x1030u);
-    if (!pressed) return -1;
+    if (!tekken_force::FreshContinue(g_continueArmed,buttons)) return -1;
     const uint32_t player = PlayerFighter(base);
     if (!player || !g_run.Advance(g_stage, GRead32(base, player + kLife))) return -1;
     return int(GRead32(base, player + 84));
@@ -2260,51 +3799,6 @@ void TekkenForcePublishOverlay(uint8_t* base)
     const bool gameplay = InPractice(base) && g_camera.ready && !(GRead32(base, kPracticeFlags) & 0x40000000u);
     if (g_blank.load(std::memory_order_relaxed))
         rects.push_back({ 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f });
-    else if (gameplay && !g_controls.freeMovement && g_target && !Defeated(base, g_target) &&
-             GRead32(base, g_target + kOnStage) && !Defeated(base, PlayerFighter(base)))
-    {
-        // Use the same live target as the arrow, even when it projects off screen.
-        // Gauge order follows Enemies(), not the native fighter slot number.
-        if (g_fullRoster)
-        {
-            const auto enemies = Enemies(base);
-            for (unsigned i = 0; i < enemies.size(); ++i)
-            {
-                if (enemies[i] != g_target) continue;
-                const float x = GaugeX(i) + 8.0f;
-                const float y = kGaugeY + 28.0f;
-                rects.push_back({(x-2)/1280, (y-2)/720, 200.f/1280, 8.f/720, .03f,.03f,.03f});
-                rects.push_back({x/1280, y/720, 196.f/1280, 4.f/720, 1.f,.82f,.06f});
-                break;
-            }
-        }
-        std::array<float,3> marker{ReadFloat(base,g_target),ReadFloat(base,g_target+4)+2100.0f,
-            ReadFloat(base,g_target+8)};
-        float top=ReadFloat(base,g_target+4)+500.0f;
-        for (unsigned i=0;i<14;++i)
-        {
-            const uint32_t hurt=g_target+2176+i*24;
-            const float height=ReadFloat(base,hurt+4)+ReadFloat(base,hurt+12);
-            if (std::isfinite(height) && height>top)
-            {
-                top=height;
-                marker={ReadFloat(base,hurt),height+140.0f,ReadFloat(base,hurt+8)};
-            }
-        }
-        float x, y;
-        if (ProjectMarker(marker, x, y))
-        {
-            rects.push_back({x-.0045f,y-.017f,.009f,.018f,.03f,.03f,.03f});
-            rects.push_back({x-.0027f,y-.015f,.0054f,.017f,1.0f,.82f,.06f});
-            for (int row=0; row<10; ++row)
-            {
-                const float width = .024f * (1.0f-float(row)/10.0f);
-                rects.push_back({x-width*.5f,y+row*.0018f,width,.002f,.03f,.03f,.03f});
-                if (row<8)
-                    rects.push_back({x-width*.5f+.002f,y+row*.0018f,width-.004f,.0018f,1.0f,.82f,.06f});
-            }
-        }
-    }
     tekken_force::StageHud hud;
     if (g_run.carriedLife && g_blank.load(std::memory_order_relaxed))
     {
@@ -2326,6 +3820,25 @@ void TekkenForcePublishOverlay(uint8_t* base)
         hud.pickup = g_hasPickup && !g_stage.Finished() &&
             ProjectMarker({g_pickup.x, g_camera.floorY + 220.f, g_pickup.z}, hud.pickupX, hud.pickupY);
     }
+    g_markerX = g_markerY = 0;
+    if (gameplay && !g_blank.load(std::memory_order_relaxed) && !g_controls.freeMovement &&
+        !g_stage.Finished() && g_target && SolidBody(base,g_target) &&
+        !Defeated(base,PlayerFighter(base)) && g_focus.selected.generation)
+    {
+        const int slot = g_focus.selected.slot;
+        if (g_fullRoster) hud.selectedGauge = GaugeX(slot)+8.f;
+        const auto& body = g_bodyMotion[slot+1];
+        const bool fresh = body.fighter == g_target && g_cameraTick-body.visibleTick <= 1;
+        const auto center = fresh ? body.lastVisible : FloorPosition(base,g_target);
+        // A raised fist or kick can be the highest hurt volume. Track the
+        // fighter's stance instead, lowering the chevron on knockdown.
+        const bool down = GRead8(base,g_target+kPosture) >= kFirstDownedPosture;
+        const float height = ReadFloat(base,g_target+4) + (down ? 1100.f : 2050.f);
+        g_marker.Track(g_cameraTick,g_focus.selected.generation,center.x,height,center.z);
+        hud.marked = ProjectMarker({g_marker.x,g_marker.y,g_marker.z},hud.markerX,hud.markerY);
+        if (hud.marked) { g_markerX = hud.markerX; g_markerY = hud.markerY; }
+    }
+    else g_marker = {};
     {
         std::lock_guard lock(tekken_force::hudLock);
         tekken_force::currentHud = std::move(hud);
@@ -2435,31 +3948,20 @@ PPC_FUNC(sub_823D4690)
 
 PPC_FUNC(sub_822CBD80)
 {
-    if (InPractice(base) && g_camera.ready && ctx.r3.u32==PlayerFighter(base) && g_controls.freeMovement)
+    if (InPractice(base) && g_camera.ready && ctx.r3.u32 == PlayerFighter(base))
     {
-        const uint32_t player=ctx.r3.u32, saved=GRead32(base,player+kOpponent);
-        FaceFreeMovement(base,player);
-        GWrite32(base,player+kOpponent,0);
-        ctx.r4.u32=0;
+        const uint32_t player = ctx.r3.u32, saved = GRead32(base,player+kOpponent);
+        const uint32_t bound = PoseOpponent(base);
+        GWrite32(base,player+kOpponent,bound);
+        ctx.r4.u32 = bound;
         __imp__sub_822CBD80(ctx,base);
         GWrite32(base,player+kOpponent,saved);
-        return;
-    }
-    if (InPractice(base) && g_camera.ready && ctx.r3.u32 == PlayerFighter(base) &&
-        g_target && !Defeated(base, g_target))
-    {
-        const uint32_t player = ctx.r3.u32, saved = GRead32(base, player + kOpponent);
-        GWrite32(base, player + kOpponent, g_target);
-        if (CanWalk(base, player)) FaceForStrike(base, player, g_target);
-        __imp__sub_822CBD80(ctx, base);
-        GWrite32(base, player + kOpponent, saved);
         return;
     }
     if (InPractice(base) && g_camera.ready && IsEnemy(base, ctx.r3.u32))
     {
         const uint32_t player = PlayerFighter(base);
         GWrite32(base, ctx.r3.u32 + kOpponent, player);
-        if (CanWalk(base, ctx.r3.u32)) FaceForStrike(base, ctx.r3.u32, player);
         ctx.r4.u32 = player;
     }
     __imp__sub_822CBD80(ctx, base);
@@ -2492,14 +3994,17 @@ PPC_FUNC(sub_822CB9F0)
         return;
     }
     const auto trace = [&](const char* path) {
-        static unsigned shown=0;
-        if (!std::getenv("TTT2_TF_DIAG") || shown++>=500) return;
         const uint32_t player=PlayerFighter(base), enemy=attacker==player?defender:attacker;
+        const auto enemies = Enemies(base);
+        for (unsigned i=0; i<enemies.size(); ++i)
+            if (enemies[i]==enemy) g_enemies[i].contactUntil = g_cameraTick+30;
+        if (!std::getenv("TTT2_TF_DIAG")) return;
         const float dx=ReadFloat(base,enemy)-ReadFloat(base,player);
         const float dz=ReadFloat(base,enemy+8)-ReadFloat(base,player+8);
         const float angle=std::atan2(FloorDepth(dx,dz),dx*g_camera.rightX+dz*g_camera.rightZ);
-        std::fprintf(stderr,"[tf-contact] %s attacker=%08X defender=%08X angle=%.1f radius=%.1f\n",
-            path,attacker,defender,angle*180.0f/std::numbers::pi_v<float>,std::hypot(dx,dz));
+        std::fprintf(stderr,"[tf-contact] %s attacker=%08X defender=%08X angle=%.1f radius=%.1f tick=%llu selected=%08X\n",
+            path,attacker,defender,angle*180.0f/std::numbers::pi_v<float>,std::hypot(dx,dz),
+            (unsigned long long)g_cameraTick,g_target);
     };
     // Preserve every hit the original 3D query already accepts. The side-view
     // query extends angular coverage and never replaces a valid native hit.
@@ -2582,10 +4087,18 @@ PPC_FUNC(sub_82314EA0)
             (g_controls.freeMovement || !g_controls.nativeVerticalHold) && ctx.r3.u32)
         {
             const char* text = MoveName(base, ctx.r3.u32);
+            if (g_stage.phase == tekken_force::Phase::Advance && g_controls.running)
+            {
+                if (tekken_force::ForwardRun(text)) return;
+                if (LinearWalkName(text) || std::strstr(text,"sDASH") || std::strcmp(text,"Co_fumuA00")==0)
+                {
+                    const auto entry=ForwardRunEntry(base,GRead32(base,fighter+136));
+                    if (entry) { ctx.r3.u32=entry; return; }
+                }
+            }
             // Keep the native walk animation and its entry/loop transitions.
             if (LinearWalkName(text)) return;
-            // GO uses the steering loop even at run speed. Native duel
-            // locomotion can auto-stomp an absent opponent and undo travel.
+            // Do not auto-stomp an absent opponent during GO.
             if ((g_stage.phase == tekken_force::Phase::Advance &&
                  (tekken_force::ForwardRun(text) || std::strstr(text, "sDASH") ||
                   std::strcmp(text, "Co_fumuA00") == 0)) ||

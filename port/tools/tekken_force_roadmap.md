@@ -1,0 +1,95 @@
+# Tekken Force development plan
+
+**19 December 2026 · M12 playable checkpoint, acceptance open.** Finish the gameplay checks below before authoring more encounters. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+
+## Preserved milestones and dependencies
+
+| Milestones | Work retained | Regression evidence |
+|---|---|---|
+| M0–M8 including 6A | Offline build, native practice hooks, independent actors, native paired combat and HUD foundations | Keep guest calls, real command history and stock modes isolated |
+| M9 · PR #5 | Side camera publication, visible body correction, native duel movement, all-pair contact | A2–A5, B1–B5, C6. Keep the earlier fifth-model deformation report open |
+| M10 · PR #6 | Four Tulip waves, GO, random solo boss, entrance and HUD fixes | C3, D1, D4 |
+| M11 · PR #7 · 1cbbd3e | Stage 15, carryover, checkpoint and pursuit changes | D1–D4. Keep this two-arena route as the regression fixture |
+
+Each arena has 2/3/4/4 Combots with three active slots, a replacement after removal in waves 3 and 4 and a reserved 300 HP boss. Each GO requires 4,500 mm. Every third Combot can drop a +30 HP item with a 550 mm collection radius. Preserve 16.16 health, the full-life cap, 100 points times wave per Combot and 1,000 per boss. Tulip (46) ends at 4,600. Release A and press again to enter 15 with the fighter, score and up to 30 extra HP. Run Clear pays 9,200 total. Loss takes precedence on a simultaneous KO. Back/View + A restores wave one, full life, the arena entry score and the same draw. Reselect starts a new run.
+
+## M12 · Camera, movement, focus and regression · P0
+
+Treat the supplied Bryan study (pages 2–9 and 12) as evidence of readable movement and exchanges. Timings below locate examples. They do not establish engine limits. Keep TTT2 moves, inputs, native reactions and damage. The upstream feasibility and alternate layout discussion on pages 10–11 is superseded by this fork.
+
+| Work | Result and decision | Remaining acceptance |
+|---|---|---|
+| A1–A6 · 00:06–11, 00:47–49, 04:04–08 | 54 mm/tick outran normal 48. Four accepted sprint steps qualify for 62, with gate braking. Keep 48 walk and 120 sustained locked pursuit, 700/1,050 mm combat bands and fixed depth. Straight probe pan 1,159 → 341 mm, settle 41 → 14 ticks. Jun stop at equal 86 strides 1,082 → 297 mm, 39 → 12 ticks. | Repeat launch/landing, reversal at contact and both boss edges with native captures. Check resets and fades separately. |
+| B1–B5 · 00:20–23, 01:57–59 | Preserve native locked travel. Latch depth through cycles, retain survivor poses and choose reachable support positions. Keep one strike owner. | Compare pose and root at both depth limits, contact escape and stall handoff. Resolve any visible clipping. Physical Miguel pass below. |
+| C1–C6 · 00:11, 01:35–36, 03:38–42, 05:45–48 | Score initial acquisition and reacquisition only. Every eligible lock stays until an RB command or invalidation, superseding the earlier eight-tick challenger rule. Track spawn generations, freeze command basis during attacks, check both enemy inputs for owner, health, side, reach and depth. | Film crossover mid-string, paired depth dodge and late whiff. Legal second input observed at +7. Isolate interruption, KO and reset at the deadline. Verify separated and clustered hit pairs before changing side-view fallback. |
+| D1–D4 | Jun completed eight gates, two bosses and a 9,200 point run. Stage 15 retry returned 4,600 and full HP. Stock Arcade and Practice screens checked. | Force pause and reset observed. Repeat held A, reselection, simultaneous loss, stock damage and manual controller paths. |
+
+**Earlier M12 comparison.** Three audited Jun clears covered 69,297 ticks with no stale selected generation or redirection of a committed identity. The last combat build transferred 44 → 74 HP and finished with 85 HP. It logged 321 of 35,624 fresh pair samples with estimated sphere overlap over 100 mm, up to eight ticks continuously. Direct reach retains the normal telegraph. An opponent beyond 700 mm now needs four consistent body-contact samples before windup. Early depth escape and retreat cancelled starts. Late movement can still be hit. The final camera-only fix retained GO deceleration through rounding noise, changing a recurring 746 mm / 32 tick stop to 297 mm / 12 ticks in both repeats. Both host targets passed.
+
+**M12 playtest follow-up · 16 December.** Miguel’s 60-tick left approach at pullback 50 had six reverse steps above 1 mm, peaking at 56.57 mm. Removing duplicate animation translation from the body spheres left zero in the repeat. The same correction covers blocked lunges. The gold chevron follows the displayed stance and resets on a new generation. Its 95th-percentile movement relative to projected stance fell from 119.81 to 0.69 pixels at 1280 × 720, excluding reset boundaries. Jun’s native run animation was active on 93/94 double-tap sprint ticks and 100/101 RB + Right sprint ticks. Both crossed into wave two.
+
+The revised Jun route covered 22,514 ticks, eight gates, two boss draws, 165 → 180 HP at transfer, 141 HP at Run Clear and a successful retry at 4,600 points. Across 4,304 stable movement samples, the animation and pose routines both received the selected actor. Native reactions retain their attacker. No stale selection, live automatic switch or committed identity redirection was observed. Both host tests passed.
+
+**17 December · Late model and head update.** A 13,490-pose C++ replay reduced the worst estimated residual from 96.22 to 0.99 mm. The two reference contacts at 19,342–19,343 went to zero. A later native model update could still replace the swept translation. The model pass now reuses the approved horizontal position while publishing eligible attacks and defenders. Native head tracking uses the living selected generation during its own late calculation. The first two-sided repeat reduced the median absolute head angle on 20 common Miguel frames from 121.82° to 18.13°. A further fix covers the enemy's own committed lunge during a player reaction.
+
+**18 December · launch attacks and wave transitions.** The model pass now keeps the arena’s swept X/Z through identified launch reactions, their continuous recovery and the transition back to idle. A final locked walk sample checks the recovering opponent’s displayed position. GO sprint distance is consumed once and the existing no-target look guard remains in place. Compare the last joint 0 sample at each wave gate with the preceding tick. The local replay report lists the builds, coverage and remaining cases.
+
+**18 December · attack into walking.** The late walk publication now reuses the swept return pose during a standing transition. Standing lunges use the same depth band as the gameplay root. The local shortLaunchWalk02 replay and walkThrow02 cover three waves and eight X+A attempts. The native throw exit remains separate from standing recovery.
+
+**18 December · backward slide and Miguel's X+A.** Standing lunges share the walk collision limits and small forward leads stay in place during pursuit. The skin update reuses the accepted X/Z after hit resolution. Miguel's paired spin uses one display origin until release. Local shortLaunchWalk05 reached wave four and reduced the largest measured backward component in approach windows to 1.22 mm. Seven of eight walkThrow10 attempts completed for 35 HP. See the local report for the unaligned reference, captures and scope.
+
+**18 December · throw recovery and crowd contact.** Miguel's X+A consumes successive animation deltas after the spin so a moving blocker cannot release a stored displacement. Low attacks, falls, get-ups, nearby guards and a finishing attack at GO retain their swept positions. Local shortLaunchRelease05 reached wave four with one estimated overlap above 1.05 mm in 12,024 matched player encounters. See walkThrow15 for the throw comparison.
+
+**18 December · attack exit and contact.** The first pursuit step now rejects movement left over from the old facing. A short dash lead survives target loss after a KO. Standing recoveries retain their swept positions, including pinned counterhits and grounded follow-ups. In shortLaunchPrecision05, 17 attack exits and 131 early approach samples had no reverse step over 1 mm. Estimated overlap peaked at 1.00 mm in 10,999 pairs. The interrupted get-up in walkThrow17 no longer jumps to a blocked root. In walkThrow18 all three interrupted attempts entered walking with a 0 mm step. Check neutral settling and the unanchored torso at tick 678 in the local report.
+
+**19 December · Miguel’s grab and stopping.** Grip06 measures all three fighters at the hip and chest during X+A and moves the bystander clear of the held fighter. In walkThrow26 and walkThrow27, peak residual overlap measured 0.01 mm in 562 grip frames. The displayed position stayed still across 32 releases. One D-pad stop brought the gameplay position 12.95 mm back to the displayed position. Jun stopped cleanly on all 34 releases in shortLaunchGrip06 and reached wave four with nine KOs.
+
+**19 December · Grip10.** In walkThrow35 and walkThrow36, the largest reverse step in 1,199 sustained walking samples was 0.0006 mm. The last frame before neutral showed no backward movement. All 32 stops stayed still. In 477 grip frames, the legs cleared each other and the held fighter cleared the bystander. Both arms cleared on release, and the waiting guard cleared the swing and follow-through.
+
+Jun reached wave four in shortLaunchGrip10. The saved tests cover the late change of position when target lock returns, and a packed guard with enough room to slide around a neighbor.
+
+**19 December · Grip13.** Miguel’s X+A now uses a two-link arm adjustment in the skin pass. The paired pose keeps both floor positions and the wrist orientation. In walkThrow40 and walkThrow41, 96 opening, 525 hold and 49 release samples showed no arm crossing. The palm stayed in contact on all 283 adjusted samples. Seven throws dealt 35 HP each and nine were interrupted. The forearm still presses about 14 mm into the soft torso or head volume at closest contact. Both input routes also passed the idle lean and post-grab walk checks.
+
+**19 December · Grip14.** Check both forearms against the chest and head. The palm now follows the chest on frames 4–6, with a small wrist turn during the hold. In walkThrow42 and walkThrow43 all 548 paired samples through frame 59 kept palm contact. Three interruption samples showed an estimated 0.30 mm at the head as the damage check discarded the old pose. No other forearm crossings against the chest, neck or head appeared in 560 paired samples through frame 61. Six completed throws dealt 35 HP each.
+
+**Next engineering check.** Verify the X+A wrist connection in both directions at each depth limit with a physical controller. Check the first two frames for a sudden change in elbow angle and the later hold for contact at the cheek. Repeat the grounded follow-up during live play and review the target marker during Miguel's spin. Test the release into depth movement. Check other launch reactions with different fighters, paired attacks, native guard and spinning moves. Distinguish screen occlusion from model overlap. Keep comparing final joint positions with the aligned body spheres. Check fifth-model deformation, owner turns reaching 300 ticks after evasion and interruptions on the follow-up tick. Repeat Miguel on a physical stick and D-pad at both depth limits. The local transfer's TTT2-M12/PC-RESULTS.md records trial names, hashes and outstanding cases. M13 stays on hold.
+
+**M12 exit.** Rebuild the desktop game and run both host suites with assertions enabled. Compare the same fighter, input timing, camera setting, arena and wave. Split camera deltas at loads and resets. For the GO stop use right 85 ms, neutral 85 ms, right 1,420 ms. Also hold 2,050 ms to cross. Measure accepted stride, camera gap, pan over 90 stationary ticks, and first tick with speed below 0.1 and gap at most 702 mm. The host probe targets at most 600 mm further pan and 30 ticks. Repeat with the stationary override and pullbacks 0/50/200. Record any exceptions for A1–D4 before closeout. Keep traces and guest assets outside Git.
+
+**Physical Miguel check.** Record pad model and mapping. Run Tulip at 50, D-pad first, then left stick. Facing each way, walk into a fighter and hold forward, back-walk and guard, then double-tap each depth direction and hold the second press through an RB cycle. Hold RB at least 300 ms, release, dash freely and tap RB mid-dash. Repeat after a KO. Check the first 30 pursuit ticks for a reverse step, input loss, wrong move, camera kick, overlap or snap. Scripted D-pad and stick playback reproduced two stance resets of 84.4 and 19.8 mm. Carrying the short displayed lean into the first swept native stride removed both reversals in the repeat. Hardware remains pending.
+
+## M13 · Encounters and pressure · P1, planned after M12
+
+At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Make Stage and UpdateStage encounter data configurable. Author staggered pairs, rear entries, opposing flanks and replacements. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
+
+**Exit.** Repeat 13 Combot removals and a boss per arena without starvation, recurring unseen damage, permanent wake-up pressure or duplicate payouts. Show one clean miss, a depth dodge and an eligible multi-victim exchange.
+
+## M14 · Route and boss approach · P1, planned after M13
+
+At 00:06–11, 00:47–49, 01:06–12 and 05:58–06:00 travel and fights alternate without visible rollback of cleared sections. Keep local position, 4,500 mm gate fraction, maximum progress and fired waves separate. Stage::Tick owns transitions. Publish cumulative progress alongside StageHud::From's local bar. Give the boss a bounded region with a safety release, stable axes and no early targeting of the reserve.
+
+**Exit.** Verify all eight crossings in one run. Retreat, airborne reaction, RB cycle and slot reuse cannot repeat or skip a fight. Stage display and checkpoint agree. Retry rebuilds only the current stage from wave one.
+
+## M15 · Pickups, time and score · P2, planned after M14
+
+At 04:04–10 two items occupy different depths. An item is visible around 01:08 at the boss. Replace the single item state with stable IDs, positions and explicit expiry. Snapshot before actor reuse, publish a list via the immutable HUD, preserve the amount, radius and cap, and test persistence into another wave and the boss. Define retry and transfer clearing explicitly.
+
+Timing stays optional pending owner approval. The recording shows 60 seconds initially, +2/+4/+6/+8 awards and a displayed maximum of 99. The first three boss time and bonus sums are 40/50/60. Test a configurable allowance less elapsed boss time floored at zero as a hypothesis. Pause during menus and loads, keep time running through camera holds and define timeout, KO and checkpoint precedence. No verified hidden cap, enemy reward table or clear formula. Keep default runs untimed.
+
+**Exit.** Two pickups remain independently collectible, capped healing cannot be banked and every removal pays once across slot reuse. Untimed score remains 9,200. Any timed variant needs overflow, slow boss, expiry, pause and simultaneous KO tests.
+
+## M16 · Route variety and presentation · P2, planned after M15
+
+Bryan's street, rocky ground, bridge and uphill fortress provide variation examples. Generalise Stage::CanContinue, Run::Advance, selection, results and HUD together. Check walls, depth range, entry visibility and camera clearance per existing TTT2 arena. On slopes sample ground per actor, smoothing ground elevation for the camera independently of launches. Keep scope and arena additions subject to owner approval. No assumed boss order or asset imports.
+
+**Exit.** Every enabled route continues, retries, clears and returns to selection without clipping, floating pickups, hidden fighters or checkpoint leakage. Retain both current arenas for regression.
+
+## M17 · Release evidence · P3, planned after feature acceptance
+
+Repeat Jun's full route, Kazuya's crowd and physical Miguel on both controls. Include keyboard, scripted and manual play, pullback extremes, widescreen HUD, stock Arcade and Practice, pause, reset, all checkpoint outcomes, reselection and boss draws. Compare frame continuity and performance with diagnostics off. Check the extra actor's mesh separately from floor spacing.
+
+**Exit.** Publish reproducible launch, controls, settings, checkpoint, trace and exception notes. Exclude guest files, recordings and diagnostic logs from release artifacts.
+
+## Differences from the proposal
+
+The proposed M12–M17 labels fit the first available numbers. M12 retains one strike owner, fixed depth, native damage and the existing route. Support routing and input validation belong to the fundamentals pass. Encounter authoring, boss-specific bounds, persistent items, timers and extra arenas remain future work. Controlled host fixtures and segmented native replays supplied the comparisons. The bounded depth variant was evaluated by reprojection only. The old upstream feasibility phase is unnecessary.

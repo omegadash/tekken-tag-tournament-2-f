@@ -3042,7 +3042,7 @@ private:
             std::lock_guard lock(tekken_force::hudLock);
             hud = tekken_force::currentHud;
         }
-        if (!hud.wave && !hud.loading) return;
+        if (!hud.wave && !hud.loading && !hud.marked) return;
         if (!stageTex_ || !hud.SameArtwork(uploadedHud_))
         {
             std::vector<uint32_t> pixels;
@@ -3077,11 +3077,13 @@ private:
             cb.srcH = row/art::height;
             PostPass(backRtv_.Get(), vp, stagePs_.Get(), stageSrv_.Get(), cb);
         };
-        if (!hud.loading) strip(828, 65, 380, 72, 0);
+        if (hud.marked) strip(hud.markerX*1280-27, hud.markerY*720-40, 54, 46, 6, 654);
+        if (hud.selectedGauge >= 0) strip(hud.selectedGauge-4, 697, 204, 12, 37, 453);
+        if (hud.wave && !hud.loading) strip(828, 65, 380, 72, 0);
         if (hud.pickup) strip(hud.pickupX*1280-24, hud.pickupY*720-24, 48, 48, 8, 392);
         if (hud.phase == Phase::Advance)
         {
-            strip(990, 262, 212, 104, 80);
+            strip(990, 262, 212, 128, 80);
             if (hud.progress) strip(1001, 342, hud.progress*1.8f, 4, 20, 456);
         }
         if (hud.loading || hud.phase == Phase::Clear || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);

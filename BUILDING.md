@@ -57,21 +57,28 @@ instances, no Steam).
 ### Tekken Force test encounter
 
 Add `--tekken-force` before the image path to put **Tekken Force Test** in the main menu's
-top slot for that session. Choose one fighter for Tulip Festival. Defeat four waves of
-2, 3, 4 and 4 Combots, then defeat a randomly selected standard fighter. The boss
-and one of their two native costume variants load during character select. A retry
-keeps the draw. Return to character select for another draw.
+top slot for that session. Choose one fighter. The route starts on Tulip Festival (46)
+and continues to stage 15. Each arena has waves of 2, 3, 4 and 4 Combots followed by a
+300 HP solo boss. The hidden selection flow draws a standard fighter and costume for
+each arena. A retry preserves the draw. Returning to character select starts a new run.
 
 - Three simultaneous Combot slots leave room for the hidden boss. In waves 3 and 4,
   the fourth Combot runs in after the first defeated model leaves the floor.
 - Follow **GO** to the right for 4.5 metres after each wave. The bar under the
-  arrow shows progress. The camera follows the player's movement.
+  arrow shows local progress. Hold Right to walk at 24 mm/tick. Hold **RB + Right**
+  to run at 54 mm/tick with the native run animation. Double-tapping Right within
+  250 ms and holding the second press also runs. Releasing Right, reversing,
+  attacking or entering combat ends the sprint. A held RB carried through the
+  gate must be released before another RB gesture. Combat keeps native dashes.
 - Health carries across fights. Every third Combot drops a green health pickup.
   Move within 55 cm to recover up to 30 HP before the next encounter.
 - Each Combot is worth 100 points times its wave number. The boss awards 1,000.
-  The final KO ends the stage. Player defeat takes priority on a simultaneous KO.
-- On **Stage Clear** or **Game Over**, use **Back/View + A** (keyboard
-  **Backspace + A**) to retry from wave 1, or **Start** to open the native menu.
+  Each arena pays 4,600 points. Player defeat takes priority on a simultaneous KO.
+- At Tulip **Stage Clear**, release A and press A again to continue with the same fighter,
+  score and remaining health plus 30 HP, capped at full. Stage 15 ends at **Run Clear**
+  with 9,200 points.
+- **Back/View + A** (keyboard **Backspace + A**) retries the current arena from wave 1
+  with full health and its entry score (0 or 4,600). **Start** opens the native menu.
 
 The D-pad, left stick, and default keyboard arrow keys use the same controls. While locked
 onto an enemy, left/right use native Tekken forward/backward walking and move commands
@@ -88,19 +95,36 @@ The side camera follows
 the player horizontally with a central dead zone. Arena walking and settled combat
 movement drive tracking; one-frame native root spikes and depth travel do not.
 Horizontal follow commits after
-the native pose update, with a 700 mm half-width dead zone, acceleration easing and a
-48 mm per battle tick speed limit. The arena view is kept consistent across native
-camera publications.
+the native pose update. The inner band extends 700 mm either side of centre. Settled
+combat can hold to 1,050 mm before releasing back to the inner band. Ordinary follow
+is limited to 48 mm/tick. Four consecutive approved forward sprint steps above that
+speed enable up to 62 mm/tick with braking near the gate. A sustained locked pursuit
+can reach 120 mm/tick after eight qualifying steps. Acceleration limits are 1.5, 4.5
+and 6 mm/tick² respectively. Both native publications reuse the committed view.
 
 Enemies enter from different off-screen positions using Combot's native run animation, then
-focus on the player. One enemy at a time approaches to attack; the others wait around the
-player in separate quadrants, with separation between enemies. Attack turns rotate after
+focus on the player. Several opponents can close together. Support fighters choose
+reachable positions around occupied space. One enemy owns strike permission at a time. Attack turns rotate after
 the strike and recovery, or pass on if the attacker is
-interrupted or defeated. Step across the floor during the windup to evade.
-Tap **RB** to cycle the living enemy targets. A gold arrow above the selected enemy marks
-the target; a new living target is selected after its defeat. Hold **RB** for 300 ms to release
-targeting and move freely in eight directions. Free movement remains active after releasing
-RB; tap it again to lock the nearest living enemy. Attacks face the selected target.
+interrupted or defeated. Initial strikes and delayed commands recheck side, depth
+(within 180 mm), reach or direct body contact, and the participants’ state. Step
+across the floor during windup to evade.
+Tap **RB** to cycle living opponents. The gold chevron follows the corrected
+body position and the matching health gauge lights up. The selection stays on
+that fighter until you cycle, release or lose the target. Hold **RB** for 300 ms
+to move freely in eight directions. Release RB to stay free, then tap it to
+lock onto the nearest living opponent. Initial acquisition and reacquisition
+after a KO weigh approach, facing, input and recent contact. Cycling during
+a move waits for a safe turn. A held depth step keeps its initial axis.
+A replacement cannot inherit the previous slot’s lock. Facing, animation and
+pose processing share the selected fighter while steering or attacking.
+The native head turn also reads a temporary opponent during the second model
+update. Releasing RB into free movement disables that override. Native reactions,
+prolonged attack turns and paired animations can still face away from the lock.
+For a committed single-button strike with native attack shapes, a residual
+body overlap can shorten the displayed pose after the defender reaches its
+limit. The visual adjustment is capped at 120 mm. Walk carry uses the
+pre-adjustment sweep. Chords are excluded from the extra correction.
 The left stick and D-pad retain native directional command
 history. Directional attacks and command sequences use the fighter's left/right facing,
 including when the fighter faces diagonally. Directions with attack buttons retain their
@@ -112,7 +136,7 @@ equivalents are **Z** and **A + S**. **A** also performs a wake-up kick when you
 landed after a knockdown. The player's life bar is at the top. Each Combot has its own smaller
 native Tekken-style bar at the bottom, using the same frame and gradient artwork as the player.
 The green CPU label is hidden. An enemy's empty bar clears when it leaves the floor after a knockout.
-Reset restarts the stage, including its score and health.
+Reset restores the current stage checkpoint.
 
 The mode creates **tekken-force.ini beside the executable** on first use:
 
@@ -132,9 +156,14 @@ Hold **Back/View** and tap **A** on an Xbox controller to reset all fighters. Wi
 keyboard bindings, hold **Backspace** and tap the letter **A**. The game shows **Back + A Position**
 at the lower left when reset is available. Launch without `--tekken-force` for the regular main menu.
 
-The host gesture state can be tested without game assets by building the
-`tekken_force_controls_test` target and running `ctest -R tekken_force_controls --output-on-failure`
-from the build directory.
+Both host suites run without game assets once configured. From the build directory run
+
+~~~powershell
+cmake --build . --target tekken_force_controls_test tekken_force_camera_test
+ctest -R '^tekken_force_(controls|camera)$' --output-on-failure --no-tests=error
+~~~
+
+See the [Force plan and acceptance record](port/tools/tekken_force_roadmap.md) for outstanding checks.
 
 ### Camera diagnosis
 
@@ -151,8 +180,106 @@ constants consumed by each distinct draw matrix/shader per rendered frame. It do
 not replace renderer constants. Trace files and captures are local diagnostics and
 must not be committed. Ordinary launches leave both environment variables unset.
 
+For local gameplay measurements set `TTT2_TF_GAMEPLAY_TRACE` to a separate, new
+absolute JSONL filename and `TTT2_TF_DIAG=1` for contact and stage events on stderr.
+The gameplay writer records one row per committed tick. Pair visible positions by
+`poseTick`, typically one earlier than `tick`. Request and accepted vectors measure
+host steering in floor coordinates. Join `animationTarget` and `poseTarget` to the
+selected enemy ID on `animationTick`. The permanent `link` may still point to a
+roster fighter during a temporary binding. For contact analysis use the `cores`
+from the row whose tick equals the displayed `poseTick`. Each array describes
+the upper body then pelvis as X/Z offsets, radius and height. Check matching
+generations across samples. The same-row `coreOverlap` estimate mixes the current
+spheres with the previous displayed positions. The `marker` coordinates are
+normalised and zero when hidden. Native travel must be measured from the root
+and pose records. The camera trace’s target is the look-at point. The gameplay trace’s
+target is the selected slot, with -1 for no selection. Camera modes 0–4 mean walk,
+GO, pursuit, hold and recovery. Use fresh paths per launch and unset diagnostic
+variables for normal play. Both writers truncate on open.
+
+The extra `sweptPose` is the player position immediately before attack clearance,
+in the same phase as `visible`. The fields `single`, `shapes` and `posture` refer
+to the current tick. With gameplay tracing enabled, `[tf-look]` reports tick,
+saved opponent, temporary opponent (zero when skipped) and restored opponent.
+For a short diagnosis set `TTT2_TF_LOOK_TRACE=1` for joint 5 or `2` for joints
+0, 2, 4, 5, 74 and 106. Use the last pass-1 sample of each tick to include
+any later walk publication. Check the parent chain and forward axis for
+each character. The extra trace also logs the following horizontal pairs
+in millimetres in the model pass.
+
+- `[tf-model]` gives tick, original player matrix X/Z, swept and corrected
+  X/Z, then joint 0 world X/Z when the scoped player floor was applied.
+- `[tf-stance]`, `[tf-idle]` and `[tf-travel]` use the same format for
+  uncommitted standing moves, neutral and GO sprints, respectively.
+- `[tf-air]` reports tick, fighter address, posture, native move, frame,
+  floor applied (0 or 1), original matrix X/Z and published joint 0 Y.
+  The original matrix fields are zero if no correction was applied.
+  Includes downed states, launch recovery and the next transition.
+- `[tf-walk-recovery]` uses the player matrix format while a standing
+  attack returns to walking or neutral. `[tf-walk-final]` gives tick,
+  accepted walk X/Z and the swept X/Z reused in the late publication.
+  Compare with the final joint 0 for the same tick. The attack pose can
+  differ from the root while the model follows a clear path around a crowd.
+- `[tf-exit-stride]` gives tick, held horizontal direction, signed
+  target distance, the native first step and the step offered to the
+  contact sweep in camera-right millimetres. The last two can differ
+  when returning from a turning attack into pursuit. Use the final
+  joint position for actual movement. Check transitions after a KO
+  separately because a dash can begin before the new lock exists.
+- `[tf-draw]` gives pose tick, actor index (0 for the player), native
+  X/Z and the accepted X/Z supplied to the skin update. This call runs
+  in the following battle tick. Compare it with the last joint 0 of the
+  recorded pose tick. Ignore interrupted, retired and reset actors.
+- `[tf-bind]` records tick, fighter, move name and frame for Miguel's X+A
+  spin. `[tf-arm]` adds joint index, parent and world X/Y/Z for selected
+  upper body joints and the pelvis. Match both sides by tick and move frame.
+- `[tf-limb]` records tick, fighter address, joint, parent and world X/Y/Z
+  during paired posture at trace level 2. Use joints 7–9 and 11–13 for
+  arms, 14–19 for legs, 20–21 for feet and 81/96 for the hands. The
+  head is 74. Compare the same tick across all actors. Report deliberate
+  grip and interrupting attack contact separately from an idle guard.
+- `[tf-grip-draw]` records the displayed pose tick, Miguel's fighter
+  address, joint, paired move frame and world X/Y/Z after the skin pass.
+  Match tick, fighter and frame to `[tf-bind]`. Use the recorded
+  replacements for the reaching arm (11–13 and 96), the supporting
+  arm (7–9 and 81) or both. Keep `[tf-limb]` values everywhere else.
+  The reaching sleeve uses 24 and 41 at the elbow and wrist, 39 and
+  40 at the midpoints. The supporting sleeve uses 23 and 35 at the
+  elbow and wrist, 33 and 34 at the midpoints. The hand can turn
+  while its wrist-to-palm distance stays fixed. A hit that changes
+  life cancels the saved correction before drawing.
+- `[tf-grip-core]` records tick, fighter address, joint index, move name
+  and displayed X/Y/Z. During the spin compare joints 0 and 4 of the
+  player, held actor and each bystander on that same tick. A disabled
+  pelvis sphere can leave the entire lunge inside the native torso
+  offset. Use these joint samples to avoid counting the lunge twice.
+- `[tf-grip-entry]` gives tick, actor index, move frame, raw X/Z and the
+  entrance position before body clearance. `[tf-grip-shift]` gives tick,
+  actor index and the total X/Z correction for that bystander.
+- `[tf-grip-break]` gives tick, actor index, move name and X/Z pairs for
+  the last displayed, native and final positions after an interruption.
+- `[tf-walk-stop]` gives the tick and earlier direction if the input
+  went neutral between steering and the committed gameplay sample.
+- `[tf-rise-root]` compares the original, displayed and accepted X/Z at
+  get-up. For stops, compare both the gameplay root and final joint 0
+  with the last held tick until a new input, damage or encounter reset.
+- `[tf-rise-step]` reports tick, walk X/Z and the displayed X/Z clipped
+  against a fresh opponent pose. This includes strides and guards beside
+  the target as well as launches and recovery. Check the last player joint 0.
+- For Miguel's `Mt_rpk_n` match `[tf-bind]` to the final player joint 0.
+  Measure from frame 66 through the first walking or idle step. The
+  independent movement sweep starts at frame 72. Check each live bystander
+  and skip new generations, damage interruptions and incomplete throws.
+- `[tf-floor]` gives tick, fighter address, solved X/Z and final joint 0
+  world X/Z for each fresh living actor after the extra model pass.
+
+Check both actors. The earlier animation sweep alone can miss a stride
+resampled during model publication. Compare same-tick cores with the
+following record's pose only when both pose ticks and generations match.
+Skip reloaded or incomplete records. Keep the joint trace off for manual play.
+
 The Milestone 9 camera isolation and acceptance evidence is recorded in
-[the camera diagnosis notes](port/tools/tekken_force_camera_notes.md). Targeting/movement
-comparison changes are a separate step after the owner's camera playtest.
+[the camera diagnosis notes](port/tools/tekken_force_camera_notes.md). See the current plan for the M12
+comparison and remaining controller checks.
 The subsequent bounded-depth visibility pass is documented in
 [the visibility notes](port/tools/tekken_force_visibility_notes.md).

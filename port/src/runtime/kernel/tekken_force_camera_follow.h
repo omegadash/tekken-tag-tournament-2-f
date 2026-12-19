@@ -4,6 +4,14 @@
 #include <cstdint>
 
 namespace tekken_force {
+enum class FollowMode { Walk, Advance, Pursuit, Hold, Recover };
+struct FollowInput
+{
+    bool sprint = false;
+    float accepted = 0, remaining = 0;
+    bool combat = false;
+};
+
 // Track arena walking and settled combat displacement. A single-frame native
 // root spike is not a travel reference; target selection alone supplies none.
 struct HorizontalCameraFollow
@@ -14,6 +22,12 @@ struct HorizontalCameraFollow
     static constexpr float kChaseStep = 120.0f;
     static constexpr float kChaseAcceleration = 6.0f;
     static constexpr int kRunTicks = 8;
+    static constexpr float kAdvanceStep = 62.f;
+    static constexpr float kAdvanceAcceleration = 4.5f;
+    static constexpr float kRelease = 1050.f;
+    FollowMode mode = FollowMode::Walk;
+    unsigned advanceTicks = 0;
+    bool braking = false, recovering = false;
     float pose = 0.0f, previousPose = 0.0f;
     uint64_t poseTick = ~uint64_t(0);
     int runTicks = 0;
@@ -27,16 +41,10 @@ struct HorizontalCameraFollow
 
     void Reset(float along)
     {
+        *this = {};
         center = reference = along;
         pose = previousPose = along;
-        poseTick = ~uint64_t(0);
-        runTicks = 0;
-        chasing = false;
-        velocity = 0.0f;
-        candidate=along;
-        stableSamples=0;
-        lastTick = ~uint64_t(0);
-        lastCombatTick = ~uint64_t(0);
+        candidate = along;
     }
     void ObserveWalk(float before, float after)
     {
@@ -70,10 +78,20 @@ struct HorizontalCameraFollow
         pose = along;
         poseTick = tick;
     }
-    float Update(uint64_t tick, float targetOffset = 0.0f)
+    float Update(uint64_t tick, float targetOffset = 0.0f, FollowInput input = {})
     {
         if (tick == lastTick) return 0.0f;
+        if (tick != lastTick + 1) { runTicks = 0; advanceTicks = 0; }
         lastTick = tick;
+        // Only movement actually accepted on the floor can qualify. A blocked
+        // run, a diagonal walk or a stale control sample cannot start a pan.
+        advanceTicks = input.sprint && input.accepted > kMaxStep &&
+            input.accepted <= 55.f ? std::min(advanceTicks + 1, 4u) : 0;
+        const bool advance = advanceTicks == 4;
+        if (advance) braking = true;
+        // A stationary ground projection can round a fraction of a mm
+        // forward. Only a real stride can hand braking back to walk easing.
+        else if (velocity < 1.f || (input.accepted >= 1.f && velocity <= kMaxStep)) braking = false;
         // Native runs can outrun the walking pan. Count only sustained travel
         // toward a locked opponent. Knockback away from them must not qualify.
         const bool fresh = poseTick == tick || (tick > 0 && poseTick == tick - 1);
@@ -90,18 +108,30 @@ struct HorizontalCameraFollow
         else if (!runTicks && std::abs(velocity) <= kMaxStep * 0.5f)
             chasing = false;
         const float offset = (chasing && fresh ? pose : reference) - center;
-        const float excess = offset > kHalfDeadZone ? offset-kHalfDeadZone :
+        // Let an existing release finish across GO -> Fight. A settled
+        // exchange can breathe inside the outer band until P1 needs recovery.
+        if (std::abs(offset) > kRelease || std::abs(velocity) >= 1.f) recovering = true;
+        if (std::abs(offset) <= kHalfDeadZone + 2 && std::abs(velocity) < .1f) recovering = false;
+        mode = chasing ? FollowMode::Pursuit : advance ? FollowMode::Advance :
+            !input.combat || braking ? FollowMode::Walk :
+            recovering ? FollowMode::Recover : FollowMode::Hold;
+        const float excess = mode == FollowMode::Hold ? 0.f : offset > kHalfDeadZone ? offset-kHalfDeadZone :
             offset < -kHalfDeadZone ? offset+kHalfDeadZone : 0.0f;
-        const float acceleration = chasing ? kChaseAcceleration : kMaxAcceleration;
+        const float acceleration = chasing ? kChaseAcceleration :
+            braking ? kAdvanceAcceleration : kMaxAcceleration;
         // Begin braking while there is still room for the following ticks;
         // clipping only at the boundary would itself introduce a sharp stop.
         const float distance=std::abs(excess);
         const float brakingTicks=std::max(1.0f,std::ceil(
             (std::sqrt(1.0f+8.0f*distance/acceleration)-1.0f)*0.5f));
         const float brakingSpeed=(distance+acceleration*brakingTicks*(brakingTicks-1.0f)*0.5f)/brakingTicks;
-        const bool combat = lastCombatTick == tick && !chasing;
+        const bool combat = lastCombatTick == tick && !chasing && !braking;
+        // Taper the ceiling over the last four strides. Still brake against
+        // actual distance, including when the player releases before the gate.
+        const float ceiling = advance ? std::clamp(36.f + input.remaining * .11f, 36.f, kAdvanceStep)
+                                      : kMaxStep;
         const float speed=std::min({distance * (combat ? 0.055f : 0.20f),
-                                    chasing ? kChaseStep : kMaxStep, brakingSpeed});
+                                    chasing ? kChaseStep : ceiling, brakingSpeed});
         const float desired=std::copysign(speed,excess);
         velocity += std::clamp(desired-velocity,-acceleration,acceleration);
         center += velocity;

@@ -1,0 +1,108 @@
+#pragma once
+#include "tekken_force_arena.h"
+#include "tekken_force_controls.h"
+
+namespace tekken_force {
+struct FocusCandidate
+{
+    unsigned generation = 0; // Zero means unavailable. Generations span arena resets.
+    float along = 0, depth = 0;
+    bool arriving = false, recent = false;
+
+    float Cost(int horizontal, int vertical, int facing) const
+    {
+        const float distance = std::hypot(along,depth);
+        const float length = std::hypot(float(horizontal),float(vertical));
+        const float alignment = length && distance > 1 ?
+            (horizontal*along + vertical*depth)/(distance*length) : 0.f;
+        return std::max(0.f,distance-650.f) + .45f*std::abs(depth) - 500.f*alignment +
+            (along*facing < 0 ? 175.f : 0.f) + (arriving ? 750.f : 0.f) - (recent ? 200.f : 0.f);
+    }
+};
+
+using Candidates = std::array<FocusCandidate,4>;
+struct FocusId
+{
+    int slot = -1;
+    unsigned generation = 0;
+    bool Valid(const Candidates& choices) const
+    {
+        return generation && slot >= 0 && slot < int(choices.size()) && choices[slot].generation == generation;
+    }
+    bool operator==(const FocusId&) const = default;
+};
+
+struct Focus
+{
+    FocusId selected{};
+    bool pinned = false;
+    TargetAction pending = TargetAction::None;
+
+    // Called once per battle tick. An intentional release belongs to the
+    // controls. A temporary lack of candidates must not latch free movement.
+    void Decide(const Candidates& choices, TargetAction action, bool free, bool safe,
+                int horizontal, int vertical, int facing)
+    {
+        if (free || action == TargetAction::Release) { *this = {}; return; }
+        if (!selected.Valid(choices)) { selected = {}; pinned = false; }
+        if (action != TargetAction::None) pending = action;
+        if (!safe) return;
+        const auto request = pending;
+        pending = TargetAction::None;
+        if (request == TargetAction::Cycle)
+        {
+            for (int j=1; j<=int(choices.size()); ++j)
+            {
+                const int i=(selected.slot+j)%int(choices.size());
+                if (!choices[i].generation) continue;
+                selected = {i,choices[i].generation};
+                pinned = true;
+                return;
+            }
+        }
+        const bool nearest = request == TargetAction::Nearest;
+        // Score only an acquisition. A valid lock belongs to the player,
+        // even if another opponent moves closer or strikes from behind.
+        if (!nearest && selected.generation) return;
+        float best = 1.e9f;
+        FocusId next;
+        for (int i=0; i<int(choices.size()); ++i)
+        {
+            const auto& c=choices[i];
+            if (!c.generation) continue;
+            const float cost = nearest ? std::hypot(c.along,c.depth) : c.Cost(horizontal,vertical,facing);
+            if (cost < best) { best = cost; next = {i,c.generation}; }
+        }
+        if (!next.generation) return;
+        selected = next;
+        pinned = nearest;
+    }
+};
+
+// A moving torso may briefly reach an opponent well before the feet.
+// Stop closing on contact, but wait for the walk-to-idle transition before
+// granting the contact exception. Direct reach needs no extra delay.
+struct ApproachContact
+{
+    unsigned ticks = 0;
+    bool Ready(bool inReach, bool touching)
+    {
+        ticks = touching && !inReach ? std::min(ticks+1, 4u) : 0;
+        return inReach || ticks == 4;
+    }
+};
+
+struct StrikeBasis
+{
+    unsigned generation = 0;
+    float along = 0;
+    uint32_t life = 0;
+    bool Allows(unsigned occupant, uint32_t hp, bool actionable, float forward,
+                float depth, bool bodyContact, float reach) const
+    {
+        return generation && generation == occupant && life == hp && hp && actionable &&
+            forward*along > 0 && StrikeAligned(depth) &&
+            (std::hypot(forward,depth) <= reach || bodyContact);
+    }
+};
+}
