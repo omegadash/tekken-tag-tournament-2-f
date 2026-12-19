@@ -111,6 +111,12 @@ struct Run
     uint32_t carriedLife = 0;
     Difficulty difficulty = Difficulty::Normal;
 
+    void Restart()
+    {
+        arena = Stage::tulip;
+        entryScore = carriedLife = 0;
+    }
+
     bool Advance(const Stage& stage, uint32_t life)
     {
         if (arena != Stage::tulip || !stage.CanContinue() || !life) return false;

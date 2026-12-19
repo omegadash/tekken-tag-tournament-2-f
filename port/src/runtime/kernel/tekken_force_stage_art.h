@@ -114,6 +114,35 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
         Label(g, L"A    CONFIRM", 526, 259, 160, 13, gold);
         return g.GetLastStatus() == Ok;
     }
+    if (hud.pauseChoice >= 0)
+    {
+        constexpr const wchar_t* rows[] = {L"Retry Run", L"Retry Stage", L"Character Select",
+                                           L"Change Difficulty", L"Exit"};
+        constexpr const wchar_t* hints[] = {L"Start again from Stage 1", L"Restart this stage at full health",
+            L"Choose a fighter for a new run", L"Adjust enemies for this run", L"Return to the main menu"};
+        constexpr const wchar_t* levels[] = {L"EASY", L"NORMAL", L"HARD", L"VERY HARD"};
+        Label(g,L"TEKKEN FORCE",173,44,275,17,gold);
+        Label(g,L"PAUSED",173,94,278,43,ice,true);
+        Label(g,hud.arena == Stage::tulip ? L"STAGE 1 / 2" : L"STAGE 2 / 2",172,150,180,15);
+        Label(g,levels[unsigned(hud.difficulty)],172,183,196,16,gold);
+        for (int i=0; i<5; ++i)
+        {
+            const bool active = i == hud.pauseChoice;
+            const float y = 8.f + 44.f*i;
+            Plate(g,335,y,408,39,active ? gold : ice);
+            if (active)
+            {
+                SolidBrush tint(Color(0x99cb6200));
+                const PointF corners[] = {{346,y+1},{741,y+1},{732,y+37},{337,y+37}};
+                g.FillPolygon(&tint,corners,4);
+                Label(g,L">",370,y+19,18,14,gold);
+            }
+            Label(g,rows[i],539,y+19,305,active ? 21 : 17,active ? gold : silver);
+        }
+        Label(g,hints[hud.pauseChoice],539,248,400,14);
+        Label(g,L"A   SELECT      B   RESUME",172,248,275,13,ice);
+        return g.GetLastStatus() == Ok;
+    }
     if (hud.loading)
     {
         Plate(g, 52, 97, 664, 115, ice);

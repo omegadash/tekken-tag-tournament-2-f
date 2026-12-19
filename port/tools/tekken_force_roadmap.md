@@ -68,11 +68,11 @@ After one fighter confirmation, register two Combots and the boss directly. Prac
 
 After fighter confirmation, use the D-pad or left stick to choose Easy, Normal, Hard or Very Hard. Release the direction and press A to confirm. Normal preserves Grip14 timing. The other levels adjust approach, opening delay, handoff pause, windup and recovery. All keep native hit detection, damage and one attack owner. Miguel on Tulip opened and retried on all four levels. Host tests cover stage transfer. Check boss recovery on a physical controller and repeat a full campaign.
 
-### M13.3 · Force pause menu
+### M13.3 · Force pause menu · implemented
 
-Replace Practice options in Force with exactly five actions. Retry Run starts Tulip at full life and zero score. Retry Stage restores wave one of the current arena at full life with its entry score and roster. Character Select returns to fighter selection. Change Difficulty updates the current run in place. Exit returns to the main menu. Pause or B resumes.
+Start opens five Force actions. Use up or down and A to select. Retry Run starts Tulip at full life and zero score. Retry Stage restores wave one of the current arena at full life with its entry score and roster. Character Select returns to fighter selection. Change Difficulty starts at the current level and resumes in place on confirmation. B cancels the picker. Exit returns to the main menu. Start or B resumes from the pause list.
 
-**Exit.** Test Miguel on Tulip with two active Combots. Verify movement, targeting and X+A. Compare difficulty changes without resetting the encounter. Test both retries from stage two, including 4,600 points for Retry Stage and zero for Retry Run. Check held input, return paths, stock Practice and Arcade.
+**Verification.** Miguel changed from Normal to Hard without resetting the encounter. Both first-stage retries kept Hard. B and Start resumed. Character Select and Exit returned to their native destinations. Jun on Easy tested both stage-two retries at 4,600 and zero points respectively. See handover/START-HERE.md for replay checks. Repeat rapid inputs on a physical controller and check stock Practice and Arcade.
 
 ## M14 · Encounters and pressure · P1, planned after M13
 

@@ -4,6 +4,7 @@
 #include "online_2v2.h"
 #include "menu_host.h"
 #include "tekken_force_stage.h"
+#include "tekken_force_pause.h"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -18,6 +19,11 @@ int TekkenForceContinue(uint8_t* base);
 void TekkenForceNewRun(int arena);
 void TekkenForceSetDifficulty(tekken_force::Difficulty level);
 uint16_t TekkenForceMenuButtons();
+bool TekkenForceInBattle(uint8_t* base);
+bool TekkenForcePaused(uint8_t* base);
+int TekkenForceArena();
+int TekkenForceRestartRun(uint8_t* base);
+tekken_force::Difficulty TekkenForceDifficulty();
 
 namespace online2v2 {
 uint32_t SelectCursor(int side);
@@ -71,7 +77,12 @@ Phase g_phase = kOff;
 tekken_force::DifficultyMenu g_menu;
 std::atomic<int> g_choice{-1};
 std::atomic<bool> g_pickingRoster{false};
-enum class Transfer { Idle, OpenMenu, Confirm, WaitSelect, Pick };
+enum class Transfer { Idle, OpenMenu, Confirm, WaitSelect, Pick, ExitConfirm, Leaving };
+enum class PauseState { Closed, Menu, Closing, Reset };
+PauseState g_pause = PauseState::Closed;
+tekken_force::PauseMenu g_pauseMenu;
+std::atomic<int> g_pauseChoice{-1};
+int64_t g_pauseAt = 0;
 Transfer g_transfer = Transfer::Idle;
 int g_retainedFighter = -1;
 int64_t g_transferAt = 0;
@@ -127,11 +138,101 @@ void EndTransfer()
     g_retainedFighter = -1;
 }
 
+void ClosePause()
+{
+    g_pause = PauseState::Closed;
+    g_choice.store(-1);
+    g_pauseChoice.store(-1);
+}
+
+void PauseFrame(PPCContext& ctx, uint8_t* base, bool selecting)
+{
+    using tekken_force::PauseAction;
+    if (selecting || g_transfer != Transfer::Idle || !TekkenForceInBattle(base))
+    {
+        if (g_pause != PauseState::Closed) ClosePause();
+        return;
+    }
+    // The frame name alone can outlive the menu. Avoid guest UI calls
+    // during combat and require the native pause bit before taking input.
+    const bool paused = TekkenForcePaused(base);
+    if (!paused && g_pause == PauseState::Closed) return;
+    const bool nativeMenu = paused && menu_host::CurrentFrame(ctx,base) == "FramePracticeMenu01";
+    const auto now = Ms();
+    if (g_pause == PauseState::Closed)
+    {
+        if (!nativeMenu) return;
+        g_pause = PauseState::Menu;
+        g_pauseMenu = {};
+        g_pauseAt = now;
+        g_pauseChoice.store(0);
+        if (Diag()) std::fprintf(stderr,"[tf-pause] opened arena=%d level=%u\n",
+                                 TekkenForceArena(),unsigned(TekkenForceDifficulty()));
+    }
+    if (g_pause != PauseState::Menu)
+    {
+        // The native menu owns the game clock. Wait for its dismissal before
+        // using the same checkpoint reset as Back + A in live play.
+        if (!paused && now-g_pauseAt > 180)
+        {
+            if (g_pause == PauseState::Reset)
+            {
+                online2v2::SynthPress(0,0x0020,240);
+                online2v2::SynthPress(0,kA,120,95);
+                g_pause = PauseState::Closing;
+                g_pauseAt = now + 140;
+            }
+            else ClosePause();
+        }
+        else if (now-g_pauseAt > 2000) ClosePause();
+        return;
+    }
+    if (!nativeMenu) { ClosePause(); return; }
+    const auto action = g_pauseMenu.Sample(TekkenForceMenuButtons(),TekkenForceDifficulty());
+    g_pauseChoice.store(g_pauseMenu.row);
+    g_choice.store(g_pauseMenu.editing ? int(g_pauseMenu.picker.selected) : -1);
+    if (action == PauseAction::None) return;
+    if (Diag()) std::fprintf(stderr,"[tf-pause] action=%d level=%u\n",int(action),
+                             unsigned(g_pauseMenu.editing ? g_pauseMenu.picker.selected : TekkenForceDifficulty()));
+    const bool restart = action == PauseAction::RetryRun;
+    const bool reload = restart && TekkenForceArena() != kTulipFestival;
+    if (action == PauseAction::CharacterSelect || action == PauseAction::Exit || reload)
+    {
+        if (reload)
+        {
+            g_retainedFighter = TekkenForceRestartRun(base);
+            if (g_retainedFighter < 0) return;
+        }
+        const bool exit = action == PauseAction::Exit;
+        g_transferring.store(true);
+        g_transfer = exit ? Transfer::ExitConfirm : Transfer::Confirm;
+        g_transferAt = now;
+        TekkenForceBlankScreen(true,reload);
+        ClosePause();
+        menu_host::ShowFrame(ctx,base,exit ? "FramePracticeMenu01-15" : "FramePracticeMenu01-14");
+        return;
+    }
+    if (restart) TekkenForceRestartRun(base);
+    if (action == PauseAction::ChangeDifficulty)
+        TekkenForceSetDifficulty(g_pauseMenu.picker.selected);
+    g_pause = (restart || action == PauseAction::RetryStage) ? PauseState::Reset : PauseState::Closing;
+    g_pauseAt = now;
+    // Practice resumes on Start. Leave a neutral sample after the user's
+    // own confirm or Start before synthesizing the native resume edge.
+    online2v2::SynthPress(0,0x0010,150,100);
+}
+
 // Use the native Practice character-select request so the old arena and
 // roster unload normally. Never send a confirm to an unrelated dialog.
 void TransferFrame(PPCContext& ctx, uint8_t* base, bool selecting)
 {
-    if (selecting) return;
+    if (selecting || g_pause != PauseState::Closed) return;
+    if (g_transfer == Transfer::Leaving && !TekkenForceInBattle(base))
+    {
+        EndTransfer();
+        TekkenForceBlankScreen(false);
+        return;
+    }
     if (g_transfer == Transfer::Idle)
     {
         g_retainedFighter = TekkenForceContinue(base);
@@ -159,11 +260,12 @@ void TransferFrame(PPCContext& ctx, uint8_t* base, bool selecting)
         g_transfer = Transfer::Confirm;
         g_transferAt = Ms();
     }
-    else if (g_transfer == Transfer::Confirm && frame == "FramePracticeMenu01-14" &&
+    else if (((g_transfer == Transfer::Confirm && frame == "FramePracticeMenu01-14") ||
+              (g_transfer == Transfer::ExitConfirm && frame == "FramePracticeMenu01-15")) &&
              Ms() - g_transferAt > 450 && menu_host::WindowShowing(ctx, base))
     {
         Press(kA);
-        g_transfer = Transfer::WaitSelect;
+        g_transfer = g_transfer == Transfer::ExitConfirm ? Transfer::Leaving : Transfer::WaitSelect;
         g_transferAt = Ms();
     }
 }
@@ -212,21 +314,23 @@ bool RegisterRoster(PPCContext& ctx, uint8_t* base, uint32_t player, uint32_t cp
 }
 }
 
+int TekkenForcePauseChoice() { return g_pauseChoice.load(); }
 int TekkenForceDifficultyChoice() { return g_choice.load(); }
 bool TekkenForceTransitioning() { return g_transferring.load(); }
-bool TekkenForcePickingRoster() { return TekkenForceTransitioning() || g_pickingRoster.load(std::memory_order_relaxed); }
+bool TekkenForcePickingRoster() { return g_pauseChoice.load() >= 0 || TekkenForceTransitioning() || g_pickingRoster.load(std::memory_order_relaxed); }
 unsigned TekkenForceBossCostume() { return g_costume; }
 
 static void UpdateSelection(PPCContext& ctx, uint8_t* base)
 {
     const bool selecting = online2v2::Selecting();
+    PauseFrame(ctx, base, selecting);
     TransferFrame(ctx, base, selecting);
     if (selecting != g_wasSelecting)
     {
         g_wasSelecting = selecting;
         if (selecting)
         {
-            if (g_transfer == Transfer::WaitSelect)
+            if (g_transfer == Transfer::WaitSelect && g_retainedFighter >= 0)
                 g_transfer = Transfer::Pick;
             else
             {
@@ -353,7 +457,7 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
     {
         const bool transfer = g_transfer == Transfer::Pick;
         const uint32_t phase = GRead32(base, c + kStagePhase);
-        const int arena = transfer ? tekken_force::Stage::secondArena : kTulipFestival;
+        const int arena = transfer ? TekkenForceArena() : kTulipFestival;
         // sub_8227B2F0 commits the arena to the battle settings and plays
         // cue 8256. Commit the same result without a menu sound or pad event.
         if (phase != 1 || GRead32(base, s0 + kState) != kStagePicking) break;

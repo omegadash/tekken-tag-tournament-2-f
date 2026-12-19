@@ -3070,7 +3070,7 @@ private:
             cb.dstH = pictureArea_.Height;
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
-            cb.srcH = hud.difficultyChoice >= 0 ? 1.f : 0.f;
+            cb.srcH = (hud.difficultyChoice >= 0 || hud.pauseChoice >= 0) ? 1.f : 0.f;
             cb.srcW = .54f - .34f * std::cos(float(ms % 2400) * .002617994f);
             PostPass(backRtv_.Get(), pictureArea_, loadingPs_.Get(), nullptr, cb);
         }
@@ -3117,7 +3117,7 @@ private:
             strip(990, 262, 212, 128, 80);
             if (hud.progress) strip(1001, 342, hud.progress*1.8f, 4, 20, 456);
         }
-        if (hud.difficultyChoice >= 0) strip(256, 216, 768, 288, 0);
+        if (hud.difficultyChoice >= 0 || hud.pauseChoice >= 0) strip(256, 216, 768, 288, 0);
         else if (hud.loading || hud.phase == Phase::Clear || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     }

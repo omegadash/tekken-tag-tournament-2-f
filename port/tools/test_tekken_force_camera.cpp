@@ -1,6 +1,7 @@
 #include "../src/runtime/kernel/tekken_force_camera_follow.h"
 #include "../src/runtime/kernel/tekken_force_arena.h"
 #include "../src/runtime/kernel/tekken_force_stage_hud.h"
+#include "../src/runtime/kernel/tekken_force_pause.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -40,8 +41,50 @@ static void TestDifficulty()
     }
 }
 
+static void TestForcePause()
+{
+    using namespace tekken_force;
+    PauseMenu menu;
+    auto press = [&](uint16_t key) {
+        assert(menu.Sample(0,Difficulty::Hard) == PauseAction::None);
+        return menu.Sample(key,Difficulty::Hard);
+    };
+    assert(menu.Sample(0x10,Difficulty::Hard) == PauseAction::None);
+    assert(press(0x1000) == PauseAction::RetryRun);
+    assert(press(2) == PauseAction::None && menu.row == 1);
+    assert(menu.Sample(2,Difficulty::Hard) == PauseAction::None && menu.row == 1);
+    assert(press(0x1000) == PauseAction::RetryStage);
+    press(2);
+    assert(press(0x1000) == PauseAction::CharacterSelect);
+    press(2);
+    assert(press(0x1000) == PauseAction::None && menu.editing);
+    assert(menu.picker.selected == Difficulty::Hard);
+    assert(menu.Sample(0x1000,Difficulty::Hard) == PauseAction::None);
+    press(8);
+    assert(menu.picker.selected == Difficulty::VeryHard);
+    assert(press(0x2000) == PauseAction::None && !menu.editing);
+    press(0x1000);
+    assert(menu.picker.selected == Difficulty::Hard);
+    press(4);
+    assert(press(0x1000) == PauseAction::ChangeDifficulty && menu.picker.selected == Difficulty::Normal);
+    menu = {};
+    press(1);
+    assert(press(0x1000) == PauseAction::Exit);
+    press(2);
+    assert(menu.row == 0 && press(0x2000) == PauseAction::Resume);
+    assert(press(0x10) == PauseAction::Resume);
+    auto hud = StageHud::Loading({});
+    auto other = hud;
+    other.pauseChoice = 0;
+    assert(!hud.SameArtwork(other));
+    hud = other;
+    other.pauseChoice = 4;
+    assert(!hud.SameArtwork(other));
+}
+
 int main()
 {
+    TestForcePause();
     TestDifficulty();
     using tekken_force::StandingMoveFloor;
     assert(StandingMoveFloor(true,false,1,true,false));
@@ -185,6 +228,10 @@ int main()
         assert(!StageHud::From(stage, 0, "").SameArtwork(StageHud::From(next, 0, "")));
         assert(run.Enter(next, full) == full && next.score == 4600 && next.defeated == 0);
         assert(run.difficulty == tekken_force::Difficulty::VeryHard);
+        run.Restart();
+        assert(run.difficulty == tekken_force::Difficulty::VeryHard);
+        assert(run.Enter(next,full) == full && next.arena == Stage::tulip && next.wave == 0 &&
+               next.score == 0 && next.defeated == 0 && next.active == 9);
         run = {};
         assert(run.Advance(stage, 165u << 16));
         assert(run.Enter(next, full) == full && next.score == 4600);

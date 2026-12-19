@@ -100,6 +100,7 @@ void TekkenForcePublishOverlay(uint8_t* base);
 
 unsigned TekkenForceBossCostume();
 int TekkenForceDifficultyChoice();
+int TekkenForcePauseChoice();
 bool TekkenForceTransitioning();
 
 namespace {
@@ -3779,6 +3780,20 @@ void TekkenForceBlankScreen(bool on, bool loading)
     g_cover.store(!on || keep ? Cover::None : loading ? Cover::Loading : Cover::Setup, std::memory_order_relaxed);
 }
 
+bool TekkenForceInBattle(uint8_t* base) { return InPractice(base) && g_camera.ready; }
+bool TekkenForcePaused(uint8_t* base) { return (GRead32(base,kPracticeFlags) & 0x40000000u) != 0; }
+int TekkenForceArena() { return g_run.arena; }
+tekken_force::Difficulty TekkenForceDifficulty() { return g_run.difficulty; }
+
+int TekkenForceRestartRun(uint8_t* base)
+{
+    const auto player = PlayerFighter(base);
+    if (!player) return -1;
+    g_run.Restart();
+    g_continueArmed = false;
+    return int(GRead32(base, player + 84));
+}
+
 void TekkenForceSetDifficulty(tekken_force::Difficulty level)
 {
     g_run.difficulty = level;
@@ -3813,16 +3828,19 @@ void TekkenForcePublishOverlay(uint8_t* base)
     if (!Enabled()) return;
     static bool published = false;
     std::vector<GpuOverlayRect> rects;
-    const bool gameplay = InPractice(base) && g_camera.ready && !(GRead32(base, kPracticeFlags) & 0x40000000u);
+    const bool gameplay = InPractice(base) && g_camera.ready && !TekkenForcePaused(base);
     const auto cover = g_cover.load(std::memory_order_relaxed);
-    const bool covered = cover != Cover::None;
+    const int pause = TekkenForcePauseChoice();
+    const bool covered = cover != Cover::None || pause >= 0;
     if (covered)
         rects.push_back({ 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f });
     tekken_force::StageHud hud;
-    if (cover == Cover::Loading)
+    if (cover == Cover::Loading || pause >= 0)
     {
         hud = tekken_force::StageHud::Loading(g_run);
         hud.difficultyChoice = TekkenForceDifficultyChoice();
+        hud.pauseChoice = pause;
+        hud.difficulty = g_run.difficulty;
     }
     else if (g_fullRoster && gameplay && !covered)
     {
