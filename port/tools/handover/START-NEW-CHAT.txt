@@ -1,0 +1,1 @@
+Read port/tools/handover/START-HERE.md, BUILDING.md and port/tools/tekken_force_roadmap.md. Check PR #8 and current Git status. Keep Grip14 parked and preserve existing work. Include a fresh handover bundle with every commit. Review the M13 encounter plan before implementation.

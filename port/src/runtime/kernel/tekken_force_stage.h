@@ -13,6 +13,21 @@ inline bool ForwardRun(std::string_view name)
            name == "sRUN__02F" || name == "sRUN__03F";
 }
 
+// Keep reset chords separate from the fresh continue press.
+inline bool FreshContinue(bool& armed, uint16_t buttons)
+{
+    const bool pressed = armed && (buttons & 0x1000u) && !(buttons & 0x0030u);
+    armed = !(buttons & 0x1030u);
+    return pressed;
+}
+
+inline uint32_t PickupLife(uint32_t life, uint32_t full, float distance)
+{
+    if (!life || life >= full || !(distance <= 550.f)) return life;
+    constexpr uint32_t bonus = 30u << 16;
+    return full-life <= bonus ? full : life+bonus;
+}
+
 struct Stage
 {
     static constexpr int tulip = 46, secondArena = 15;

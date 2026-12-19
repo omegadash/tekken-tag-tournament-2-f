@@ -1,4 +1,5 @@
 #include "../src/runtime/kernel/tekken_force_controls.h"
+#include "../src/runtime/kernel/tekken_force_focus.h"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
@@ -6,8 +7,95 @@
 using tekken_force::PlayerControls;
 using tekken_force::TargetAction;
 
+void TestFocus()
+{
+    using namespace tekken_force;
+    Focus f;
+    Candidates c{};
+    c[0] = {1,-2400,0};
+    auto decide = [&](TargetAction action=TargetAction::None, int x=0, bool safe=true) {
+        f.Decide(c,action,false,safe,x,0,1);
+        return f.selected.slot;
+    };
+    assert(decide()==0); // only arrival
+    c[3]={2,660,0};
+    for (int i=0;i<20;++i) assert(decide(TargetAction::None,-1)==0); // held Back
+    c[3].recent=true;
+    for (int i=0;i<120;++i) assert(decide(TargetAction::None,1)==0);
+    assert(decide(TargetAction::Cycle,0,false)==0 && !f.pinned);
+    assert(decide()==3 && f.pinned);
+    assert(decide(TargetAction::Cycle)==0 && f.pinned);
+    for (int i=0;i<60;++i) assert(decide(TargetAction::None,1)==0);
+    c[0].generation=3; // reused actor address, new occupant
+    assert(decide()==3 && !f.pinned);
+    c[3]={};
+    assert(decide(TargetAction::None,0,false)==-1);
+    assert(decide()==0);
+    f.Decide(c,TargetAction::Release,true,true,1,0,1);
+    f.Decide(c,TargetAction::None,true,true,1,0,1);
+    assert(!f.selected.generation);
+    c[3]={4,700,0};
+    assert(decide(TargetAction::Nearest,-1)==3 && f.pinned);
+    c={};
+    assert(decide()==-1 && !f.pinned);
+    c[0]={5,700,0}; c[3]={6,-700,0};
+    assert(decide()==0);
+    for (int n=0;n<90;++n)
+    {
+        c[0].along=n%2 ? 705.f : 695.f;
+        assert(decide()==0);
+    }
+    f={};
+    assert(decide(TargetAction::None,-1)==3);
+    c[0]={7,500,0,true}; c[3]={8,720,0};
+    f={};
+    assert(decide()==3);
+    ApproachContact probe;
+    for (int i=0; i<12; ++i)
+    {
+        assert(!probe.Ready(false,true));
+        assert(!probe.Ready(false,false));
+    }
+    for (int i=0; i<3; ++i) assert(!probe.Ready(false,true));
+    assert(probe.Ready(false,true));
+    assert(probe.Ready(true,false));
+    assert(!probe.Ready(false,true));
+    // Same decision for initial intent and the queued native input.
+    for (float sign : {-1.f,1.f})
+    {
+        StrikeBasis b{8,sign*650,100};
+        assert(b.Allows(8,100,true,sign*650,180,false,700));
+        assert(!b.Allows(8,100,true,sign*650,181,true,700));
+        assert(!b.Allows(8,100,true,sign*701,0,false,700));
+        assert(b.Allows(8,100,true,sign*730,0,true,700));
+        assert(!b.Allows(8,100,true,-sign*600,0,false,700));
+        assert(!b.Allows(8,100,false,sign*600,0,false,700));
+        assert(!b.Allows(8,99,true,sign*600,0,false,700));
+        assert(!b.Allows(9,100,true,sign*600,0,false,700));
+        assert(!StrikeBasis{}.Allows(8,100,true,sign*600,0,false,700));
+    }
+}
+
 int main()
 {
+    TestFocus();
+    {
+        PlayerControls c;
+        c.SampleAdvance(0,1,false,true);
+        assert(c.running);
+        c.SampleAdvance(30,1,false);
+        assert(!c.running);
+        c.SampleAdvance(40,1,false,true);
+        assert(c.running);
+        c.SampleAdvance(60,1,true,true);
+        assert(!c.running);
+        c.LeaveAdvance(true);
+        assert(!c.running && !c.freeMovement);
+        assert(c.Sample(650,true,0,false)==TargetAction::None);
+        assert(c.Sample(700,false,0,false)==TargetAction::None);
+        c.Sample(720,true,0,false);
+        assert(c.Sample(800,false,0,false)==TargetAction::Cycle);
+    }
     {
         PlayerControls go;
         go.SampleAdvance(0, 1, false);
@@ -80,6 +168,19 @@ int main()
         assert(c.depthMotion == -direction);
         c.Sample(6500, false, -direction, true);
         assert(c.depthMotion == 0); // An attack cancels an ongoing step.
+    }
+    for (int sign : {-1,1})
+    {
+        PlayerControls step;
+        step.Sample(0,false,sign,false);
+        step.Sample(55,false,0,false);
+        step.Sample(110,false,sign,false);
+        step.Sample(170,true,sign,false);
+        assert(step.Sample(220,false,sign,false)==TargetAction::Cycle);
+        step.Sample(500,false,sign,false);
+        assert(step.depthMotion==sign && !step.nativeVerticalHold);
+        step.Sample(510,false,0,false);
+        assert(!step.depthMotion);
     }
     PlayerControls c;
     c.Sample(1000, true, 0, false);

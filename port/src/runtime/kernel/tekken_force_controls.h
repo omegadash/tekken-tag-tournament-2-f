@@ -17,23 +17,31 @@ struct PlayerControls
     bool nativeVerticalHold = false;
     bool running = false;
 
+    void LeaveAdvance(bool rb)
+    {
+        *this = {};
+        // An RB sprint carried across the gate must not unlock the new fight.
+        rbHeld_ = holdUsed_ = rb;
+    }
+
     // Only the empty GO corridor owns this gesture. In combat the native
     // command history must still receive ordinary dashes and running attacks.
-    void SampleAdvance(uint64_t now, int horizontal, bool attack)
+    void SampleAdvance(uint64_t now, int horizontal, bool attack, bool rb = false)
     {
         if (attack || horizontal < 0)
         {
-            running = forwardHeld_ = forwardTapped_ = false;
+            running = doubleRun_ = forwardHeld_ = forwardTapped_ = false;
             return;
         }
         if (horizontal && !forwardHeld_)
         {
-            running = forwardTapped_ && now - forwardAt_ <= kDoubleTapMs;
+            doubleRun_ = forwardTapped_ && now - forwardAt_ <= kDoubleTapMs;
             forwardAt_ = now;
-            forwardTapped_ = !running;
+            forwardTapped_ = !doubleRun_;
         }
         forwardHeld_ = horizontal > 0;
-        if (!forwardHeld_) running = false;
+        if (!forwardHeld_) doubleRun_ = false;
+        running = forwardHeld_ && (doubleRun_ || rb);
     }
 
     TargetAction Sample(uint64_t now, bool rb, int depth, bool attack)
@@ -61,7 +69,8 @@ struct PlayerControls
             else action = TargetAction::Cycle;
         }
         rbHeld_ = rb;
-        if (action != TargetAction::None) ClearDepth();
+        // A cycle changes who we face, not the held screen-depth gesture.
+        if (action == TargetAction::Release || action == TargetAction::Nearest) ClearDepth();
 
         if (freeMovement)
         {
@@ -106,7 +115,7 @@ struct PlayerControls
 
 private:
     uint64_t forwardAt_ = 0;
-    bool forwardHeld_ = false, forwardTapped_ = false;
+    bool forwardHeld_ = false, forwardTapped_ = false, doubleRun_ = false;
     bool rbHeld_ = false, holdUsed_ = false, released_ = false;
     int previousDepth_ = 0, tapDirection_ = 0, stepDirection_ = 0;
     uint64_t rbAt_ = 0, tapAt_ = 0, heldAt_ = 0, stepUntil_ = 0;

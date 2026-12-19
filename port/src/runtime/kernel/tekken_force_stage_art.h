@@ -125,6 +125,25 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     g.FillRectangle(&white, 403, 28, 26, 8);
     g.FillRectangle(&white, 412, 19, 8, 26);
     g.FillRectangle(&progress, 456, 20, 180, 4);
+    // One atlas, like the score and GO plates. Moving a marker only
+    // changes the destination viewport, never the uploaded texture.
+    const Point chevron[] = {{660,20},{681,27},{702,20},{681,44}};
+    const Point facet[] = {{660,20},{681,27},{681,44}};
+    Pen bevel(Color(0xffffedb5), 1.5f), border(Color(0xff080812), 5.f);
+    border.SetLineJoin(LineJoinRound);
+    LinearGradientBrush amber(Point(0,20),Point(0,45),Color(0xffffed93),Color(0xffff8108));
+    SolidBrush shine(Color(0x80fffcd7));
+    g.DrawPolygon(&border,chevron,4);
+    g.FillPolygon(&amber,chevron,4);
+    g.FillPolygon(&shine,facet,3);
+    g.DrawPolygon(&bevel,chevron,4);
+    const Point glint[] = {{665,12},{681,17},{697,12},{681,22}};
+    g.DrawPolygon(&border,glint,4);
+    g.FillPolygon(&white,glint,4);
+    const Point line[] = {{460,40},{654,40},{650,46},{456,46}};
+    g.DrawPolygon(&border,line,4);
+    LinearGradientBrush selected(Point(0,39), Point(0,47),Color(0xfffff0bc), Color(gold));
+    g.FillPolygon(&selected,line,4);
     if (hud.phase == Phase::Advance)
     {
         Label(g, L"GO", 65, 124, 99, 43, gold, true);
@@ -138,6 +157,8 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
         }
         SolidBrush track(Color(0xef07111a));
         g.FillRectangle(&track, 9, 158, 184, 8);
+        Plate(g,25,174,154,26,gold);
+        Label(g,L"RB + RIGHT   RUN",102,187,128,11,gold);
     }
     if (hud.phase == Phase::Clear || hud.phase == Phase::Lost)
     {
