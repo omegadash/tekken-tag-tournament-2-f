@@ -87,6 +87,38 @@ int main()
     TestForcePause();
     TestDifficulty();
     {
+        using tekken_force::AutomaticRunAttack;
+        for (auto name : {"Co_runspA00", "Co_runsp_01", "Co_runchop", "Co_runrk00"})
+            assert(AutomaticRunAttack(name));
+        for (auto name : {"sRUN__02F", "Mt_lp00", "sWALK_00F", ""})
+            assert(!AutomaticRunAttack(name));
+        tekken_force::WakeProtection wake;
+        wake.Sample(25, false, 0); // Ordinary jumps do not arm the latch.
+        assert(!wake.waiting);
+        for (unsigned posture : {12u, 14u, 20u})
+        {
+            wake.Sample(posture, false, 1);
+            assert(wake.waiting);
+            for (int tick = 0; tick < 20; ++tick)
+            {
+                wake.Sample(2, false, 1);
+                assert(wake.waiting); // Miguel previously struck during this interval.
+            }
+            wake.Sample(3, true, 0);
+            assert(!wake.waiting);
+        }
+        wake.Sample(14, false, 0);
+        wake.Sample(1, false, 0);
+        assert(wake.waiting);
+        wake.Sample(1, false, 5);
+        assert(wake.waiting);
+        wake.Sample(1, false, 2); // Buffered attack without a walking frame.
+        assert(!wake.waiting);
+        wake.Sample(12, false, 0);
+        wake = {};
+        assert(!wake.waiting);
+    }
+    {
         using tekken_force::ExtraDefeat;
         ExtraDefeat ko;
         for (unsigned f = 1; f <= 20; ++f)

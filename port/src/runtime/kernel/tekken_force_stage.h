@@ -14,6 +14,30 @@ inline bool ForwardRun(std::string_view name)
            name == "sRUN__02F" || name == "sRUN__03F";
 }
 
+// These automatic run branches bypass Force attack ownership. Boss
+// move numbers differ across rosters (e.g. Asuka 272, Miguel 279).
+inline bool AutomaticRunAttack(std::string_view name)
+{
+    return name == "Co_runspA00" || name == "Co_runsp_01" ||
+           name == "Co_runchop" || name == "Co_runrk00";
+}
+
+// The floor posture can end before the player can move. A buffered
+// standing attack can also skip neutral entirely. Button presses alone
+// do not establish that the guest actually started an attack.
+struct WakeProtection
+{
+    bool waiting = false;
+
+    void Sample(unsigned posture, bool canWalk, unsigned attackShapes)
+    {
+        if (posture == 12 || posture == 14 || posture == 20)
+            waiting = true;
+        else if (canWalk || (posture == 1 && attackShapes > 0 && attackShapes <= 4))
+            waiting = false;
+    }
+};
+
 // Keep reset chords separate from the fresh continue press.
 inline bool FreshContinue(bool& armed, uint16_t buttons)
 {

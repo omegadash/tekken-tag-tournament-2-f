@@ -39,6 +39,18 @@ class LatePressure(unittest.TestCase):
         self.assertEqual(result["lethal"], [4])
         self.assertFalse(result["review"])
 
+    def test_buffered_attack_ends_protection_without_claiming_a_walk(self):
+        attack = dict(sample(2, posture=1, walk=False), shapes=2)
+        result = measure([sample(1, posture=14, walk=False), attack,
+                          sample(3, walk=False, strike=True)])
+        self.assertEqual(result["attack_returns"], 1)
+        self.assertFalse(result["launch_only"] or result["review"])
+
+    def test_automatic_run_and_protected_windup(self):
+        r = dict(sample(1), wakeProtected=True)
+        r["enemies"][0].update(autoRunAttack=True, role="windup")
+        self.assertEqual(len(measure([r])["review"]), 2)
+
     def test_stale_or_unowned_command(self):
         result = measure([sample(1, strike=True, owner=1), sample(2, generation=2, hp=90)])
         self.assertEqual(len(result["review"]), 2)

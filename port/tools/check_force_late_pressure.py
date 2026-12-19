@@ -19,7 +19,7 @@ def measure(rows):
     longest = outside = strikes = drops = ground = 0
     windows, launches, review = [], [], []
     grounded = early = False
-    overlap = 0
+    overlap = attack_returns = 0
     ko_samples = []
     for r in rows:
         t, enemies = r["tick"], r["enemies"]
@@ -34,6 +34,11 @@ def measure(rows):
             wake = "down"
         elif wake == "down" and r["canWalk"] and not r["down"]:
             wake = None if early else t
+        elif wake == "down" and r["posture"] == 1 and 0 < r.get("shapes", 0) <= 4:
+            # An actual buffered attack may bypass neutral. Keep these
+            # samples out of the walk-to-strike metric.
+            attack_returns += 1
+            wake = None
 
         # Reset on re-entry, removal, slot reuse or a return to frame.
         streaks = {(i, e["gen"]): streaks.get((i, e["gen"]), 0) + 1
@@ -43,6 +48,10 @@ def measure(rows):
             outside += 1
             longest = max(longest, max(streaks.values()))
         for i, e in enumerate(enemies):
+            if e.get("autoRunAttack") and e["live"]:
+                review.append((t, "automatic run attack", i))
+            if r.get("wakeProtected") and (e.get("role") == "windup" or e["strike"] or e["sent"]):
+                review.append((t, "attack during wake protection", i))
             if not (e["strike"] or e["sent"]):
                 continue
             if i != r["owner"] or not e["live"] or e["entry"]:
@@ -73,7 +82,7 @@ def measure(rows):
                     review.append((t, "possible offscreen hit", last[0]))
         previous = r
     return dict(outside=outside, longest=longest, strikes=strikes, drops=drops,
-                drops_with_enemy_outside=overlap, lethal=ko_samples, floor=ground,
+                drops_with_enemy_outside=overlap, lethal=ko_samples, floor=ground, attack_returns=attack_returns,
                 walk_to_strike=windows, launch_only=launches, review=review)
 
 

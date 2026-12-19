@@ -1,52 +1,49 @@
-# Tekken Force M14.4 · Late waves, boss pressure and camera coverage
+# Tekken Force M14.5 · Wake-up protection and boss run attacks
 
 ## Resume
 
-Use tekken-force-m144-late-pressure based on M14.3 at dab387b. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. M14.4 adds test tooling and evidence only. Keep the M14.3 playable build, all previous builds and profiles intact. Keep concurrent attacks disabled. Include a current documentation ZIP and verify the private recovery archive for every commit. Keep logs, captures, builds, games, saves and private history local. Do not push or merge without authorization.
+Use tekken-force-m145-wake based on M14.4 at 45be638. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Preserve tested builds and profiles. Use separate build folders. Include a documentation ZIP and verify the private recovery archive with every commit. Keep game files, builds, saves, captures, traces and private history local. Do not push or merge without authorization.
 
-## Outcome
+## Recovery
 
-The Hard replay on an exact copy of M14.3 cleared Tulip against Asuka, lost against Miguel in arena 15 and cleared on Retry Stage with 9,200 points and 80 HP. Loading and transfer checks passed. The strict late pressure check found unresolved events. Keep these visible on future runs.
+The previous posture check ended before the get-up animation finished. Miguel could begin a windup during the transition and issue a command eight ticks before movement returned. WakeProtection now tracks launch and floor postures 12, 14 and 20. A jump alone (25) does not arm protection. New turns are blocked, the current owner cancels its windup and pending follow-up, and native CPU command delivery checks the latch again. The next attack requires a fresh windup. Single ownership, hit detection, life values, damage and difficulty timings are unchanged.
 
-| Hard encounter | Longest continuous absence in ticks | First strike after walking became available, in ticks |
-|---|---:|---|
-| Tulip wave 3 | 17 | 87 |
-| Tulip wave 4 | 37 | 30, 26 |
-| Asuka | 74 | 19, 401 |
-| Arena 15 wave 3 | 23 | 42, 36 |
-| Arena 15 wave 4 | 0 | 50 |
-| Miguel | 0 | Strike 8 ticks early |
-| Arena 15 retry, waves 3, 4 and boss | 22, 27, 8 | No confirmed floor sample |
+Movement availability releases the latch. A buffered standing attack with one to four native attack shapes also releases it, even when the player skipped neutral. The old arena 15 wave-four trace showed that case at tick 19698. Holding a button alone is insufficient. Stage changes and controller resets clear the latch.
 
-Only posture 12 confirms ground contact. A launch through 14 or 20 can also end without ground contact. Jump posture 25 alone does not count. Timings include evasion and interrupted turns and do not guarantee a minimum response window.
+## Source of the 40 HP hits
 
-## Open findings
+All three M14.4 events match Co_runspA00. During approach, a native forward run could turn into this attack independently of the Force scheduler. The move put the boss in posture 20, releasing its turn before the hit landed. The old 90-tick command attribution could not identify it.
 
-- Miguel issued a strike at tick 23554 while Jun was getting up. The first walkable tick was 23562. No damage followed that attempt. Check a narrow post-knockdown guard through the end of get-up before considering any difficulty change.
-- Arena 15 wave four flagged a command at 20071 and damage at 20081. The last launch posture was at 19684. Jun was chaining attacks during the intervening period. A missing walking sample alone cannot establish that she was helpless. Distinguish voluntary attack startup from get-up before gating strikes.
-- At 10598, 23482 and 36681 the player lost 40 HP during solo boss fights without a traceable strike in the previous 90 ticks. Both projected torsos were in frame. Trace native move transitions and damage sources before attributing these hits. At the lethal hit at 23921, the zero-life player fails SolidBody. The checker reports the lethal tick and uses the previous living player sample. Captures around the KO show both fighters.
+| Boss | M14.4 ticks | Neutral index | Attack index | Hit frame |
+|---|---|---:|---:|---:|
+| Asuka | 10598 | 1399 | 272 | 4 |
+| Miguel | 23482, 36681 | 1379 | 279 | 5 |
 
-## Extended exposure tests
+The index is the neutral index plus the signed difference between the hit and neutral move addresses divided by the 112-byte table stride. The private replay logged native move names and table bases. Before the change Miguel reproduced the 40 HP drop twice, at frames 7 and 5. The name-based boss filter returns to native neutral for Co_runspA00, Co_runsp_01, Co_runchop and Co_runrk00. It is limited to the Force boss. The existing Combot filter uses its own indices. The player retains native run attacks.
 
-A private diagnostic copy changed only the initial wave through Stage::Begin after Run::Enter. No change to attack pacing, health, targeting or camera. Never deploy the diagnostic copy. The solo boss trial loaded Normal. The group trial loaded Very Hard.
+## Verification
 
-| Tulip trial | Longest post-entry absence | HP drops | Confirmed walk-to-strike ticks |
-|---|---:|---:|---|
-| Normal solo boss | 1,736 ticks | 2 | No floor contact |
-| Very Hard wave 4 | 1,582 ticks | 11 | 22, 87, 18 |
+Both host suites and seven trace-checker tests passed. A private harness selected the start wave and boss and logged native moves. It is separate from the playable build. Four patched pressure trials recorded 70 enemy commands and 49 HP drops. All commands respected single ownership. No attack command or windup was recorded during protection, no automatic boss branch reached the live move and no HP drop was 40. The Miguel Hard log recorded two blocked Co_runspA00 transitions.
 
-Both continuous exposure checks passed. During the one HP drop with other enemies outside the frame, slots 0 and 2 were outside and slot 3 issued a visible strike 10 ticks earlier. Across all audited waves, all 98 logged strike and follow-up commands belonged to the active owner. No offscreen attacker was confirmed. Projection cannot establish visual occlusion or exact native contact.
+| Trial | Completed recovery checks |
+|---|---|
+| Miguel Hard | Run filter exercised. No floor contact. |
+| Asuka Hard | Three launch-only returns. Next commands at +43, +44 and +519 ticks. |
+| Miguel Very Hard | 88 protected ticks. Next command 15 ticks after walking returned. |
+| Wave four Very Hard | Four floor returns. Next commands at +71, +39, +102 and +138 ticks. |
+
+These trials deliberately took hits. Three ended in defeat. Timings include dodges and cancelled attacks and do not guarantee a fixed response window.
+
+A Hard Tulip playthrough on a byte-identical copy of the playable build cleared 13 Combots and Lili with 4,600 points and 61 HP. Loading, late pressure and red KO checks passed. The next commands after the five confirmed floor recoveries took 47, 43, 46, 36 and 36 ticks. One buffered attack bypassed neutral. The log recorded two Co_runspA00 blocks against Lili and no early windup. The six red removals took 7 to 9 ticks. Arena 15 was not replayed end to end in this revision.
 
 ## Repeat
 
-Record a fresh TTT2_TF_GAMEPLAY_TRACE with TTT2_TF_DIAG=1 and TTT2_TF_SELDIAG=1. Confirm the actual level in tf-pace. Use Jun, jump around 750–790 mm as the owner approaches, vary forward input and tap up after landing. For a long separation, hold RB to release lock, use the upper depth lane and hold right for about 21 seconds in wave four. Retreat left from the solo boss. Reacquire and allow pursuit. The checker tracks consecutive ticks for the same live slot and generation after entry. It resets at fight boundaries and reports ambiguous damage for review.
+Set TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and TTT2_TF_GAMEPLAY_TRACE to a new private file for each attempt. Check tf-pace, tf-turn and tf-run-guard events. Use Jun on Hard or Very Hard. Jump as the owner closes to 750–790 mm, vary forward input and tap up after landing. Test recovery into standing movement and a buffered attack separately. Let the boss chase across the stage to exercise native run transitions. The trace records wakeProtected and autoRunAttack. Run these checks from the repository root with private paths substituted.
 
 ```
 python port/tools/test_force_late_pressure.py
-python port/tools/check_force_loading.py LOG --difficulty hard --transfer
-python port/tools/check_force_late_pressure.py HARD_TRACE --wake
-python port/tools/check_force_late_pressure.py GROUP_TRACE --wave 4 --outside 1200 --wake
-python port/tools/check_force_late_pressure.py BOSS_TRACE --wave 5 --outside 1200
+python port/tools/check_force_late_pressure.py BOSS_TRACE --wave 5 --wake
+python port/tools/check_force_late_pressure.py GROUP_TRACE --wave 4 --wake
 ```
 
-Both host suites and five checker tests passed. The Hard trace returns a failing review status by design until the flagged events are resolved. Repeat with additional characters and Very Hard bosses. Retain M14.3 red KO checks, manual gauge checks and the remaining miss, dodge and multi-target checks.
+Use --wake only for a completed floor-to-walk-to-command sample. Launch-only and buffered attack returns are separate. Continue manual tests with more characters, wake-up kicks, reversals and throws. Repeat the M14.4 long camera tests and M14.3 red KO checks. Projected torsos cannot establish visual occlusion. Keep concurrent attacks disabled.

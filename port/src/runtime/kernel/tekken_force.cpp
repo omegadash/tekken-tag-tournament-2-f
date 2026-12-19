@@ -205,6 +205,7 @@ std::array<EnemyController, kMaxEnemies> g_enemies;
 int g_attackOwner = -1;
 unsigned g_nextAttacker = 0;
 unsigned g_attackPause = kEnemyStartDelay;
+tekken_force::WakeProtection g_wake;
 unsigned g_turnFrames = 0;
 struct PlayerCommit
 {
@@ -411,6 +412,7 @@ void ResetControllers(uint8_t* base)
         g_reassignedReserve = 0;
     }
     g_enemies = {};
+    g_wake = {};
     g_attackOwner = -1;
     g_nextAttacker = 0;
     g_attackPause = EnemyPace().opening;
@@ -1560,7 +1562,7 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
         g_attackPause = EnemyPace().pause;
     }
     if (g_attackPause) { --g_attackPause; return; }
-    if (Defeated(base, player) || GRead8(base, player + kPosture) >= kFirstDownedPosture) return;
+    if (g_wake.waiting || Defeated(base, player) || GRead8(base, player + kPosture) >= kFirstDownedPosture) return;
     for (unsigned offset = 0; offset < kMaxEnemies; ++offset)
     {
         const unsigned i = (g_nextAttacker + offset) % kMaxEnemies;
@@ -1629,8 +1631,19 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     // Native target-relative inputs and facing must always refer to the player.
     GWrite32(base, enemy + kOpponent, player);
     const bool ownsTurn = g_attackOwner == int(index) && !controller.entering;
-    const bool playerDown = GRead8(base,player+kPosture) >= kFirstDownedPosture;
+    const bool playerDown = g_wake.waiting || GRead8(base,player+kPosture) >= kFirstDownedPosture;
     if (playerDown || !ownsTurn) controller.followupTick = 0;
+    // Cancel even if the owner is in a native animation. Require a fresh
+    // approach and full windup when get-up ends.
+    if (ownsTurn && playerDown)
+    {
+        controller.phase = EnemyPhase::Approach;
+        controller.contact = {};
+        controller.committed = false;
+        controller.framesLeft = 0;
+        controller.strikePending = false;
+        return;
+    }
     if (!CanWalk(base, enemy))
     {
         controller.strikePending = false;
@@ -1655,15 +1668,6 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     if (!controller.committed && (!ownsTurn || controller.phase != EnemyPhase::Windup ||
                                   controller.basis.along*along > 0))
         FaceForStrike(base,enemy,player);
-    if (ownsTurn && playerDown)
-    {
-        controller.phase = EnemyPhase::Approach;
-        controller.contact = {};
-        controller.committed = false;
-        controller.framesLeft = 0;
-        controller.strikePending = false;
-        return;
-    }
     if (ownsTurn && controller.phase == EnemyPhase::Recover)
     {
         if (controller.framesLeft) --controller.framesLeft;
@@ -3187,6 +3191,7 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
     }
     if (previous != g_stage.phase)
     {
+        g_wake = {};
         g_attackOwner = -1;
         g_attackPause = EnemyPace().opening;
         g_turnFrames = g_nextAttacker = 0;
@@ -3279,7 +3284,7 @@ void TraceGameplay(uint8_t* base, int x, int z)
         R"("hp":%u,"motion":"%s","axes":[%d,%d],"rb":%d,"request":[%.2f,%.2f],"accepted":[%.2f,%.2f],)"
         R"("root":[%.2f,%.2f],"visible":[%.2f,%.2f],"poseTick":%llu,"move":%u,"frame":%u,)"
         R"("free":%d,"pin":%d,"pending":%d,"committed":%d,"basis":%.4f,"commitGen":%u,)"
-        R"("canWalk":%d,"entryTicks":%u,"pendingSlots":%u,"replacement":%u,"replacementTicks":%u,"turnDelay":%u,"playerInFrame":%d,"down":%d,)"
+        R"("canWalk":%d,"wakeProtected":%d,"entryTicks":%u,"pendingSlots":%u,"replacement":%u,"replacementTicks":%u,"turnDelay":%u,"playerInFrame":%d,"down":%d,)"
         R"("facing":%.4f,"target":%d,"generation":%u,"owner":%d,"camera":%d,"velocity":%.3f,"enemies":[)",
         (unsigned long long)last,g_stage.arena,g_stage.wave+1,int(g_stage.phase),g_stage.score,
         g_stage.gate-StageAlong(base,p),GRead32(base,p+kLife)>>16,motion,x,z,int(g_rbEvent),
@@ -3287,7 +3292,7 @@ void TraceGameplay(uint8_t* base, int x, int z)
         body.lastVisible.x,body.lastVisible.z,(unsigned long long)body.visibleTick,
         GRead32(base,p+280),GRead32(base,p+212),int(g_controls.freeMovement),int(g_focus.pinned),int(g_focus.pending),
         int(g_commit.active),g_commit.angle,g_commit.target.generation,
-        int(CanWalk(base,p)),g_stage.entryTicks,g_stage.pending,g_stage.replacement,g_stage.replacementTicks,
+        int(CanWalk(base,p)),int(g_wake.waiting),g_stage.entryTicks,g_stage.pending,g_stage.replacement,g_stage.replacementTicks,
         g_attackPause,int(TorsoInFrame(base,p)),
         int(GRead8(base,p+kPosture) >= kFirstDownedPosture),ReadFloat(base,p+184),target,
         target<0 ? 0 : g_enemies[target].generation,g_attackOwner,int(camera.mode),camera.velocity);
@@ -3315,12 +3320,15 @@ void TraceGameplay(uint8_t* base, int x, int z)
             ai.phase == EnemyPhase::Windup ? "windup" :
             (ai.strikePending || ai.strikeTick == last || ai.followupSent == last) ? "strike" : "recovery";
         std::fprintf(out,R"(%s{"role":"%s","inFrame":%d,"id":%u,"gen":%u,"live":%d,"hp":%u,"along":%.2f,"depth":%.2f,"range":%.2f,)"
-            R"("onStage":%u,"koTicks":%u,"move":%u,"frame":%u,"posture":%u,"fall":%d,)"
+            R"("onStage":%u,"koTicks":%u,"autoRunAttack":%d,"move":%u,"frame":%u,"posture":%u,"fall":%d,)"
             R"("phase":%d,"entry":%d,"path":[%.2f,%.2f],"blocked":%u,"timer":%u,"strike":%d,"follow":%llu,)"
             R"("sent":%d,"coreOverlap":%.2f,"visible":[%.2f,%.2f],"poseTick":%llu,"facing":%.4f})",
             i ? "," : "",role,int(TorsoInFrame(base,e)),e,ai.generation,int(SolidBody(base,e)),e ? GRead32(base,e+kLife)>>16 : 0,
             dx*g_camera.rightX+dz*g_camera.rightZ,FloorDepth(dx,dz),std::hypot(dx,dz),
-            e ? GRead32(base,e+kOnStage) : 0,ai.defeatedFrames,e ? GRead32(base,e+280) : 0,
+            e ? GRead32(base,e+kOnStage) : 0,ai.defeatedFrames,
+            int(e && g_stage.Boss() && i == tekken_force::Stage::bossSlot &&
+                tekken_force::AutomaticRunAttack(MoveName(base,GRead32(base,e+280)))),
+            e ? GRead32(base,e+280) : 0,
             e ? GRead32(base,e+212) : 0,e ? unsigned(GRead8(base,e+kPosture)) : 0,
             int(ai.extraDefeat.requested),int(ai.phase),
             int(ai.entering),ai.path.x,ai.path.z,ai.blocked,ai.framesLeft,int(ai.strikeTick==last),
@@ -3387,6 +3395,8 @@ PPC_FUNC(sub_82320AC8)
             TekkenForceTraceCamera("follow-input",base,RenderCamera(base),player,g_cameraTick,
                 g_camera.eye.data(),g_camera.target.data());
             if (TekkenForceLegacyCamera()) UpdateCameraFollow(base);
+            if (g_stage.phase == tekken_force::Phase::Fight)
+                g_wake.Sample(GRead8(base,player+kPosture), CanWalk(base,player), GRead8(base,player+890));
             if (!g_stage.Finished()) ScheduleAttack(base, player, enemies);
             for (unsigned i = 0; i < enemies.size(); ++i)
             {
@@ -3556,7 +3566,7 @@ PPC_FUNC(sub_823AC118)
     auto& enemy = g_enemies[slot - enemies.begin()];
     const uint32_t player = PlayerFighter(base);
     const auto legal = [&] {
-        if (g_attackOwner != slot-enemies.begin() || g_stage.phase != tekken_force::Phase::Fight ||
+        if (g_wake.waiting || g_attackOwner != slot-enemies.begin() || g_stage.phase != tekken_force::Phase::Fight ||
             !SolidBody(base,player) || !SolidBody(base,fighter) ||
             GRead8(base,player+kPosture) >= kFirstDownedPosture ||
             GRead8(base,fighter+kPosture) >= kFirstDownedPosture) return false;
@@ -4193,7 +4203,19 @@ PPC_FUNC(sub_82314EA0)
         }
         return;
     }
-    if (!IsEnemy(base,fighter) || !LoadedCombot(base, fighter)) return;
+    if (!IsEnemy(base,fighter)) return;
+    if (!LoadedCombot(base, fighter))
+    {
+        if (!g_fullRoster || !g_stage.Boss() || fighter != EnemyPartner(base) || !ctx.r3.u32) return;
+        const auto name = MoveName(base,ctx.r3.u32);
+        if (!tekken_force::AutomaticRunAttack(name)) return;
+        const auto moveset = GRead32(base,fighter+136);
+        if (!moveset) return;
+        if (std::getenv("TTT2_TF_DIAG"))
+            std::fprintf(stderr,"[tf-run-guard] tick=%llu blocked=%s\n",(unsigned long long)g_cameraTick,name);
+        ctx.r3.u32 = GRead32(base,moveset+416) + GRead16(base,moveset+138) * 112;
+        return;
+    }
     const uint32_t table = GRead32(base, GRead32(base, fighter + 136) + 416);
     // Native running can branch into an automatic tackle/chop without an attack input.
     // Entrance animations must never bypass the arena's exclusive attack turn.
