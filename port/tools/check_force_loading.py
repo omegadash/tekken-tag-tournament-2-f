@@ -8,10 +8,15 @@ from pathlib import Path
 import re
 
 
-def check(path, transfer):
+LEVELS = ("easy", "normal", "hard", "very-hard")
+
+
+def check(path, transfer, difficulty=None):
     arenas = [(46, 0), (15, 4600)] if transfer else [(46, 0)]
     index = 0
     fighter = None
+    chosen = None
+    verified_pace = False
     state = "waiting"
     with path.open(encoding="utf-8", errors="replace") as stream:
         for number, line in enumerate(stream, 1):
@@ -22,7 +27,12 @@ def check(path, transfer):
             arena, score = arenas[index]
             require("[tf-select] gave up" not in line and "return to select timed out" not in line,
                     "selection timed out")
+            if difficulty is not None and "[tf-select] difficulty=" in line:
+                require(chosen is None and index == 0, "unexpected second difficulty prompt")
+                chosen = int(line.split("difficulty=")[1])
+                require(chosen == LEVELS.index(difficulty), "wrong difficulty confirmed")
             if "[tf-select] boss=" in line:
+                require(difficulty is None or chosen is not None, "roster drawn before confirmation")
                 require(state == "waiting", "unexpected second draw")
                 state = "confirmed"
                 continue
@@ -48,7 +58,12 @@ def check(path, transfer):
                 require(fighter is None or fighter == player, "fighter changed during transfer")
                 fighter = player
                 state = "spawn"
+                verified_pace = False
+            if difficulty is not None and "[tf-pace]" in line:
+                require(state == "spawn" and f"level={chosen} " in line, "run difficulty changed")
+                verified_pace = True
             if state == "spawn" and "[tf-stage]" in line:
+                require(difficulty is None or verified_pace, "missing difficulty at spawn")
                 require("wave=1 phase=0 active=9 spawn=9 ko=0 " in line, "missing opening pair")
                 print(f"PASS arena {arena}, player {fighter}, score {score}, two active enemies")
                 index += 1
@@ -62,5 +77,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--transfer", action="store_true")
+    parser.add_argument("--difficulty", choices=LEVELS)
     args = parser.parse_args()
-    check(args.log, args.transfer)
+    check(args.log, args.transfer, args.difficulty)

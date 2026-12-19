@@ -16,6 +16,8 @@ void TekkenForceBlankScreen(bool on, bool loading = false);          // tekken_f
 void TekkenForcePublishOverlay(uint8_t* base); // tekken_force.cpp
 int TekkenForceContinue(uint8_t* base);
 void TekkenForceNewRun(int arena);
+void TekkenForceSetDifficulty(tekken_force::Difficulty level);
+uint16_t TekkenForceMenuButtons();
 
 namespace online2v2 {
 uint32_t SelectCursor(int side);
@@ -64,8 +66,10 @@ int GridCell(uint8_t* base, uint32_t grid, uint32_t field, int value)
     return -1;
 }
 
-enum Phase { kOff, kWindow, kUser, kRoster, kStage, kDone, kGaveUp };
+enum Phase { kOff, kWindow, kUser, kDifficulty, kRoster, kStage, kDone, kGaveUp };
 Phase g_phase = kOff;
+tekken_force::DifficultyMenu g_menu;
+std::atomic<int> g_choice{-1};
 std::atomic<bool> g_pickingRoster{false};
 enum class Transfer { Idle, OpenMenu, Confirm, WaitSelect, Pick };
 Transfer g_transfer = Transfer::Idle;
@@ -109,7 +113,8 @@ void PressTag(uint16_t toward)
 void SetPhase(Phase p)
 {
     g_phase = p;
-    g_pickingRoster.store(p >= kRoster && p < kDone, std::memory_order_relaxed);
+    if (p != kDifficulty) g_choice.store(-1);
+    g_pickingRoster.store(p >= kDifficulty && p < kDone, std::memory_order_relaxed);
     g_phaseAt = Ms();
     g_tagStep = 0;
     if (Diag()) std::fprintf(stderr, "[tf-select] phase %d\n", int(p));
@@ -207,6 +212,7 @@ bool RegisterRoster(PPCContext& ctx, uint8_t* base, uint32_t player, uint32_t cp
 }
 }
 
+int TekkenForceDifficultyChoice() { return g_choice.load(); }
 bool TekkenForceTransitioning() { return g_transferring.load(); }
 bool TekkenForcePickingRoster() { return TekkenForceTransitioning() || g_pickingRoster.load(std::memory_order_relaxed); }
 unsigned TekkenForceBossCostume() { return g_costume; }
@@ -317,9 +323,28 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
         if (GRead32(base, s0 + kPicks) >= 1)
         {
             TekkenForceBlankScreen(true, true);
+            if (g_transfer == Transfer::Pick)
+            {
+                RollBoss(base, GRead32(base, c + 76));
+                SetPhase(kRoster);
+            }
+            else
+            {
+                g_menu = {};
+                SetPhase(kDifficulty);
+                g_choice.store(int(g_menu.selected));
+            }
+        }
+        break;
+    case kDifficulty:
+        if (g_menu.Sample(TekkenForceMenuButtons()))
+        {
+            TekkenForceSetDifficulty(g_menu.selected);
+            if (Diag()) std::fprintf(stderr, "[tf-select] difficulty=%u\n", unsigned(g_menu.selected));
             RollBoss(base, GRead32(base, c + 76));
             SetPhase(kRoster);
         }
+        else g_choice.store(int(g_menu.selected));
         break;
     case kRoster:
         if (RegisterRoster(ctx, base, s0, s1)) SetPhase(kStage);

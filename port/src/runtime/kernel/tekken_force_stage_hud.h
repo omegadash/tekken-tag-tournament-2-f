@@ -44,6 +44,7 @@ struct StageHud
     std::string boss;
     int arena = Stage::tulip;
     bool loading = false;
+    int difficultyChoice = -1;
     bool pickup = false;
     float pickupX = 0, pickupY = 0;
     bool marked = false;
@@ -54,7 +55,8 @@ struct StageHud
     bool SameArtwork(const StageHud& other) const
     {
         return wave == other.wave && defeated == other.defeated && score == other.score &&
-               phase == other.phase && boss == other.boss && arena == other.arena && loading == other.loading;
+               phase == other.phase && boss == other.boss && arena == other.arena && loading == other.loading &&
+               difficultyChoice == other.difficultyChoice;
     }
 
     static StageHud Loading(const Run& run)

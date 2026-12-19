@@ -64,9 +64,9 @@ Jun reached wave four in shortLaunchGrip10. The saved tests cover the late chang
 
 After one fighter confirmation, register two Combots and the boss directly. Practice supplies the third Combot. Skip automated enemy picks and their sounds. Keep the player confirmation and normal game audio. Show an animated stage and entry-score panel until gameplay. Check both stages, cancellation, timeout recovery, the first wave, the boss draw and retained fighter. Keep stock modes unchanged.
 
-### M13.2 · Enemy difficulty
+### M13.2 · Enemy difficulty · implemented
 
-Offer Easy, Normal, Hard and Very Hard after fighter confirmation. Default to Normal with Grip14 timing. Tune approach, decision intervals and recovery while preserving native hit detection, damage and one attack owner. Keep the chosen setting through stage transfers and retries. Compare the same Tulip opening and check for fair recovery windows.
+After fighter confirmation, use the D-pad or left stick to choose Easy, Normal, Hard or Very Hard. Release the direction and press A to confirm. Normal preserves Grip14 timing. The other levels adjust approach, opening delay, handoff pause, windup and recovery. All keep native hit detection, damage and one attack owner. Miguel on Tulip opened and retried on all four levels. Host tests cover stage transfer. Check boss recovery on a physical controller and repeat a full campaign.
 
 ### M13.3 · Force pause menu
 

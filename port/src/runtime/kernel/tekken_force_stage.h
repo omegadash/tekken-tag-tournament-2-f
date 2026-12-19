@@ -1,4 +1,5 @@
 #pragma once
+#include "tekken_force_difficulty.h"
 #include <array>
 #include <cstdint>
 #include <string_view>
@@ -108,6 +109,7 @@ struct Run
     int arena = Stage::tulip;
     unsigned entryScore = 0;
     uint32_t carriedLife = 0;
+    Difficulty difficulty = Difficulty::Normal;
 
     bool Advance(const Stage& stage, uint32_t life)
     {

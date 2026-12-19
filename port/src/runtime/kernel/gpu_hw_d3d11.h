@@ -3059,7 +3059,7 @@ private:
                             + float3(.013,.09,.14) * band * band * (.86 + .14 * ribs);
                         float sweep = saturate(1 - abs(x - srcSize.x) * 6);
                         color += float3(.01,.07,.09) * sweep * band;
-                        if (abs(uv.y - .648) < .003 && abs(x - .54) < .18)
+                        if (srcSize.y == 0 && abs(uv.y - .648) < .003 && abs(x - .54) < .18)
                             color = float3(.07,.24,.32) + float3(.28,.65,.68) * sweep;
                         return float4(color,1);
                     })", "Force loading");
@@ -3070,6 +3070,7 @@ private:
             cb.dstH = pictureArea_.Height;
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
+            cb.srcH = hud.difficultyChoice >= 0 ? 1.f : 0.f;
             cb.srcW = .54f - .34f * std::cos(float(ms % 2400) * .002617994f);
             PostPass(backRtv_.Get(), pictureArea_, loadingPs_.Get(), nullptr, cb);
         }
@@ -3116,7 +3117,8 @@ private:
             strip(990, 262, 212, 128, 80);
             if (hud.progress) strip(1001, 342, hud.progress*1.8f, 4, 20, 456);
         }
-        if (hud.loading || hud.phase == Phase::Clear || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);
+        if (hud.difficultyChoice >= 0) strip(256, 216, 768, 288, 0);
+        else if (hud.loading || hud.phase == Phase::Clear || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     }
     std::chrono::steady_clock::time_point fpsSince_{};

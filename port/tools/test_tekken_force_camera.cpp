@@ -5,8 +5,44 @@
 #include <cmath>
 #include <cstdio>
 
+static void TestDifficulty()
+{
+    using namespace tekken_force;
+    DifficultyMenu menu;
+    assert(!menu.Sample(0x1000) && menu.selected == Difficulty::Normal);
+    assert(!menu.Sample(0) && !menu.Sample(4) && menu.selected == Difficulty::Easy);
+    assert(!menu.Sample(4) && menu.selected == Difficulty::Easy);
+    assert(!menu.Sample(0) && !menu.Sample(1) && menu.selected == Difficulty::VeryHard);
+    assert(!menu.Sample(0) && !menu.Sample(2) && menu.selected == Difficulty::Easy);
+    assert(!menu.Sample(0) && !menu.Sample(8) && menu.selected == Difficulty::Normal);
+    assert(!menu.Sample(0) && !menu.Sample(0x1008) && !menu.Sample(0x1000));
+    assert(!menu.Sample(0) && menu.Sample(0x1000) && !menu.Sample(0x1000));
+    for (unsigned wave = 0; wave <= Stage::bossWave; ++wave)
+    {
+        const auto n = Timing(Difficulty::Normal, wave);
+        assert(n.approach == 14.f && n.opening == 45 && n.pause == 24-3*wave);
+        assert(n.windup == 18-wave && n.recovery == 54-5*wave);
+        for (unsigned i = 1; i < 4; ++i)
+        {
+            const auto a = Timing(Difficulty(i-1), wave), b = Timing(Difficulty(i), wave);
+            assert(a.approach < b.approach && a.opening > b.opening && a.pause > b.pause);
+            assert(a.windup > b.windup && a.recovery > b.recovery);
+            assert(b.pause >= 4 && b.windup >= 10 && b.recovery >= 22);
+        }
+    }
+    auto panel = StageHud::Loading({});
+    auto choice = panel;
+    for (int i = 0; i < 4; ++i)
+    {
+        choice.difficultyChoice = i;
+        assert(!panel.SameArtwork(choice));
+        panel = choice;
+    }
+}
+
 int main()
 {
+    TestDifficulty();
     using tekken_force::StandingMoveFloor;
     assert(StandingMoveFloor(true,false,1,true,false));
     assert(!StandingMoveFloor(false,false,1,true,false)); // GO or free movement
@@ -121,6 +157,8 @@ int main()
         assert(PickupLife((101u<<16)+1,full,550)==(131u<<16)+1);
         assert(PickupLife(160u<<16,full,0)==full);
         tekken_force::Run run;
+        assert(run.difficulty == tekken_force::Difficulty::Normal);
+        run.difficulty = tekken_force::Difficulty::VeryHard;
         Stage next;
         assert(!run.Advance(next, full) && !run.Advance(simultaneous, full));
         assert(!run.Advance(stage, 0));
@@ -146,6 +184,7 @@ int main()
         assert(next.phase == Phase::Clear && next.score == 9200 && !next.CanContinue());
         assert(!StageHud::From(stage, 0, "").SameArtwork(StageHud::From(next, 0, "")));
         assert(run.Enter(next, full) == full && next.score == 4600 && next.defeated == 0);
+        assert(run.difficulty == tekken_force::Difficulty::VeryHard);
         run = {};
         assert(run.Advance(stage, 165u << 16));
         assert(run.Enter(next, full) == full && next.score == 4600);

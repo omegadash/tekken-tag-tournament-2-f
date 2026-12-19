@@ -30,6 +30,9 @@ void DiagNameThread(const wchar_t* name);   // kernel_thread.cpp (TEST ONLY)
 #include <Xinput.h>
 
 bool TekkenForcePickingRoster();
+// Sample the local pad before masking it from native character select.
+static std::atomic<uint16_t> forceMenuPad{0};
+uint16_t TekkenForceMenuButtons() { return forceMenuPad.load(std::memory_order_relaxed); }
 // The online 2v2 controller code's names for the XInput structures.
 using XboxPadState = XINPUT_STATE;
 using XboxPadData = XINPUT_GAMEPAD;
@@ -1105,6 +1108,13 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
             else
             {
                 // A held direction or repeated confirm must not override the hidden boss or stage pick.
+                const auto& pad = state.Gamepad;
+                uint16_t menu = pad.wButtons;
+                if (pad.sThumbLX < -16000) menu |= XINPUT_GAMEPAD_DPAD_LEFT;
+                if (pad.sThumbLX >  16000) menu |= XINPUT_GAMEPAD_DPAD_RIGHT;
+                if (pad.sThumbLY < -16000) menu |= XINPUT_GAMEPAD_DPAD_DOWN;
+                if (pad.sThumbLY >  16000) menu |= XINPUT_GAMEPAD_DPAD_UP;
+                forceMenuPad.store(menu, std::memory_order_relaxed);
                 if (TekkenForcePickingRoster()) state.Gamepad = XboxPadData{};
                 state.Gamepad.wButtons |= SynthButtons(0, elapsedMs);
             }

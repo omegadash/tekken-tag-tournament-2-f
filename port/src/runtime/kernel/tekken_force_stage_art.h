@@ -82,6 +82,38 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.ScaleTransform(float(scale), float(scale));
     wchar_t value[32];
+    if (hud.difficultyChoice >= 0)
+    {
+        constexpr const wchar_t* names[] = {L"EASY", L"NORMAL", L"HARD", L"VERY HARD"};
+        constexpr const wchar_t* hints[] = {
+            L"Slower approaches and longer openings",
+            L"Standard attack timing and recovery",
+            L"Faster approaches and shorter openings",
+            L"Quick attacks with little time between them"
+        };
+        Label(g, L"TEKKEN FORCE", 384, 20, 280, 15, gold);
+        Label(g, L"ENEMY DIFFICULTY", 384, 68, 610, 39, ice, true);
+        for (int i = 0; i < 4; ++i)
+        {
+            const bool active = hud.difficultyChoice == i;
+            const float x = 113.f + 181.f * i;
+            Plate(g, x-92, 120, 184, 56, active ? gold : ice);
+            if (active)
+            {
+                SolidBrush tint(Color(0x88cb6200));
+                const PointF corners[] = {{x-81,121},{x+90,121},{x+81,174},{x-90,174}};
+                g.FillPolygon(&tint, corners, 4);
+                SolidBrush marker{Color(gold)};
+                const PointF arrow[] = {{x-10,101},{x+10,101},{x,113}};
+                g.FillPolygon(&marker, arrow, 3);
+            }
+            Label(g, names[i], x, 148, 147, active ? 21 : 17, active ? gold : silver);
+        }
+        Label(g, hints[hud.difficultyChoice], 384, 207, 610, 16);
+        Label(g, L"LEFT / RIGHT    SELECT", 292, 259, 250, 13, ice);
+        Label(g, L"A    CONFIRM", 526, 259, 160, 13, gold);
+        return g.GetLastStatus() == Ok;
+    }
     if (hud.loading)
     {
         Plate(g, 52, 97, 664, 115, ice);

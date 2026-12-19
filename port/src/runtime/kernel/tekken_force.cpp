@@ -99,6 +99,7 @@ void TekkenForceBlankScreen(bool on, bool loading = false);
 void TekkenForcePublishOverlay(uint8_t* base);
 
 unsigned TekkenForceBossCostume();
+int TekkenForceDifficultyChoice();
 bool TekkenForceTransitioning();
 
 namespace {
@@ -140,8 +141,7 @@ constexpr float kEnemyRunStep = 42.0f;
 constexpr float kEnemyStrikeRange = 700.0f;
 constexpr float kEnemyApproachGap = 645.0f;
 constexpr unsigned kEnemyStartDelay = 45;
-constexpr unsigned kEnemyWindup = 18;
-constexpr unsigned kEnemyRecovery = 54;
+
 constexpr uint32_t kEnemyStrike = 0x4000u; // TU3's decoded fighter input for Xbox X.
 constexpr uint32_t kAttackButtons = 0xF000u;
 constexpr uint32_t kDirectionButtons = 0x0Fu;
@@ -239,6 +239,11 @@ bool g_spawnPartner = true;
 bool g_fullRoster = false;
 tekken_force::Stage g_stage;
 tekken_force::Run g_run;
+
+tekken_force::EnemyTiming EnemyPace()
+{
+    return tekken_force::Timing(g_run.difficulty, g_stage.wave);
+}
 bool g_continueArmed = false;
 tekken_force::FloorPoint g_pickup{};
 bool g_hasPickup = false;
@@ -406,7 +411,7 @@ void ResetControllers(uint8_t* base)
     g_enemies = {};
     g_attackOwner = -1;
     g_nextAttacker = 0;
-    g_attackPause = kEnemyStartDelay;
+    g_attackPause = EnemyPace().opening;
     g_turnFrames = 0;
     g_target = 0;
     g_focus = {};
@@ -1546,7 +1551,7 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
         g_enemies[g_attackOwner].disengageFrames = 90;
         g_nextAttacker = (unsigned(g_attackOwner) + 1) % kMaxEnemies;
         g_attackOwner = -1;
-        g_attackPause = 24 - 3 * g_stage.wave;
+        g_attackPause = EnemyPace().pause;
     }
     if (g_attackPause) { --g_attackPause; return; }
     if (Defeated(base, player) || GRead8(base, player + kPosture) >= kFirstDownedPosture) return;
@@ -1656,7 +1661,7 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     {
         if (controller.framesLeft && --controller.framesLeft) return;
         controller.phase = EnemyPhase::Recover;
-        controller.framesLeft = kEnemyRecovery - 5 * g_stage.wave;
+        controller.framesLeft = EnemyPace().recovery;
         controller.strikePending = true;
         return;
     }
@@ -1671,7 +1676,7 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
             controller.contact = {};
             controller.basis = {controller.generation,along,GRead32(base,enemy+kLife)};
             controller.phase = EnemyPhase::Windup;
-            controller.framesLeft = kEnemyWindup - g_stage.wave;
+            controller.framesLeft = EnemyPace().windup;
             return;
         }
         controller.contact = {};
@@ -1736,7 +1741,7 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     }
     const float distance = std::hypot(forward, across);
     if (distance < 35.0f) return;
-    const float speed = controller.entering ? kEnemyRunStep : kEnemyStep;
+    const float speed = controller.entering ? kEnemyRunStep : (ownsTurn ? EnemyPace().approach : kEnemyStep);
     const float scale = std::min(1.0f, speed / distance);
     controller.path = {forward * scale, across * scale};
     if (previousBlocks && !controller.entering)
@@ -3126,6 +3131,12 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         if (std::getenv("TTT2_TF_DIAG"))
             std::fprintf(stderr, "[tf-run] arena=%d player=%u score=%u life=%u/%u\n",
                          g_stage.arena, GRead32(base, player + 84), g_stage.score, life >> 16, full >> 16);
+        if (std::getenv("TTT2_TF_DIAG"))
+        {
+            const auto pace = EnemyPace();
+            std::fprintf(stderr, "[tf-pace] level=%u approach=%.1f opening=%u pause=%u windup=%u recovery=%u\n",
+                         unsigned(g_run.difficulty), pace.approach, pace.opening, pace.pause, pace.windup, pace.recovery);
+        }
         spawn = g_stage.active;
         GWrite32(base, enemies[0] + kSolo, 0);
         GWrite32(base, enemies[1] + kSolo, 0);
@@ -3165,7 +3176,7 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
     if (previous != g_stage.phase)
     {
         g_attackOwner = -1;
-        g_attackPause = kEnemyStartDelay;
+        g_attackPause = EnemyPace().opening;
         g_turnFrames = g_nextAttacker = 0;
         g_target = 0;
         g_focus = {};
@@ -3768,6 +3779,11 @@ void TekkenForceBlankScreen(bool on, bool loading)
     g_cover.store(!on || keep ? Cover::None : loading ? Cover::Loading : Cover::Setup, std::memory_order_relaxed);
 }
 
+void TekkenForceSetDifficulty(tekken_force::Difficulty level)
+{
+    g_run.difficulty = level;
+}
+
 void TekkenForceNewRun(int arena)
 {
     g_run = {};
@@ -3804,7 +3820,10 @@ void TekkenForcePublishOverlay(uint8_t* base)
         rects.push_back({ 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f });
     tekken_force::StageHud hud;
     if (cover == Cover::Loading)
+    {
         hud = tekken_force::StageHud::Loading(g_run);
+        hud.difficultyChoice = TekkenForceDifficultyChoice();
+    }
     else if (g_fullRoster && gameplay && !covered)
     {
         char name[24]{};
