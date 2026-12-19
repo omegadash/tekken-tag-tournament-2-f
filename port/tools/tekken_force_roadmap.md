@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 parked at Grip14, M13 implemented, M14 Tulip pair in progress.** Finish the gameplay checks below before authoring more encounters. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.2 encounters implemented.** Continue pressure testing with one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -78,7 +78,9 @@ Start opens five Force actions. Use up or down and A to select. Retry Run starts
 
 **First encounter.** Tulip wave one starts with the left Combot. The right Combot enters 72 simulation ticks later. The stage plan keeps this timer separate from KO replacements and gates. The Normal idle replay recorded four lead-to-support handoffs at 24 ticks after recovery. Retry restarts the timer. The opening pays 200 points. Keep single attack ownership while measuring pressure. See handover/START-HERE.md for tests and limitations.
 
-At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Make Stage and UpdateStage encounter data configurable. Author staggered pairs, rear entries, opposing flanks and replacements. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
+**M14.2.** Both arenas add a rear arrival at +90 ticks in wave two, opposing flanks in wave three and a rear pair in wave four. Waves three and four each replace the first removed slot from the opposite side after 42 ticks. Keep one attack owner. See handover/M14.2-Encounters.zip for the test route and limitations.
+
+At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Maintain the timed entries and KO replacements in Stage and UpdateStage. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 
 **Exit.** Repeat 13 Combot removals and a boss per arena without starvation, recurring unseen damage, permanent wake-up pressure or duplicate payouts. Show one clean miss, a depth dodge and an eligible multi-victim exchange.
 

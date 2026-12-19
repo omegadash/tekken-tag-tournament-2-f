@@ -3211,7 +3211,7 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         g_bodyMotion[i + 1] = {};
         const float projection = std::max(0.5f, ReadFloat(base, RenderCamera(base) + kProjectionOffset));
         const float offscreen = tekken_force::kCameraBaseDistance * g_camera.pullback / projection + 2600.f;
-        const auto entry = tekken_force::Stage::entries[i];
+        const auto entry = g_stage.EntryFor(i);
         ActivateEnemy(ctx, base, enemy, player,
                       along + entry.side * (offscreen + entry.extraDistance), entry.depth);
         const unsigned hp = g_stage.Boss() ? 300 : 90 + 25 * g_stage.wave;
@@ -3272,7 +3272,7 @@ void TraceGameplay(uint8_t* base, int x, int z)
         R"("hp":%u,"motion":"%s","axes":[%d,%d],"rb":%d,"request":[%.2f,%.2f],"accepted":[%.2f,%.2f],)"
         R"("root":[%.2f,%.2f],"visible":[%.2f,%.2f],"poseTick":%llu,"move":%u,"frame":%u,)"
         R"("free":%d,"pin":%d,"pending":%d,"committed":%d,"basis":%.4f,"commitGen":%u,)"
-        R"("canWalk":%d,"entryTicks":%u,"pendingSlots":%u,"turnDelay":%u,"playerInFrame":%d,"down":%d,)"
+        R"("canWalk":%d,"entryTicks":%u,"pendingSlots":%u,"replacement":%u,"replacementTicks":%u,"turnDelay":%u,"playerInFrame":%d,"down":%d,)"
         R"("facing":%.4f,"target":%d,"generation":%u,"owner":%d,"camera":%d,"velocity":%.3f,"enemies":[)",
         (unsigned long long)last,g_stage.arena,g_stage.wave+1,int(g_stage.phase),g_stage.score,
         g_stage.gate-StageAlong(base,p),GRead32(base,p+kLife)>>16,motion,x,z,int(g_rbEvent),
@@ -3280,7 +3280,8 @@ void TraceGameplay(uint8_t* base, int x, int z)
         body.lastVisible.x,body.lastVisible.z,(unsigned long long)body.visibleTick,
         GRead32(base,p+280),GRead32(base,p+212),int(g_controls.freeMovement),int(g_focus.pinned),int(g_focus.pending),
         int(g_commit.active),g_commit.angle,g_commit.target.generation,
-        int(CanWalk(base,p)),g_stage.entryTicks,g_stage.pending,g_attackPause,int(TorsoInFrame(base,p)),
+        int(CanWalk(base,p)),g_stage.entryTicks,g_stage.pending,g_stage.replacement,g_stage.replacementTicks,
+        g_attackPause,int(TorsoInFrame(base,p)),
         int(GRead8(base,p+kPosture) >= kFirstDownedPosture),ReadFloat(base,p+184),target,
         target<0 ? 0 : g_enemies[target].generation,g_attackOwner,int(camera.mode),camera.velocity);
     for (unsigned i=0; i<enemies.size(); ++i)

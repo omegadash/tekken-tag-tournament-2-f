@@ -1,23 +1,38 @@
-# Tekken Force M14 · Tulip staggered pair
+# Tekken Force M14.2 · Rear entries, flanks and replacements
 
 ## Resume
 
-Use tekken-force-m14-tulip, based on M13.3 at 194b405. Check Git status before editing. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Preserve prior tested builds and profiles. Use a separate build directory. Every commit needs an updated documentation ZIP and verified private recovery archive. Keep logs, game data, builds, profiles, captures and private history local. Do not push or merge without authorization.
+Use tekken-force-m14-encounters, based on M14.1 at 500f35c. Check Git status before editing. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Keep the tested builds and profiles intact. Use a separate build directory. Include a fresh documentation ZIP and verify the private recovery archive for every commit. Keep logs, game data, builds, profiles, captures and private history local. Do not push or merge without authorization.
 
-## Encounter
+## Encounters
 
-Tulip wave one opens with slot 0 from the left. Slot 3 enters from the right at depth -650 mm after 72 simulation ticks. The delay starts again on retry. During the wait, slot 3 has no gauge, target eligibility or attack turn. An early KO cannot open the gate before the queued fighter is removed. The pair pays 200 points. Stage two retains simultaneous entry. Later waves, three active slots, replacements, solo boss, rewards, normal attack timing and one attack owner remain unchanged.
+Both arenas use the same middle waves. Rear means behind rightward GO travel even if the player turns around. Depth is measured from the stage centre in millimetres.
 
-Stage::Plan selects an opening mask, delayed mask, delay and KO replacement count. Stage::entries supplies side, depth and extra approach distance. UpdateStage activates only the returned slots. The trace role records entry, support, approach, windup, strike, recovery and disengagement.
+| Wave | Entry | KOs | Stage points so far |
+|---|---|---:|---:|
+| 1 | Tulip left lead then right partner at +72 ticks. Both start together in arena 15. | 2 | 200 |
+| 2 | Two from the right, then one from the left at +90 ticks. | 3 | 800 |
+| 3 | Opposing flanks at depths -800 and +800. The centre runner starts 1,700 mm farther right. One replacement. | 4 | 2,000 |
+| 4 | Two from the rear at depths +700 and -700, one from the front. One replacement. | 4 | 3,600 |
+| 5 | Solo boss in slot 1. | 1 | 4,600 |
 
-## Tests
+Stage::Tick starts the replacement countdown when the first KO removal finishes. After 42 simulation ticks the same slot returns with a fresh generation from the opposite side of its original entry. Stage::EntryFor selects the lane. Waiting slots cannot attack or be selected. GO waits for all entries and removals. The cap stays at three live opponents and a single attack owner.
 
-Both host suites passed. Coverage includes the 72-tick boundary, early KO, stale removal, loss on arrival, retries, subsequent waves and the 9,200-point two-stage host route.
+## Verification
 
-Two Normal Miguel replays and their retries showed slot 3 entering at tick 72 and supporting at tick 164. All four idle lead-to-support handoffs took 24 ticks after recovery. RB selected slot 3 on retry. Both clears paid 200 points and reached wave two with three active enemies. In the pressure test, stepping toward attacks produced six HP drops, plus one more during the retry. Both projected torsos were in frame at each drop. The six completed windows from first walkable sample after damage to the next strike command measured 100 to 154 ticks. No knockdowns occurred, so wake-up pressure remains unverified. Pass --require-damage to the pair checker for this test.
+Both host suites passed. Tests cover each replacement slot in each layout, simultaneous removals, stale KO flags, loss, reset, gate timing and the full scoring route.
 
-Enable TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and TTT2_TF_GAMEPLAY_TRACE with a fresh private path. Select Miguel on Normal. Wait for several turns, retry the stage, test RB, defeat the pair and advance. Run python port/tools/check_force_loading.py LOG --difficulty normal and python port/tools/check_force_pair.py TRACE from the repository root. Read the tf-turn events for release reasons. Projected torso position estimates framing. The most recent strike identifies a likely attacker. This does not establish exact contact or visual occlusion.
+A single Easy replay with fighter 42 cleared both arenas at 9,200 points and 113 HP. Loading and encounter checks passed. Each arena paid for 13 Combots and a solo boss. Both rear arrivals took 90 ticks. All four replacements reused slot 3 after 42 ticks and came from the left. Slots 0 and 2 were tested as replacements in host tests only. All 13 strike or follow-up samples belonged to one attack owner per tick. Both projected torsos were in frame for all nine HP drops. No knockdowns occurred, leaving wake-up pressure unverified.
+
+For a continuous replay, enable TTT2_TF_DIAG=1 and TTT2_TF_SELDIAG=1. Set TTT2_TF_GAMEPLAY_TRACE to a fresh private file. Select Easy and clear both arenas without retries. From the repository root run the following commands with the private paths substituted.
+
+```
+python port/tools/check_force_loading.py LOG --transfer --difficulty easy
+python port/tools/check_force_encounters.py TRACE
+```
+
+The checker uses the latest strike command and projected torso positions to flag possible unseen damage. It cannot establish exact contact or occlusion. See M14-Tulip-Pair.zip for the earlier Normal opening and retry procedure.
 
 ## Remaining M14 work
 
-Continue measuring wake-up and offscreen pressure with other fighters and controller inputs. Check a clean miss, a depth dodge and an eligible multi-target exchange. Rear entries, opposing flanks, replacement variations and full two-arena gameplay acceptance remain open. Keep one attack owner until the fairness checks support changing it. Retain earlier manual checks from the M13 handovers.
+Repeat under pressure on Normal and higher difficulties. Measure wake-up windows, support approach and handoffs with other fighters. Check a clean miss, depth dodge and eligible multi-target exchange. Review gauge order and camera framing by eye. Keep concurrent attacks disabled. Retain earlier manual checks from the M13 handovers.

@@ -182,8 +182,30 @@ int main()
     {
         assert(stage.wave == wave && !stage.Active(Stage::bossSlot));
         assert(stage.Tick(0, 2, false) == 0); // inactive boss cannot count
+        if (wave == 1)
+        {
+            assert(stage.active == 12 && stage.entryTicks == 89);
+            assert(stage.EntryFor(2).side > 0 && stage.EntryFor(3).side > 0);
+            for (int i = 1; i < 89; ++i) assert(!stage.Tick(0, 1, false));
+            assert(stage.Tick(0, 1, false) == 1 && stage.EntryFor(0).side < 0);
+        }
         if (wave >= 2)
         {
+            assert(stage.EntryFor(0).side < 0 && stage.EntryFor(3).side > 0);
+            assert((stage.EntryFor(2).side < 0) == (wave == 3));
+            for (unsigned slot : {0u, 2u, 3u})
+            {
+                Stage copy = stage;
+                unsigned bit = 1u << slot;
+                assert(!copy.Tick(0, bit, false) && !copy.Active(slot));
+                assert(copy.replacement == bit && copy.replacementTicks == 42);
+                for (int i = 1; i < 42; ++i) assert(!copy.Tick(0, bit, false));
+                assert(copy.Tick(0, bit, false) == bit && copy.Active(slot));
+                assert(copy.EntryFor(slot).side == -stage.EntryFor(slot).side);
+                assert(copy.defeated == stage.defeated + 1);
+            }
+            assert(!stage.Tick(0, 1, false));
+            for (int i = 1; i < 42; ++i) assert(!stage.Tick(0, 0, false));
             assert(stage.Tick(0, 1, false) == 1);
             assert(stage.remaining == 0 && stage.active == 13);
         }
@@ -197,7 +219,7 @@ int main()
         assert(StageHud::From(stage, 4000, "").progress == 100);
         assert(stage.Tick(-3000, 15, false) == 0);
         assert(stage.Tick(3499, 0, false) == 0);
-        assert(stage.Tick(3500, 0, false) == (wave == 3 ? 2u : 13u));
+        assert(stage.Tick(3500, 0, false) == (wave == 3 ? 2u : wave == 0 ? 12u : 13u));
     }
     assert(stage.Boss() && stage.defeated == 13);
     auto panel = StageHud::From(stage, 5000, "Eddy Gordo");
@@ -243,7 +265,9 @@ int main()
         assert(run.Enter(next, full) == full && next.score == 4600 && next.active == 9);
         for (int wave = 0; wave < 4; ++wave)
         {
-            if (next.remaining) next.Tick(0, 1, false);
+            next.Tick(0, next.active, false);
+            for (int i = 0; i < 90 && next.phase == Phase::Fight; ++i)
+                next.Tick(0, 0, false);
             next.Tick(0, next.active, false);
             next.Tick(4500, 0, false);
         }
@@ -287,6 +311,12 @@ int main()
     stage.wave = 2;
     stage.Begin();
     // Simultaneous removals only consume the one queued reinforcement.
+    assert(!stage.Tick(0, 13, false) && !stage.active && stage.phase == Phase::Fight);
+    Stage interrupted = stage;
+    assert(!interrupted.Tick(0, 0, true) && interrupted.phase == Phase::Lost);
+    interrupted.Begin();
+    assert(!interrupted.replacement && !interrupted.replacementTicks);
+    for (int i = 1; i < 42; ++i) assert(!stage.Tick(0, 13, false));
     assert(stage.Tick(0, 13, false) == 1 && stage.active == 1);
     assert(stage.defeated == 3 && stage.dropSlot == 3 && stage.score == 900);
     assert(stage.Tick(0, 12, false) == 0 && stage.defeated == 3);

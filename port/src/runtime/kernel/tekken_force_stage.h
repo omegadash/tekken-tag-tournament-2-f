@@ -43,7 +43,7 @@ struct Stage
     };
     static constexpr WavePlan tulipPair{0b0001, 0b1000, 72, 0};
     static constexpr std::array<WavePlan,5> waves{{
-        {0b1001, 0, 0, 0}, {0b1101, 0, 0, 0}, {0b1101, 0, 0, 1},
+        {0b1001, 0, 0, 0}, {0b1100, 0b0001, 90, 0}, {0b1101, 0, 0, 1},
         {0b1101, 0, 0, 1}, {0b0010, 0, 0, 0}
     }};
     struct Entry { float side, depth, extraDistance; };
@@ -51,10 +51,26 @@ struct Stage
         {-1, 0, 0}, {1, 0, 0}, {1, 800, 1400}, {1, -650, 0}
     }};
     WavePlan Plan() const { return arena == tulip && wave == 0 ? tulipPair : waves[wave]; }
+    static constexpr unsigned replacementDelay = 42;
+    Entry EntryFor(unsigned i) const
+    {
+        // Rear is behind rightward GO travel, independent of aim or facing.
+        static constexpr std::array<Entry,4> flanks{{
+            {-1, -800, 0}, {1, 0, 0}, {1, 0, 1700}, {1, 800, 0}
+        }};
+        static constexpr std::array<Entry,4> rearPair{{
+            {-1, 700, 0}, {1, 0, 0}, {-1, -700, 1400}, {1, 0, 0}
+        }};
+        Entry e = wave == 2 ? flanks[i] : wave == 3 ? rearPair[i] : entries[i];
+        if (replacement & (1u << i))
+            e = {-e.side, e.depth == 0 ? -800.f : -e.depth, 1100};
+        return e;
+    }
     static constexpr float travel = 4500.f;
     unsigned wave = 0;
     unsigned remaining = 0; // KO replacements only.
     unsigned pending = 0, entryTicks = 0;
+    unsigned replacement = 0, replacementTicks = 0;
     unsigned active = 0;
     unsigned defeated = 0;
     unsigned score = 0;
@@ -78,6 +94,7 @@ struct Stage
         pending = plan.delayed;
         entryTicks = plan.delayTicks;
         remaining = plan.replacements;
+        replacement = replacementTicks = 0;
     }
 
     // Return slots to spawn. A KO counts only once its removal finishes.
@@ -96,7 +113,9 @@ struct Stage
             Begin();
             return active;
         }
-        unsigned spawn = 0;
+        // Start counting on the tick after removal. Keep the slot hidden
+        // until all old KO flags have been processed on its return tick.
+        unsigned spawn = replacementTicks && --replacementTicks == 0 ? replacement : 0;
         for (unsigned i = 0; i < 4; ++i)
         {
             const unsigned bit = 1u << i;
@@ -107,19 +126,20 @@ struct Stage
             if (remaining)
             {
                 --remaining;
-                spawn |= bit;
+                replacement = bit;
+                replacementTicks = replacementDelay;
             }
-            else active &= ~bit;
+            active &= ~bit;
         }
         // Publish after removals so an inactive model's stale KO cannot
         // count on the same tick it enters. A fast KO must not skip the pair.
         if (pending && (!entryTicks || --entryTicks == 0))
         {
-            active |= pending;
             spawn |= pending;
             pending = 0;
         }
-        if (!active && !pending)
+        active |= spawn;
+        if (!active && !pending && !replacementTicks)
         {
             phase = Boss() ? Phase::Clear : Phase::Advance;
             gate = along + travel;
