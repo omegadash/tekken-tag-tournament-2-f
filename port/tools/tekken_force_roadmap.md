@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.3 pressure checks in progress.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.4 late pressure review open.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -81,6 +81,8 @@ Start opens five Force actions. Use up or down and A to select. Retry Run starts
 **M14.2.** Both arenas add a rear arrival at +90 ticks in wave two, opposing flanks in wave three and a rear pair in wave four. Waves three and four each replace the first removed slot from the opposite side after 42 ticks. Keep one attack owner. See handover/M14.2-Encounters.zip for the test route and limitations.
 
 **M14.3.** Hard and Very Hard Tulip tests recorded eight confirmed floor recoveries. No strike command or damage preceded restored movement after floor contact. One Very Hard windup began early. The shortest observed interval from walking availability to a strike was 14 ticks. The extra red Combot now requests a fall once and retires a stalled KO pose promptly. See handover/M14.3-Pressure.zip for the replay scope and remaining checks.
+
+**M14.4.** A Hard replay cleared both arenas after one retry. In separate trials one post-entry enemy remained outside the frame for 1,736 ticks in a Normal boss fight and 1,582 ticks in Very Hard wave four. No offscreen attacker was confirmed. The Hard audit flagged a Miguel strike eight ticks before walking returned, an ambiguous recovery during attacks and three unexplained 40 HP drops in boss fights. See handover/M14.4-Late-Pressure.zip before changing attack timing. Keep concurrent attacks disabled.
 
 At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Maintain the timed entries and KO replacements in Stage and UpdateStage. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 

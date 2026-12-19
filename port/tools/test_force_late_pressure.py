@@ -1,0 +1,48 @@
+"""Synthetic regression cases for the late-wave gameplay audit."""
+import unittest
+from check_force_late_pressure import measure
+
+
+def sample(tick, *, hidden=(), entering=(), generation=1, strike=False,
+           posture=3, walk=True, hp=100, owner=0):
+    return dict(tick=tick, posture=posture, down=posture >= 12, canWalk=walk,
+                hp=hp, playerInFrame=hp > 0, owner=owner,
+                enemies=[dict(gen=generation, live=True, entry=i in entering,
+                              inFrame=i not in hidden, strike=strike and i == 0, sent=False)
+                         for i in range(2)])
+
+
+class LatePressure(unittest.TestCase):
+    def test_streak_belongs_to_one_generation(self):
+        result = measure([sample(1, hidden=[0], entering=[0]), sample(2, hidden=[0]),
+                          sample(3, hidden=[0, 1]), sample(4, hidden=[1]),
+                          sample(5, hidden=[1], generation=2)])
+        self.assertEqual((result["outside"], result["longest"]), (4, 2))
+
+    def test_hidden_support_and_hidden_attacker(self):
+        for slot in (0, 1):
+            result = measure([sample(1, strike=True), sample(2, hidden=[slot], hp=95)])
+            self.assertEqual(result["drops_with_enemy_outside"], 1)
+            self.assertEqual(bool(result["review"]), slot == 0)
+
+    def test_early_command_is_not_a_successful_wake(self):
+        result = measure([sample(1, posture=12, walk=False),
+                          sample(2, posture=2, walk=False, strike=True),
+                          sample(3), sample(4, strike=True)])
+        self.assertEqual(result["review"], [(2, "strike before walking", 0)])
+        self.assertFalse(result["walk_to_strike"])
+
+    def test_floor_recovery_and_lethal_sample(self):
+        result = measure([sample(1, posture=12, walk=False), sample(2),
+                          sample(3, strike=True), sample(4, hp=0)])
+        self.assertEqual(result["walk_to_strike"], [1])
+        self.assertEqual(result["lethal"], [4])
+        self.assertFalse(result["review"])
+
+    def test_stale_or_unowned_command(self):
+        result = measure([sample(1, strike=True, owner=1), sample(2, generation=2, hp=90)])
+        self.assertEqual(len(result["review"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
