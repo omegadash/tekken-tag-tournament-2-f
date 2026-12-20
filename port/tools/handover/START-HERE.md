@@ -1,42 +1,44 @@
-# Tekken Force M14.7 · Very Hard campaigns
+# Tekken Force M14.8 · Jun interaction checks
 
 ## Resume
 
-Use tekken-force-m147-very-hard based on M14.6 at 948f327. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. M14.7 adds replay checks and documentation. The playable build remains M14.5. Preserve all tested builds and profiles. Keep concurrent attacks disabled. Include an updated documentation ZIP and verify the private recovery archive for every commit. Keep assets, saves, builds, traces, captures and private history local. Do not push or merge without authorization.
+Use tekken-force-m148-contact based on M14.7 at 1590d00. Check Git status and branch first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. These are replay checks on the unchanged M14.5 executable. Preserve all tested builds and profiles. Keep one attack owner. Include an updated documentation ZIP and verify the private recovery archive for each commit. Keep assets, saves, builds, captures, traces and private history local. Do not push or merge without authorization.
 
-## Very Hard campaigns
+## Results
 
-Two isolated copies matched the M14.5 executable byte for byte. Each used separate settings, saves and scripted controller input through the normal character and difficulty screens. No wave, boss or health override was used. Both launch logs confirmed level 3 in both arenas, with 14 ticks of windup and 42 of recovery.
+Four isolated copies matched the tested M14.5 executable byte for byte. Jun (42) entered through character select on Very Hard with scripted controller inputs. Numbers below refer to game ticks in the named replay. All boss draws were automatic.
 
-Both runs cleared on the first attempt with 4,600 points after Tulip and 9,200 at RUN CLEAR. Each arena contained 13 Combots and a solo boss. All 20 waves passed the roster, timing, replacement, gate and payout checks.
+Three campaigns finished at 9,200 points. Run 3 was a focused Tulip reversal test. All 23 unit tests passed. The pressure checks found no non-owner commands, automatic running attacks, strikes during protection or suspected offscreen damage, including the losing attempts.
 
-| Fighter | Tulip boss | Clear HP | Arena 15 start HP | Arena 15 boss | Final HP |
-|---|---|---:|---:|---|---:|
-| Kazuya Mishima (14) | Eddy Gordo (33) | 131 | 161 | Forest Law (47) | 7 |
-| JACK-6 (19) | Armor King (30) | 97 | 127 | Roger Jr. (20) | 95 |
+| Run | Tulip boss and clear HP | Arena 15 boss and clear HP | Arena 15 losses |
+|---|---|---|---|
+| 1 | Miguel, 17 | Kazuya, 18 | None |
+| 2 | Heihachi, 6 | Leo, 171 | Wave four and Leo |
+| 4 | Feng Wei, 18 | Bruce Irvin, 82 | Wave four |
 
-Kazuya lost 9, 16, 11, 10, 13 and 20 HP against Forest Law. All six losses had the boss in frame. JACK-6 took no boss damage in either arena. Neither run contained a 40 HP drop or a live automatic running attack. The run guard logged 236 blocked samples for Kazuya and none for JACK-6. These are samples, not separate attacks.
+The checker identified six damaging wake-up kick ticks against bosses, two reversals, two synchronized throws, two depth cancellations, four clear miss windows and 166 multi-victim damage ticks. Counts are samples across all attempts. A string may score on multiple ticks. Run 1 also passed the red removal check with 11 removals in 7–9 ticks.
 
-| Fighter | Enemy commands | HP drops | Ticks with a post-entry enemy outside frame | Floor recovery to next strike (ticks) | Red removals |
-|---|---:|---:|---:|---|---|
-| Kazuya | 42 | 30 | 996 | 99 | 11 in 7–9 ticks |
-| JACK-6 | 37 | 20 | 398 | 63, 149 | 11 in 9 ticks |
+| Test | Evidence |
+|---|---|
+| Boss floor and clean miss | In run 1 against Miguel, Jun's A+B reduced 300 to 266 HP. Miguel reached posture 12 at 9712 and recovered. At 10060 he struck at about 625 mm. His new move advanced for 45 frames with no contact logged and no HP change on either side. |
+| Wake-up kick | Heihachi put Jun on the floor in run 2 at 12863 and 13340. A during recovery produced native contacts at 12898 and 13369 before walking returned. Heihachi went from 300 to 287 to 274 HP. Jun was protected at both contacts. |
+| Reversal | In run 3 use back relative to the attacker plus X+A during windup. Incoming contacts at 1970 and 2292 each led to 5, 7 and 23 damage to the attacker at +28, +60 and +86 with no player loss. Earlier mistimed attempts took hits. |
+| Throw | In run 1, X+A contacts at 472 and 1278 each led to 93 synchronized frames and a 35 HP loss for the held enemy. A separate attempt at 938 was interrupted. |
+| Depth dodge | In run 2, double taps in opposite depth directions moved the player during windup. At 2555 and 2846 the opponent returned to approach at offsets of −199.53 and +228.63 mm. Neither issued a strike or follow-up and Jun lost no HP in the next 25 ticks. Range also changed. Later steps took hits. |
+| Two victims | In run 1 at 5054 the same attack registered a native contact on slot 3 and a side-view contact on slot 2. Both live opponents lost 28 HP on that tick. The side-view query logged 2,051.8 mm versus 1,060.2 mm for the selected enemy. Both were in frame, but the surrounding captures miss the exact contact frame. Review that reach visually before tuning. |
+| Delayed get-up | Against Feng Wei in run 4, the script waited for posture 12 and did not send a kick during posture 13. Jun remained protected at 81 HP for 2,301 ticks starting at 11671. A direction at 13958 was followed by get-up at 13972. This sample does not measure unattended recovery time. |
 
-All confirmed floor recoveries occurred in arena 15 before the boss. Times start when walking becomes available. The check found no early windup, strike during protection, non-owner command, suspected offscreen damage or stalled red KO. The two routes do not establish boss floor recovery or balance across the roster. All 17 replay unit tests passed. The previous Hard Jun replay still passed with late recovery windows of 49 and 48 ticks.
+## Repeat and limitations
 
-## Repeat
-
-Enable TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and TTT2_TF_GAMEPLAY_TRACE with a fresh private path for each run. Start on Kazuya and JACK-6 in separate runs, select Very Hard and clear both arenas. Keep a different boss draw for each player in each arena. After Tulip, confirm continue. In arena 15 waves three through five, vary jump direction as an enemy approaches 750–790 mm, then tap up on landing. Record the boss names on the HUD and preserve the full logs and traces locally.
+Set TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and TTT2_TF_GAMEPLAY_TRACE to a fresh private path per replay. Use X+A close to the lead, then back+X+A about 140–210 ms into a windup in a separate trial. Double-tap up or down and hold the second press during approach. Use X and Y to cluster opponents, then A+B. Jump as a boss approaches about 780 mm and tap A repeatedly upon landing. Record the HUD and input times. Use a new log and trace for each run.
 
 ```
 python -B -m unittest discover -s port/tools -p "test_force_*.py"
-python port/tools/check_force_very_hard.py --run LOG1 TRACE1 --run LOG2 TRACE2
-python port/tools/check_force_pressure.py TRACE1 --red --wake
-python port/tools/check_force_pressure.py TRACE2 --red --wake
+python port/tools/check_force_interactions.py --run LOG1 TRACE1 --run LOG2 TRACE2 --run LOG3 TRACE3 --run LOG4 TRACE4
 ```
 
-The paired check verifies fighter and boss variety and Very Hard pacing in the logs. It cross-checks opening and clear health against the traces. Keep each trace paired with its original log. Character IDs come from the log. The trace contains no fighter ID. The shared arena checker inspects pressure across attempts and validates completed waves. The separate red KO check expects an uninterrupted trace. The --wake option requires a confirmed floor-to-walk-to-strike sample. A launch alone does not qualify. Framing uses projected torsos and the last strike command. It cannot establish occlusion or identify a native hitbox.
+The checker combines coverage across matched log and trace pairs. It includes failed attempts in pressure review. It uses move timing, contact pairs, live generations and HP changes. Input labels come from the separate controller transcript. The throw and reversal timings are specific to these Jun moves. The clean miss is a diagnostic window. Framing uses projected torsos, which cannot establish occlusion. A depth cancellation does not prove that depth alone caused the miss.
 
-## Remaining checks
+## Remaining work
 
-Keep the Hard Jun campaign and the targeted M14.5 wake-up and boss tests as baselines. Exercise wake-up kicks, reversals, throws, clean misses, depth dodges and eligible multi-target contact before reassessing pressure. Keep the single attack owner.
+Repeat delayed get-up with explicit inputs in both grounded postures. Compare the far side-view contact against separated and clustered targets with a second fighter. Keep concurrent attacks disabled.

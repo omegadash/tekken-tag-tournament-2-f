@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.7 Very Hard campaigns tested on M14.5.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.8 Jun interaction checks on M14.5.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -89,6 +89,8 @@ Start opens five Force actions. Use up or down and A to select. Retry Run starts
 **M14.6.** The Hard transfer from Tulip to arena 15 carried 4,600 points and restored 55 to 85 HP. The second-arena checker separates retries, verifies the M14.5 guard fields and requires a winning late-wave recovery with --wake. See handover/M14.6-Arena-Two.zip for replay results and limitations. Keep single attack ownership.
 
 **M14.7.** Kazuya and JACK-6 played both arenas on Very Hard with four different boss draws. Use check_force_very_hard.py with two --run LOG TRACE pairs. See handover/M14.7-Very-Hard.zip for the results and outstanding contact tests. Keep single attack ownership.
+
+**M14.8.** Very Hard Jun replays cover both sides of a boss knockdown, wake-up kicks, reversals, throws, a clean miss, two depth cancellations and simultaneous damage to two live opponents. Repeat posture 13 recovery and inspect the 2,051.8 mm side-view contact before tuning. Use check_force_interactions.py with matched launch logs and traces. See handover/M14.8-Interactions.zip. Keep one attack owner.
 
 At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Maintain the timed entries and KO replacements in Stage and UpdateStage. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 
