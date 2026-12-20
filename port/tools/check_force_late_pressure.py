@@ -10,7 +10,7 @@ import json
 from itertools import groupby
 from pathlib import Path
 
-from check_force_pair import require
+from check_force_pair import attacker_in_frame, require
 
 
 def measure(rows):
@@ -21,6 +21,7 @@ def measure(rows):
     grounded = early = False
     overlap = attack_returns = 0
     ko_samples = []
+    trades = []
     for r in rows:
         t, enemies = r["tick"], r["enemies"]
         if previous:
@@ -78,11 +79,14 @@ def measure(rows):
                 if not r["hp"]:
                     ko_samples.append(t)
                 player = r if r["hp"] else previous
-                if not player["playerInFrame"] or not enemies[last[0]]["inFrame"]:
+                if not enemies[last[0]]["live"]:
+                    trades.append(t)
+                if not player["playerInFrame"] or not attacker_in_frame(previous, r, last[0]):
                     review.append((t, "possible offscreen hit", last[0]))
         previous = r
     return dict(outside=outside, longest=longest, strikes=strikes, drops=drops,
-                drops_with_enemy_outside=overlap, lethal=ko_samples, floor=ground, attack_returns=attack_returns,
+                drops_with_enemy_outside=overlap, lethal=ko_samples, attacker_ko=trades,
+                floor=ground, attack_returns=attack_returns,
                 walk_to_strike=windows, launch_only=launches, review=review)
 
 

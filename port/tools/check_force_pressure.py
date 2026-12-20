@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
-from check_force_pair import require
+from check_force_pair import attacker_in_frame, require
 
 
 def check(path, wake_test=False, red_test=False):
@@ -13,7 +13,7 @@ def check(path, wake_test=False, red_test=False):
     strikes = drops = downs = 0
     red = {}
     unseen = outside = 0
-    early_windups = 0
+    early_windups = attack_returns = 0
     winding = False
     windows = []
     launch_windows = []
@@ -38,6 +38,11 @@ def check(path, wake_test=False, red_test=False):
                 wake = "down"
             elif wake == "down" and r["canWalk"] and not r["down"]:
                 wake = tick
+            elif (wake == "down" and r.get("wakeProtected") == 0
+                  and r["posture"] == 1 and 0 < r.get("shapes", 0) <= 4):
+                # M14.5 can leave get-up directly into a buffered attack.
+                wake = None
+                attack_returns += 1
             if wake == "down" and not winding and any(e["role"] == "windup" for e in enemies):
                 winding = True
                 early_windups += 1
@@ -61,7 +66,7 @@ def check(path, wake_test=False, red_test=False):
                 i, gen, start = last
                 require(enemies[i]["gen"] == gen and tick - start <= 90,
                         f"{tick} uncertain attacker")
-                require(r["playerInFrame"] and enemies[i]["inFrame"],
+                require(r["playerInFrame"] and attacker_in_frame(prev, r, i),
                         f"{tick} possible offscreen hit by {i}")
             extra = enemies[3]
             if extra["koTicks"]:
@@ -81,6 +86,7 @@ def check(path, wake_test=False, red_test=False):
             prev = r
     print(path.name, "strikes", strikes, "HP drops", drops, "down episodes", downs,
           "outside ticks", unseen, "outside after entry", outside, "early windups", early_windups,
+          "attack returns", attack_returns,
           "walk-to-strike", windows, "launch only", launch_windows, "red removal ticks", list(red.values()))
     require(strikes or red_test, "no pressure samples")
     if wake_test:

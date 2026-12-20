@@ -3,7 +3,7 @@ import argparse
 import json
 from itertools import groupby
 
-from check_force_pair import require
+from check_force_pair import attacker_in_frame, require
 
 
 def check_wave(arena, wave, rows):
@@ -57,7 +57,7 @@ def check_wave(arena, wave, rows):
                 strikes += 1
         if r["hp"] < previous["hp"]:
             hits += 1
-            require(attacker is not None and enemies[attacker]["inFrame"] and
+            require(attacker is not None and attacker_in_frame(previous, r, attacker) and
                     r["playerInFrame"], f"{at} review damage framing")
         previous = r
     require(arrivals.keys() == sides.keys() and len(generations) == expected, f"{label} roster")

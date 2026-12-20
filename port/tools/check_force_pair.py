@@ -17,6 +17,16 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def attacker_in_frame(previous, current, slot):
+    """A simultaneous KO loses its projection even if the hit was visible."""
+    enemy = current["enemies"][slot]
+    if enemy["live"]:
+        return bool(enemy["inFrame"])
+    before = previous["enemies"][slot]
+    return (current["tick"] == previous["tick"] + 1 and enemy.get("hp") == 0
+            and before["live"] and before["gen"] == enemy["gen"] and bool(before["inFrame"]))
+
+
 def openings(path):
     with path.open(encoding="utf-8") as f:
         rows = (json.loads(line) for line in f if line.strip())
@@ -72,7 +82,7 @@ def measure(rows):
                     wake = None
         if r["hp"] < previous["hp"]:
             hit = "stunned"
-            framed = None if last_strike is None else bool(enemies[last_strike]["inFrame"]
+            framed = None if last_strike is None else bool(attacker_in_frame(previous, r, last_strike)
                                                            and r["playerInFrame"])
             damage.append((tick, previous["hp"]-r["hp"], last_strike, framed))
         previous = r

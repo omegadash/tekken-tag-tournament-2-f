@@ -51,6 +51,14 @@ class LatePressure(unittest.TestCase):
         r["enemies"][0].update(autoRunAttack=True, role="windup")
         self.assertEqual(len(measure([r])["review"]), 2)
 
+    def test_trade_requires_visible_same_generation_immediately_before_ko(self):
+        for hidden, generation in [((), 1), ((0,), 1), ((), 2)]:
+            before = sample(1, hidden=hidden, strike=True)
+            hit = sample(2, hp=91, generation=generation)
+            hit["enemies"][0].update(live=False, hp=0, inFrame=False)
+            result = measure([before, hit])
+            self.assertEqual(bool(result["review"]), bool(hidden) or generation != 1)
+
     def test_stale_or_unowned_command(self):
         result = measure([sample(1, strike=True, owner=1), sample(2, generation=2, hp=90)])
         self.assertEqual(len(result["review"]), 2)
