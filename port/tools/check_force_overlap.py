@@ -53,24 +53,8 @@ def decisions(lines, allowance):
     return gates, hits, retained, unlocked
 
 
-def check(log, trace, mode):
-    allowance = MODES[mode]
-    with log.open(encoding="utf-8", errors="replace") as stream:
-        gates, hits, retained, unlocked = decisions(stream, allowance)
-    with trace.open(encoding="utf-8") as stream:
-        rows = [json.loads(line) for line in stream if line.strip()]
-    require(rows and rows[-1]["phase"] == 1 and rows[-1]["score"] == 1200
-            and all(r["wave"] == 3 for r in rows), "expected isolated wave-three clear")
-    stats = pressure(rows)
-    require(not stats["review"], f'pressure review {stats["review"][:5]}')
-    rows_by_tick = {r["tick"]: r for r in rows}
-    counts = retained.copy()
-    for event in audit(log, trace):
-        counts[event["path"]] += 1
-        if event["path"] == "side" and allowance >= 0:
-            key = event["tick"], rows_by_tick[event["tick"]]["enemies"][event["slot"]]["id"]
-            require(key in gates and False in gates[key], "missing allowed query")
-            require(event["projected"] <= allowance + .2, "projected gap exceeds allowance")
+def review_wave(rows, gates, hits, unlocked, counts):
+    """Track repeat contacts only inside this attempt and wave."""
     late = []
     for j, row in enumerate(rows):
         t = row["tick"]
@@ -94,6 +78,28 @@ def check(log, trace, mode):
                     if (other["tick"], enemy["id"]) in unlocked:
                         counts["unlocked_recontacts"] += 1
                     break
+    return late
+
+
+def check(log, trace, mode):
+    allowance = MODES[mode]
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        gates, hits, retained, unlocked = decisions(stream, allowance)
+    with trace.open(encoding="utf-8") as stream:
+        rows = [json.loads(line) for line in stream if line.strip()]
+    require(rows and rows[-1]["phase"] == 1 and rows[-1]["score"] == 1200
+            and all(r["wave"] == 3 for r in rows), "expected isolated wave-three clear")
+    stats = pressure(rows)
+    require(not stats["review"], f'pressure review {stats["review"][:5]}')
+    rows_by_tick = {r["tick"]: r for r in rows}
+    counts = retained.copy()
+    for event in audit(log, trace):
+        counts[event["path"]] += 1
+        if event["path"] == "side" and allowance >= 0:
+            key = event["tick"], rows_by_tick[event["tick"]]["enemies"][event["slot"]]["id"]
+            require(key in gates and False in gates[key], "missing allowed query")
+            require(event["projected"] <= allowance + .2, "projected gap exceeds allowance")
+    late = review_wave(rows, gates, hits, unlocked, counts)
     require(counts["queries"] == sum(map(len, gates.values())), "unmatched query ticks")
     require(counts["multi_ticks"], "no simultaneous damage")
     print(mode, trace.name, dict(counts), "later same-move damage", sorted(set(late))[:8])

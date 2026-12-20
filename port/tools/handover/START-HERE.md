@@ -1,47 +1,43 @@
-# Tekken Force M14.11 · Secondary overlap experiment
+# Tekken Force M14.12 · Two-arena overlap comparison
 
 ## Resume
 
-Use tekken-force-m1411-overlap based on M14.10 at d1d7693. Check Git status and branch first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. M14.5 remains the playable build. The experiment defaults to off. Preserve all tested builds and profiles. Keep concurrent attacks disabled. Include a documentation ZIP and verify the private recovery archive for every commit. Keep game assets, profiles, diagnostic executables, captures, traces and private history local. Do not push or merge without authorization.
+Use tekken-force-m1412-campaigns based on M14.11 at a65c862. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. M14.5 remains the playable build. M14.12 adds replay checks and documentation. Leave TTT2_TF_SECONDARY_OVERLAP unset by default. Keep concurrent attacks disabled and preserve all builds and profiles. Include a fresh documentation ZIP and verify the private recovery archive for every commit. Keep builds, captures, logs, saves and assets private. Do not push or merge without authorization.
 
-## Scope
+## Comparison
 
-Set TTT2_TF_SECONDARY_OVERLAP before launch to strict or 10mm on an isolated build. Leave it unset to retain existing behavior. The value is read once per process. Unknown values also disable the experiment. Native successes always return before the overlap test. The test applies only to a player fallback query against a secondary opponent. It leaves the primary, enemy attacks and moves begun without a lock alone.
+Both Very Hard campaigns used Jun, Feng Wei in costume two in both arenas, separate profiles and byte-identical copies of the final M14.11 diagnostic executable. The private boss override held the draw constant. The campaigns used normal progression from character select through Tulip and arena 15. The same controller logic reacted to the current fighter positions, so the input ticks and trajectories differed. Compare thresholds on a given query. The final HP does not measure the effect of changing the allowance.
 
-The test clips the original attack segments to the heights of the 14 hurt volumes and projects onto the camera right axis. If all gaps exceed the allowance, it returns the original native miss before any geometry is changed. A pass still requires the existing side-view query to succeed. The check ignores depth and perspective. It does not measure pixel contact.
+Both campaigns cleared at 9,200 points after one arena 15 retry. Both lost in wave two of arena 15 after the throw tests. The retry restored 180 HP and 4,600 points. All eight throws per setting completed for 35 HP each, four in Tulip and four on the first arena 15 attempt. No throws were repeated on the retry. Each setting also recorded a release and reacquisition in both arenas. No pressure violations or unchecked same-move follow-through were flagged.
 
-## Evidence
+| Mode | Arena and attempt | End HP | Throws | Active cycles | Entry cycles | Multi-target ticks | Native secondary | Side secondary |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Strict | Tulip | 57 | 4 | 2 | 2 | 10 | 7 | 18 |
+| Strict | Arena 15 loss | 0 | 4 | 1 | 1 | 1 | 1 | 0 |
+| Strict | Arena 15 retry | 103 | 0 | 2 | 0 | 15 | 9 | 25 |
+| 10 mm | Tulip | 108 | 4 | 2 | 2 | 13 | 9 | 25 |
+| 10 mm | Arena 15 loss | 0 | 4 | 1 | 1 | 0 | 2 | 1 |
+| 10 mm | Arena 15 retry | 111 | 0 | 1 | 1 | 17 | 4 | 29 |
 
-The compiled helper matched the independent offline measurements to within 0.01 mm across the 24 archived damaging side contacts. Strict allowed 20. The 10 mm setting allowed 21, including the 8.64 mm gap. Both rejected the 364.78 mm gap at 2,953.3 mm and the two gaps at 1,791.6 mm. The 12 archived native damage samples bypass this test by design. This is a replay of individual queries, not a prediction of a complete fight.
+Strict retained the check on 32 post-KO queries and skipped all 32. The 10 mm run retained it on 22 and skipped 21. Both recorded four three-opponent damage ticks. Each run used the same final M14.11 executable. The 45 unit tests and all four final isolated M14.11 replays passed.
 
-The first live Jun trials each showed a bypass. At ticks 2589 and 2701 in trials 1 and 2 respectively, a primary KO removed the lock. An unchecked side hit followed one tick later. The final code remembers the former primary across consecutive queries in the same move while the former primary is inactive. It never restores the HUD lock. The history resets on stage transitions, controller reset, interrupted life, a different move, a frame discontinuity or a gap in queries. A new selection takes precedence. The replay checker detects both earlier failures.
+## Where the thresholds differed
 
-## Final isolated trials
+Only five of 2,049 queries landed in the interval where the settings would make different decisions on the same geometry. Strict skipped 1.452, 3.785 and 9.666 mm gaps among 1,063 queries. The fallback was never run for these, so their potential damage is unknown. The 10 mm trial allowed two such queries among 986.
 
-All four trials used the same diagnostic binary with Very Hard pacing and separate profiles. Each cleared Tulip wave three with four removals and 1,200 points. No pressure violations were flagged. The settings used different encounters and timing. The totals do not compare balance or damage rates.
+At tick 10566 a 3.659 mm gap passed with no same-tick hit. The next tick recorded a native hit for 28 HP. At tick 10848 a 5.326 mm gap produced a 6 HP side-view hit on slot 0 at 840.9 mm. Two other opponents each took 6 HP through native contacts at that tick. Strict would have skipped the slot 0 fallback for that sample. This does not predict later frames or total campaign damage.
 
-| Trial | Fighter | Mode | HP | Native secondary | Side secondary | Multi-target ticks | Post-KO queries |
-|---|---|---|---:|---:|---:|---:|---:|
-| 5 | Jun | strict | 171 | 0 | 15 | 12 | 8 |
-| 6 | Jun | 10mm | 110 | 6 | 3 | 2 | 15 |
-| 7 | Kazuya | strict | 147 | 3 | 4 | 6 | 0 |
-| 8 | Jun | off | 153 | 5 | 4 | 2 | 0 |
-
-The secondary counts require a different live target selected, a stable surviving victim and damage on a matching contact tick. Post-KO queries are counted separately. Of 23 retained queries, 22 skipped the fallback and one proceeded to the normal test. Query skips include ordinary misses. They are not a count of prevented hits. Trial 6 tick 3485 skipped a 96.81 mm gap. At 3486 the same move overlapped by 155.28 mm and dealt damage with the lock still active. No unchecked follow-through was found in the final runs.
+Keep the experiment disabled in normal play. Strict is the more conservative candidate for a follow-up with another fighter and boss pair. Use the same recorded near-contact poses to compare both decisions. A single matched campaign pair is insufficient to choose a default.
 
 ## Repeat
 
-Use the private M14.9 diagnostic setup with M149_CONTACT=1, LOCAL_M145_START=3, TTT2_TF_DIAG=1 and a new TTT2_TF_GAMEPLAY_TRACE file. Approach for 480 ms above 1,600 mm and for 110 or 265 ms closer in. Alternate A+B and X. Run the controls and camera host tests, then the replay suite. Match --mode to the process setting.
+Use the private M14.11 diagnostic build with LOCAL_ROLL=F, M149_CONTACT=1, TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and a fresh TTT2_TF_GAMEPLAY_TRACE path per run. Leave the wave override unset. Set TTT2_TF_SECONDARY_OVERLAP to strict or 10mm before launch. Use X+A after a short approach in waves one and two. Tap RB while two opponents are live. In wave three hold RB for 385 ms, release and tap again. Use A+B and X in crowds. Continue after Tulip and retry the current stage after a defeat.
 
 ```
 python -B -m unittest discover -s port/tools -p "test_force_*.py"
-python port/tools/check_force_overlap.py LOG TRACE --mode strict
-python port/tools/check_force_overlap.py LOG TRACE --mode 10mm
-python port/tools/check_force_overlap.py LOG TRACE --mode off
+python -B port/tools/check_force_overlap_campaigns.py --strict LOG1 TRACE1 --allow10 LOG2 TRACE2
 ```
 
-Both host tests and 40 Python tests passed. The parser rejoins numeric records interrupted by known input and wait messages. Unknown interruptions fail. Original evidence stays unchanged. The live checker reviews the next eight ticks for damage on the same move and generation. It requires private geometry diagnostics.
+The comparison validates Jun, Very Hard, boss pairing, transfer health, retry checkpoints, completed waves and pressure across attempts. A throw needs matched contact, 93 synchronized frames and 35 HP damage. A cycle needs an RB request, a different pinned target and the same surviving original opponent. Entry targets are counted separately. A release needs free movement with no target. A retap must select and pin an opponent. The checker examines up to eight following ticks within the same move after a skipped query.
 
-## Remaining work
-
-Keep the feature off by default. Compare the same approach timings across both settings, test throws and deliberate unlocks, and run complete campaigns across both arenas before choosing a tolerance. Preserve the single attack owner.
+The overlap decision differs only for projected gaps greater than zero and at most 10 mm. The original native query runs first. Allowed fallback queries still need collision and damage. Counts of secondary damage require a different live selection and the same surviving defender. Simultaneous damage counts a tick once even when three opponents lose HP.
