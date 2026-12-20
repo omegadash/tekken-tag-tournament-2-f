@@ -188,6 +188,15 @@ target and native hits keep their existing paths. For comparisons set
 `10mm` for a 10 mm allowance. Unset, empty, `strict` and unknown values
 all select zero allowance. Restart the process when changing modes.
 
+For a private M14.16 reach capture also set `TTT2_TF_LOOK_TRACE=1` and
+`TTT2_TF_REACH_TRACE` to a separate new filename. Use a fresh path for
+each launch. Existing files are never overwritten. The trace records the
+original player collision segments and hurt volumes before the native call.
+Pose lines give the model tick, fighter in hex, move address, frame and
+joint-index/X/Y/Z groups. Use the final publication per actor and tick.
+Leave these variables unset for normal play. The offline Jun checker uses
+the specific M14.15 and M14.16 recordings described in the handover.
+
 For local gameplay measurements set `TTT2_TF_GAMEPLAY_TRACE` to a separate, new
 absolute JSONL filename and `TTT2_TF_DIAG=1` for contact and stage events on stderr.
 The gameplay writer records one row per committed tick. Pair visible positions by

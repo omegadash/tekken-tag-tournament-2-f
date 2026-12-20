@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.15 default overlap tested across both arenas.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.16 Jun reach investigated.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -105,6 +105,8 @@ Start opens five Force actions. Use up or down and A to select. Retry Run starts
 **M14.14.** The two arena 15 wave-four cases had positive projected gaps of 2.595 and 5.602 mm and native clearances of 698.381 and 5.747 mm. Both defenders kept their HP through eight subsequent ticks. Strict is now the default for secondary retries after a native miss. Use TTT2_TF_SECONDARY_OVERLAP=off for the previous behavior or 10mm to compare. Keep one attack owner. See check_force_borderline.py and handover/START-HERE.md. The isolated M14.14 build ran Roger Jr. on Very Hard with the overlap setting unset. Tulip waves 1-3 cleared at 2,000 points and 157 HP. All 102 secondary queries used zero allowance. Strict skipped 92 and allowed 10. Five ticks damaged multiple enemies. The encounter checks flagged no pressure or follow-through issues. This live run stopped after wave three.
 
 **M14.15.** Jun cleared both arenas on Very Hard at 9,200 points and 45 HP with strict overlap enabled by default. Both boss fights recorded steps in both depth directions and zero secondary checks. Across all Jun attempts, strict skipped 1,242 of 1,343 queries and preserved 31 multi-target damage ticks. No attack ownership or pressure violations were flagged. See check_force_strict_route.py and handover/START-HERE.md. Review the 3.018 m and 2.661 m secondary contacts at Jun ticks 32742 and 10466 with synchronized frames before changing reach. Keep one attack owner.
+
+**M14.16.** The 3.018 m hit at tick 32742 passed strict by 0.194 mm. Nine matched ankle sweeps estimate 93-100 mm of side-plane separation. The original lacks tick-labeled joint captures, so exact pixel contact remains unresolved. A separate 2.803 m hit at tick 7023 gave 28 damage despite 470 mm native clearance. No gameplay tuning. See check_force_jun_reach.py and handover/START-HERE.md. Capture tick-synchronized camera and joint evidence before tuning. Keep one attack owner.
 
 At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Maintain the timed entries and KO replacements in Stage and UpdateStage. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 

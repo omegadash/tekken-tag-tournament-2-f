@@ -854,6 +854,16 @@ bool LockedLinearWalk(uint8_t* base, uint32_t fighter)
 float MoveApart(PPCContext& ctx, uint8_t* base, unsigned index,
                 uint32_t separateFrom, FloorPoint direction, float distance);
 
+// Diagnostic only. Use a separate, new file for the collision and model passes.
+static FILE* ReachTrace()
+{
+    static FILE* out = [] {
+        const char* path = std::getenv("TTT2_TF_REACH_TRACE");
+        return path && *path ? std::fopen(path,"wx") : nullptr;
+    }();
+    return out;
+}
+
 static int LookTraceLevel()
 {
     static const int level = [] {
@@ -2905,6 +2915,21 @@ PPC_FUNC(sub_822CD798)
                     MoveName(base,GRead32(base,body.fighter+280)),GRead32(base,body.fighter+212),
                     int(floor.pose != 0),floor.original.x,floor.original.z,ReadFloat(base,first+116));
             }
+            // Keep the final joint publication for each actor and tick. Do not
+            // assume that a simulation root is the visible hip during a lunge.
+            if (auto* out = ReachTrace())
+            {
+                std::fprintf(out,"pose %llu %08X %u %u", (unsigned long long)g_cameraTick,
+                    body.fighter,GRead32(base,body.fighter+280),GRead32(base,body.fighter+212));
+                for (unsigned j : tekken_force::kGripJoints)
+                {
+                    if (j >= GRead32(base,info+16)) continue;
+                    const auto joint = first+j*144;
+                    std::fprintf(out," %u %.3f %.3f %.3f",j,ReadFloat(base,joint+112),
+                        ReadFloat(base,joint+116),ReadFloat(base,joint+120));
+                }
+                std::fputc('\n',out);
+            }
             if (LookTraceLevel() == 2 && g_bodyMotion[0].fighter &&
                 GRead8(base,g_bodyMotion[0].fighter+kPosture) == 12)
             {
@@ -4082,6 +4107,21 @@ PPC_FUNC(sub_822CB9F0)
     {
         __imp__sub_822CB9F0(ctx,base);
         return;
+    }
+    if (auto* out = ReachTrace(); out && attacker == PlayerFighter(base))
+    {
+        std::fprintf(out,"[geometry] %llu %08X native %u %u %u",
+            (unsigned long long)g_cameraTick,defender,GRead32(base,attacker+280),
+            GRead32(base,attacker+212),count);
+        const auto dump = [&](uint32_t addr, unsigned floats) {
+            for (unsigned i=0; i<floats; ++i)
+                std::fprintf(out," %.3f",ReadFloat(base,addr+4*i));
+        };
+        dump(attacker,3);
+        dump(defender,3);
+        dump(shapes,count*6);
+        dump(defender+2176,14*6);
+        std::fputc('\n',out);
     }
     const auto trace = [&](const char* path) {
         const uint32_t player=PlayerFighter(base), enemy=attacker==player?defender:attacker;
