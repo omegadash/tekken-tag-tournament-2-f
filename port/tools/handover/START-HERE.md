@@ -1,35 +1,37 @@
-# Tekken Force M14.14 · Strict secondary overlap
+# Tekken Force M14.15 · Default overlap route
 
 ## Resume
 
-Use tekken-force-m1414-strict from M14.13 at 54d42f0. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Keep concurrent attacks disabled and preserve the existing builds and profiles. Include a new documentation ZIP with each commit and verify its private recovery archive. Keep game assets, builds, logs, captures and saves private. Do not push or merge without authorization.
+Use tekken-force-m1415-route based on M14.14 at 18f909d. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. This milestone adds replay checks and evidence only. Use the M14.14 build with TTT2_TF_SECONDARY_OVERLAP unset. Keep concurrent attacks disabled. Preserve tested builds and profiles. Include a new documentation ZIP and verify the private recovery archive for each commit. Keep game assets, builds, captures, logs and saves private. Do not push or merge without authorization.
 
-The new source defaults to strict. The earlier playable builds are unchanged. To compare, set TTT2_TF_SECONDARY_OVERLAP before starting the process. Use off for the previous unrestricted fallback or 10mm for 10 mm of tolerance. Leave it unset for strict. Empty strings and unrecognized values also select strict.
+## Test
 
-## Borderline review
+Ran copies of the isolated M14.14 executable with separate profiles, automatic boss draws and scripted pad input on Very Hard. No overlap, wave or boss override. Double-tapped up and down and held the second tap for 340 ms. Cycled targets and tested release and reacquisition. Jun used approaches into X+A, A+B and X in crowds, alternating X and Y and advancing attacks against bosses. The Ogre run used punch strings and directional kicks.
 
-Both M14.13 cases occurred in arena 15 wave four on Very Hard during alternating X and Y inputs. Nearby screenshots show the encounter but cannot resolve the instant of contact. Reconstructed the collision volumes at the logged ticks from the original attack segments and 14 hurt records. Positive clearance remained after clipping each segment to the height of the hurt volume and ignoring depth.
+Jun cleared both arenas on Very Hard at 9,200 points and 45 HP with strict overlap enabled by default. Both boss fights recorded steps in both depth directions and zero secondary checks. Across all Jun attempts, strict skipped 1,242 of 1,343 queries and preserved 31 multi-target damage ticks. No attack ownership or pressure violations were flagged.
 
-| Fighter | Tick | Runtime gap | Replay gap | 3D clearance | Defender HP |
-|---|---:|---:|---:|---:|---:|
-| Kazuya | 30474 | 2.595 mm | 2.598 mm | 698.381 mm | 145 |
-| Feng | 22701 | 5.602 mm | 5.601 mm | 5.747 mm | 67 |
+| Arena | Boss | Attempts | Clear HP | Skips / queries | Multi-target ticks | Crowd steps | Boss steps |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Tulip | Hwoarang | 2 | 22 | 854 / 932 | 23 | 7 | 2 |
+| 15 | Lei Wulong | 1 | 45 | 388 / 411 | 8 | 6 | 2 |
 
-The replay uses rounded coordinates and the arena X axis. Its results agree within 0.01 mm. Both gaps were positive. The same live opponents kept their HP from the tick before the query through eight ticks afterward. Kazuya still made native contact with his primary and dealt 16 damage to a different secondary on that tick. Feng narrowly missed behind him. A 10 mm margin would admit both fallback tests. These logs cannot establish whether either would deal damage under that setting.
+Jun lost the first Hwoarang fight and retried Tulip at 180 HP. The second arena started with 52 HP and 4,600 points. The checker recorded 23 and 16 nonlethal boss damage ticks respectively. All 33 post-KO checks were skipped. No unchecked follow-through was flagged. All 57 Python tests passed.
 
-Keep native hits first. Test the projected gap only on a player fallback against a different solid opponent. Allow touching volumes. Preserve target history on consecutive queries during the same move after a KO. The change only selects the default allowance.
+The separate Ogre trial ended after four wave-three defeats on Tulip. It recorded 46 multi-target ticks including two triple hits and two windups canceled during depth changes. Exclude it from the full route totals.
 
-## Verification
+Three Jun secondary hits at or beyond 2.6 m each dealt 28 HP. The longest occurred at arena 15 tick 32742, move 102746472 frame 30, at 3.018 m with only 0.194 mm projected overlap. The same move at frame 27 reached 2.652 m at tick 35140 with 170.110 mm overlap. Prioritize tick 32742 for visual review. The 2.6 m reporting threshold is diagnostic only.
 
-Both C++ host tests and all 51 Python tests passed. The M14.12 Jun comparison and M14.13 Kazuya and Feng campaigns passed offline. These full campaigns used the earlier diagnostic executable.
+## Review
 
-The isolated M14.14 build ran Roger Jr. on Very Hard with the overlap setting unset. Tulip waves 1-3 cleared at 2,000 points and 157 HP. All 102 secondary queries used zero allowance. Strict skipped 92 and allowed 10. Five ticks damaged multiple enemies. The encounter checks flagged no pressure or follow-through issues. This live run stopped after wave three.
+At Jun tick 10466 in the first Tulip wave-four attempt, a secondary opponent lost 28 HP at a root separation of 2.661 m. Two ticks earlier strict had skipped a query. On contact the new projected gap was -185.653 mm, so the overlap rule permitted the fallback. The opponent was about 2.51 m along and 0.89 m across the stage from Jun. The nearest saved images are roughly two seconds away. Capture synchronized frames and the untransformed attack and hurt volumes for this move (100977000, frame 28) before judging visual reach. Distance between roots alone does not establish an invalid hit.
 
-Run from the source root with each private log paired to its gameplay trace.
+## Repeat
+
+Set TTT2_TF_DIAG=1 and TTT2_TF_SELDIAG=1. Set TTT2_TF_GAMEPLAY_TRACE to a new absolute JSONL filename. Keep stderr and the trace together. Confirm the overlap environment variable is absent before launch. The log establishes the effective allowance but cannot distinguish an unset variable from explicit strict mode.
 
 ```
-python -B port/tools/check_force_borderline.py --kazuya LOG1 TRACE1 --feng LOG2 TRACE2
+python -B port/tools/check_force_strict_route.py LOG TRACE
 python -B -m unittest discover -s port/tools -p "test_force_*.py"
 ```
 
-Next, run a full two-arena playthrough with the new default and manual inputs. Watch for attacks that appear to connect during depth changes. Keep comparison modes available for isolating any disputed contact.
+The checker requires both arena clears, correct transfer and retry life, score and encounter order. It checks single strike ownership, pressure and post-KO follow-through across attempts. Count a depth change only if accepted travel and net root movement in the same direction both exceed 180 mm during a continuous step. That threshold matches the strike depth limit. A multi-target tick requires damage to at least two surviving opponents backed by contact from the same source. A secondary contact need not cause damage. Skips are rejected fallback checks. Boss hit counts exclude lethal blows.
