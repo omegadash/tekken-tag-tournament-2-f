@@ -1,47 +1,42 @@
-# Tekken Force M14.6 · Second arena verification
+# Tekken Force M14.7 · Very Hard campaigns
 
 ## Resume
 
-Use tekken-force-m146-arena-two based on M14.5 at 4588b65. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. This is a verification milestone. The playable build remains M14.5. Preserve all tested builds and profiles. Keep concurrent attacks disabled. Include an updated documentation ZIP and verify the private recovery archive for every commit. Keep assets, saves, builds, traces, captures and private history local. Do not push or merge without authorization.
+Use tekken-force-m147-very-hard based on M14.6 at 948f327. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. M14.7 adds replay checks and documentation. The playable build remains M14.5. Preserve all tested builds and profiles. Keep concurrent attacks disabled. Include an updated documentation ZIP and verify the private recovery archive for every commit. Keep assets, saves, builds, traces, captures and private history local. Do not push or merge without authorization.
 
-## Hard campaign
+## Very Hard campaigns
 
-Jun played from character selection on a byte-identical copy of the M14.5 executable with separate settings and saves. No wave selection, boss override or life override was used. Tulip cleared at 55 HP and 4,600 points. Arena 15 opened with 85 HP, the same fighter, Hard pacing and both opening opponents. The loading and transfer checks passed.
+Two isolated copies matched the M14.5 executable byte for byte. Each used separate settings, saves and scripted controller input through the normal character and difficulty screens. No wave, boss or health override was used. Both launch logs confirmed level 3 in both arenas, with 14 ticks of windup and 42 of recovery.
 
-Arena 15 cleared on the first attempt against Devil Jin with 9,200 points and 40 HP. All ten wave checks passed. Both second-arena replacements arrived 42 ticks after the first removal and entered from the opposite side. The rear entry arrived 90 ticks after the opening pair in wave two. There were 13 Combot removals and one solo boss in each arena.
+Both runs cleared on the first attempt with 4,600 points after Tulip and 9,200 at RUN CLEAR. Each arena contained 13 Combots and a solo boss. All 20 waves passed the roster, timing, replacement, gate and payout checks.
 
-| Arena 15 wave | Score after wave | Enemy commands | HP drops | Protected ticks |
-|---|---:|---:|---:|---:|
-| 1 | 4,800 | 1 | 1 | 0 |
-| 2 | 5,400 | 3 | 1 | 0 |
-| 3 | 6,600 | 7 | 6 | 175 |
-| 4 | 8,200 | 7 | 6 | 72 |
-| Boss | 9,200 | 4 | 2 | 0 |
+| Fighter | Tulip boss | Clear HP | Arena 15 start HP | Arena 15 boss | Final HP |
+|---|---|---:|---:|---|---:|
+| Kazuya Mishima (14) | Eddy Gordo (33) | 131 | 161 | Forest Law (47) | 7 |
+| JACK-6 (19) | Armor King (30) | 97 | 127 | Roger Jr. (20) | 95 |
 
-The next strikes came 49 and 48 ticks after walking returned in wave three. A buffered standing attack ended the wave-four guard without passing through neutral. No strike, windup or damage was observed during the 247 protected ticks. The older M14.3 checker called one windup early because it waited for walking even after Jun had already attacked. The trace shows two attack shapes at release on tick 16036 and the windup starting three ticks later. All 22 second-arena commands respected ownership. No offscreen damage was flagged. The full run had 12 red removals in 7–9 ticks.
+Kazuya lost 9, 16, 11, 10, 13 and 20 HP against Forest Law. All six losses had the boss in frame. JACK-6 took no boss damage in either arena. Neither run contained a 40 HP drop or a live automatic running attack. The run guard logged 236 blocked samples for Kazuya and none for JACK-6. These are samples, not separate attacks.
 
-Devil Jin delivered two 10 HP hits. No automatic branch was requested during the full run. No 40 HP drop occurred. The boss fight did not produce a floor recovery.
+| Fighter | Enemy commands | HP drops | Ticks with a post-entry enemy outside frame | Floor recovery to next strike (ticks) | Red removals |
+|---|---:|---:|---:|---|---|
+| Kazuya | 42 | 30 | 996 | 99 | 11 in 7–9 ticks |
+| JACK-6 | 37 | 20 | 398 | 63, 149 | 11 in 9 ticks |
 
-## Targeted boss diagnostic
-
-The separate private diagnostic selected Miguel on Hard in arena 15, started at the boss and supplied three controlled native running starts. Native move selection, ownership, the M14.5 filter and damage processing were unchanged. Co_runspA00 was rejected nine times, including six later attempts without forced starts. Each time Miguel returned to neutral on the next tick, the move never became live and Jun had the same HP twelve ticks later. Ten scheduled commands and two HP drops were recorded. This was a timed test with repeated jumps, not a second campaign clear. It did not establish sustained boss pressure during repeated evasion.
-
-Both host suites in the diagnostic build and all 13 Python tests passed. The updated pressure reports recognize a buffered attack release in M14.5 traces. The older walking-only report had flagged the wave-four windup even though Jun had begun an attack three ticks earlier.
+All confirmed floor recoveries occurred in arena 15 before the boss. Times start when walking becomes available. The check found no early windup, strike during protection, non-owner command, suspected offscreen damage or stalled red KO. The two routes do not establish boss floor recovery or balance across the roster. All 17 replay unit tests passed. The previous Hard Jun replay still passed with late recovery windows of 49 and 48 ticks.
 
 ## Repeat
 
-Enable TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and TTT2_TF_GAMEPLAY_TRACE with a new private path. Start a fresh Hard run with Jun. Clear Tulip and continue normally. In the second arena, jump as an enemy approaches about 750–790 mm and vary forward input. Tap up on landing. Allow at least one floor recovery and another strike in waves three through five. Check the boss entering and chasing, red Combot removals, replacements, rewards and final screen.
+Enable TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1 and TTT2_TF_GAMEPLAY_TRACE with a fresh private path for each run. Start on Kazuya and JACK-6 in separate runs, select Very Hard and clear both arenas. Keep a different boss draw for each player in each arena. After Tulip, confirm continue. In arena 15 waves three through five, vary jump direction as an enemy approaches 750–790 mm, then tap up on landing. Record the boss names on the HUD and preserve the full logs and traces locally.
 
 ```
-python port/tools/test_force_second_arena.py
-python port/tools/test_force_late_pressure.py
-python port/tools/check_force_second_arena.py LOG TRACE --difficulty hard --wake
+python -B -m unittest discover -s port/tools -p "test_force_*.py"
+python port/tools/check_force_very_hard.py --run LOG1 TRACE1 --run LOG2 TRACE2
+python port/tools/check_force_pressure.py TRACE1 --red --wake
+python port/tools/check_force_pressure.py TRACE2 --red --wake
 ```
 
-The second-arena checker uses the transfer boundary to check the 30 HP bonus up to full life. It isolates retries and checks wave order, gates, spawn timing, scores and the M14.5 guard fields. Only the winning attempt counts for the optional late recovery requirement. Earlier pressure findings remain visible. Only posture 12 qualifies as confirmed floor contact. Jumps alone do not count. The 40 HP list flags amounts to inspect, since a damage amount alone cannot identify the cause.
-
-On a simultaneous hit in Tulip wave two, the last attacker died on the tick Jun lost 9 HP. The game stops projecting defeated actors. The framing checks now use the previous living sample only when it is exactly one tick earlier and belongs to the same generation. The tests cover visible, hidden and replaced attackers. Projection cannot rule out occlusion or prove the source of a hit.
+The paired check verifies fighter and boss variety and Very Hard pacing in the logs. It cross-checks opening and clear health against the traces. Keep each trace paired with its original log. Character IDs come from the log. The trace contains no fighter ID. The shared arena checker inspects pressure across attempts and validates completed waves. The separate red KO check expects an uninterrupted trace. The --wake option requires a confirmed floor-to-walk-to-strike sample. A launch alone does not qualify. Framing uses projected torsos and the last strike command. It cannot establish occlusion or identify a native hitbox.
 
 ## Remaining checks
 
-Retain the M14.5 targeted Miguel and Asuka tests and M14.4 long retreat tests. Repeat the full route on Very Hard with additional fighters and boss draws. Check wake-up kicks, reversals, throws, a clean miss, depth dodge and eligible multi-target contact before reassessing pressure.
+Keep the Hard Jun campaign and the targeted M14.5 wake-up and boss tests as baselines. Exercise wake-up kicks, reversals, throws, clean misses, depth dodges and eligible multi-target contact before reassessing pressure. Keep the single attack owner.

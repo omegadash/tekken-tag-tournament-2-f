@@ -65,16 +65,19 @@ def pressure(rows):
     return result
 
 
-def check(rows, wake=False):
+def check_arena(rows, arena, wake=False, start_life=None, full_life=None):
+    base = 0 if arena == 46 else 4600
     attempt = 0
     finished = False
     issues = []
-    groups = groupby(attempts(arena_rows(rows)), lambda item: item[0])
+    groups = groupby(attempts(rows), lambda item: item[0])
     for (number, wave), group in groups:
         batch = [r for _, r in group]
         if attempt != number:
             require(not finished and wave == 1 and batch[0]["phase"] == 0
-                    and batch[0]["score"] == 4600, "bad second-arena start")
+                    and batch[0]["score"] == base, "bad arena start")
+            life = start_life if number == 1 else full_life
+            require(life is None or batch[0]["hp"] == life, "incorrect opening or retry life")
             attempt = number
             expected = 1
             windows = []
@@ -86,13 +89,19 @@ def check(rows, wake=False):
         if wave >= 3:
             windows.extend(stats["walk_to_strike"])
         if batch[-1]["phase"] != 3:
-            check_wave(15, wave, batch)
+            check_wave(arena, wave, batch)
             finished = wave == 5
-    require(finished, "missing second-arena clear")
+    require(finished and batch[-1]["hp"] > 0, "missing arena clear")
     require(not issues, f"review pressure events {issues}")
     if wake:
         require(windows, "no late floor recovery on the winning attempt")
-    print("PASS second arena, attempts", attempt, "score 9200, late recovery windows", windows)
+    print("PASS arena", arena, "attempts", attempt, "score", base + 4600,
+          "HP", batch[-1]["hp"], "late recovery windows", windows)
+    return batch[-1]["hp"]
+
+
+def check(rows, wake=False):
+    check_arena(arena_rows(rows), 15, wake)
 
 
 if __name__ == "__main__":
