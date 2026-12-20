@@ -1,46 +1,47 @@
-# Tekken Force M14.10 · Secondary hit alignment
+# Tekken Force M14.11 · Secondary overlap experiment
 
 ## Resume
 
-Use tekken-force-m1410-alignment based on M14.9 at c95ab99. Check Git status and branch first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. M14.5 remains the playable build. This milestone adds offline analysis and tests only. Preserve all tested builds and profiles. Keep concurrent attacks disabled. Include a documentation ZIP and verify the private recovery archive for every commit. Keep builds, game assets, captures, traces, profiles and private history local. Do not push or merge without authorization.
+Use tekken-force-m1411-overlap based on M14.10 at d1d7693. Check Git status and branch first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. M14.5 remains the playable build. The experiment defaults to off. Preserve all tested builds and profiles. Keep concurrent attacks disabled. Include a documentation ZIP and verify the private recovery archive for every commit. Keep game assets, profiles, diagnostic executables, captures, traces and private history local. Do not push or merge without authorization.
 
-## What caused the 2.95 m hit
+## Scope
 
-At tick 1668 in the M14.9 wave-three trial, Jun hit slot 0 for 28 HP during A+B. Another opponent was selected. The native query missed. The fallback rotated the attack into the camera plane and repositioned and rotated the defender at the same radial separation. Both adjustments were necessary for this contact.
+Set TTT2_TF_SECONDARY_OVERLAP before launch to strict or 10mm on an isolated build. Leave it unset to retain existing behavior. The value is read once per process. Unknown values also disable the experiment. Native successes always return before the overlap test. The test applies only to a player fallback query against a secondary opponent. It leaves the primary, enemy attacks and moves begun without a lock alone.
 
-| Same-tick geometry | Minimum horizontal clearance in mm |
-|---|---:|
-| Original attack and defender | 1,831.9 |
-| Original projected onto the camera right axis, ignoring depth | 364.8 |
-| Adjusted attack against original defender | 423.4 |
-| Original attack against adjusted defender | 1,329.9 |
-| Both adjusted | −72.3 |
+The test clips the original attack segments to the heights of the 14 hurt volumes and projects onto the camera right axis. If all gaps exceed the allowance, it returns the original native miss before any geometry is changed. A pass still requires the existing side-view query to succeed. The check ignores depth and perspective. It does not measure pixel contact.
 
-Positive clearance means a gap. Negative clearance means overlap. Each attack segment is clipped to the height of each of the 14 hurt volumes before measuring the nearest horizontal distance to its center and subtracting its radius. Projection uses the line between the aligned roots as the camera right axis. These measurements use the actual collision records. They cannot establish mesh contact or the precise pixel gap under perspective.
+## Evidence
 
-## Controls
+The compiled helper matched the independent offline measurements to within 0.01 mm across the 24 archived damaging side contacts. Strict allowed 20. The 10 mm setting allowed 21, including the 8.64 mm gap. Both rejected the 364.78 mm gap at 2,953.3 mm and the two gaps at 1,791.6 mm. The 12 archived native damage samples bypass this test by design. This is a replay of individual queries, not a prediction of a complete fight.
 
-Two new isolated Very Hard Jun trials used copies of the M14.9 diagnostic executable, started at Tulip wave three, with separate profiles. At range above 1,600 mm approach for 480 ms. Closer in, approach for 110 or 265 ms, then use A+B and X. Neither new trial used slow capture. Both cleared four enemies for 1,200 points. The pressure checker flagged no violations in any of the three samples. The 34 Python tests passed.
+The first live Jun trials each showed a bypass. At ticks 2589 and 2701 in trials 1 and 2 respectively, a primary KO removed the lock. An unchecked side hit followed one tick later. The final code remembers the former primary across consecutive queries in the same move while the former primary is inactive. It never restores the HUD lock. The history resets on stage transitions, controller reset, interrupted life, a different move, a frame discontinuity or a gap in queries. A new selection takes precedence. The replay checker detects both earlier failures.
 
-| Replay | HP at gate | Native | Side-view | Side-view with projected gap |
-|---|---:|---:|---:|---:|
-| M14.9 trial 2 | 180 | 6 | 2 | 1 |
-| M14.10 trial 1 | 171 | 2 | 12 | 0 |
-| M14.10 trial 2 | 168 | 4 | 10 | 3 |
+## Final isolated trials
 
-Counts are secondary damage events, one per defender and tick. The audit requires a different live selection, a stable, live, post-entry victim and an HP decrease. It excludes lethal removals and unlocked hits. The native and fallback geometry agreed with the recorded query paths within the 0.2 mm numerical check.
+All four trials used the same diagnostic binary with Very Hard pacing and separate profiles. Each cleared Tulip wave three with four removals and 1,200 points. No pressure violations were flagged. The settings used different encounters and timing. The totals do not compare balance or damage rates.
 
-Trial 1 at 2,613.5 mm had projected overlap of 135 and 191 mm. Trial 2 at only 1,791.6 mm had gaps of 258 and 156 mm on ticks 1799 and 1805. Tick 2948 had a much smaller 8.6 mm gap at 2,047.1 mm. The original M14.8 hit at 2,051.8 mm has no captured body geometry and cannot be classified from this near-distance example.
+| Trial | Fighter | Mode | HP | Native secondary | Side secondary | Multi-target ticks | Post-KO queries |
+|---|---|---|---:|---:|---:|---:|---:|
+| 5 | Jun | strict | 171 | 0 | 15 | 12 | 8 |
+| 6 | Jun | 10mm | 110 | 6 | 3 | 2 | 15 |
+| 7 | Kazuya | strict | 147 | 3 | 4 | 6 | 0 |
+| 8 | Jun | off | 153 | 5 | 4 | 2 | 0 |
+
+The secondary counts require a different live target selected, a stable surviving victim and damage on a matching contact tick. Post-KO queries are counted separately. Of 23 retained queries, 22 skipped the fallback and one proceeded to the normal test. Query skips include ordinary misses. They are not a count of prevented hits. Trial 6 tick 3485 skipped a 96.81 mm gap. At 3486 the same move overlapped by 155.28 mm and dealt damage with the lock still active. No unchecked follow-through was found in the final runs.
 
 ## Repeat
 
-Use a matching private log and gameplay trace for each replay. The diagnostic build needs M149_CONTACT=1, LOCAL_M145_START=3, TTT2_TF_DIAG=1 and TTT2_TF_GAMEPLAY_TRACE set to a fresh private file. The playable build does not emit geometry. The diagnostic log records tick, defender, query path, move, frame, segment count, the two XYZ roots, XYZ endpoint pairs and 14 six-value hurt records. Keep the log private.
+Use the private M14.9 diagnostic setup with M149_CONTACT=1, LOCAL_M145_START=3, TTT2_TF_DIAG=1 and a new TTT2_TF_GAMEPLAY_TRACE file. Approach for 480 ms above 1,600 mm and for 110 or 265 ms closer in. Alternate A+B and X. Run the controls and camera host tests, then the replay suite. Match --mode to the process setting.
 
 ```
 python -B -m unittest discover -s port/tools -p "test_force_*.py"
-python -B port/tools/check_force_alignment.py LOG TRACE
+python port/tools/check_force_overlap.py LOG TRACE --mode strict
+python port/tools/check_force_overlap.py LOG TRACE --mode 10mm
+python port/tools/check_force_overlap.py LOG TRACE --mode off
 ```
 
-## Next test
+Both host tests and 40 Python tests passed. The parser rejoins numeric records interrupted by known input and wait messages. Unknown interruptions fail. Original evidence stays unchanged. The live checker reviews the next eight ticks for damage on the same move and generation. It requires private geometry diagnostics.
 
-In an isolated comparison build, test a projected-overlap requirement only for fallback hits by the player against unselected secondary opponents. Preserve native hits, the selected target, enemy attacks and single attack ownership. Compare zero tolerance with a small allowance for near misses. Check the following frames for delayed contact, clustered and separated targets, a second fighter, throws and KO transitions before enabling any change. A fixed distance cap would miss the 1.79 m cases and could discard legitimate longer hits.
+## Remaining work
+
+Keep the feature off by default. Compare the same approach timings across both settings, test throws and deliberate unlocks, and run complete campaigns across both arenas before choosing a tolerance. Preserve the single attack owner.

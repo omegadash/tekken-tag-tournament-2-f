@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.10 secondary alignment investigated.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.11 secondary overlap tested in isolation.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -95,6 +95,8 @@ Start opens five Force actions. Use up or down and A to select. Retry Run starts
 **M14.9.** The long Feng wait followed missing posture 13 input. Right started get-up after six ticks and A produced a 13 HP kick. Native A+B contacts reached 2.04 m and 2.24 m. Inspect the separate 2.95 m side-view contact before tuning alignment. Use check_force_recovery_reach.py and handover/M14.9-Recovery-Reach.zip. Preserve M14.5 and the single attack owner.
 
 **M14.10.** The 2.95 m hit needed both alignment adjustments. Four of 24 damaging secondary fallback contacts in three Jun samples had gaps even ignoring depth. Shorter contacts can miss while longer ones overlap. Test a projected-overlap check on secondary fallback hits in isolation before tuning. Preserve native hits and single attack ownership. See handover/M14.10-Alignment.zip.
+
+**M14.11.** The optional projected-overlap check preserves native contacts and tests secondary fallback hits only. Initial KO bypasses led to bounded tracking of the lost target during the same move. Four final isolated trials cleared wave three with multi-target damage. Keep TTT2_TF_SECONDARY_OVERLAP unset by default and retain single attack ownership. See handover/M14.11-Overlap.zip for results and remaining comparisons.
 
 At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Maintain the timed entries and KO replacements in Stage and UpdateStage. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 

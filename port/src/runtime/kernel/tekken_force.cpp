@@ -3,6 +3,7 @@
 #include "tekken_force_settings.h"
 #include "tekken_force_controls.h"
 #include "tekken_force_focus.h"
+#include "tekken_force_overlap.h"
 #include "tekken_force_camera_diagnostics.h"
 #include "tekken_force_camera_follow.h"
 #include "tekken_force_arena.h"
@@ -220,6 +221,7 @@ PlayerCommit g_commit;
 tekken_force::Focus g_focus;
 unsigned g_generation = 0;
 uint32_t g_target = 0;
+tekken_force::SecondaryTarget g_secondary;
 // The pose phase follows the gameplay decision. Keep its identity with
 // the diagnostic sample so RB transitions can be compared on the same tick.
 struct PoseSample
@@ -418,6 +420,7 @@ void ResetControllers(uint8_t* base)
     g_attackPause = EnemyPace().opening;
     g_turnFrames = 0;
     g_target = 0;
+    g_secondary = {};
     g_focus = {};
     g_marker = {};
     g_markerX = g_markerY = 0;
@@ -3196,6 +3199,7 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         g_attackPause = EnemyPace().opening;
         g_turnFrames = g_nextAttacker = 0;
         g_target = 0;
+        g_secondary = {};
         g_focus = {};
         g_commit = {};
         for (auto& ai : g_enemies)
@@ -4094,6 +4098,17 @@ PPC_FUNC(sub_822CB9F0)
     };
     // Preserve every hit the original 3D query already accepts. The side-view
     // query extends angular coverage and never replaces a valid native hit.
+    static const int allowance = [] {
+        const char* value = std::getenv("TTT2_TF_SECONDARY_OVERLAP");
+        return tekken_force::SecondaryAllowance(value ? value : "");
+    }();
+    uint32_t primary = 0;
+    if (allowance >= 0 && attacker == PlayerFighter(base))
+    {
+        if (!g_target && SolidBody(base, g_secondary.target)) g_secondary = {};
+        primary = g_secondary.Observe(g_target, GRead32(base,attacker+280),
+            GRead32(base,attacker+212), GRead32(base,attacker+kLife), g_cameraTick);
+    }
     PPCContext native=ctx;
     __imp__sub_822CB9F0(native,base);
     if (native.r3.u32)
@@ -4109,6 +4124,35 @@ PPC_FUNC(sub_822CB9F0)
     {
         __imp__sub_822CB9F0(ctx,base);
         return;
+    }
+    // Test only player fallback queries with a different primary target. Use
+    // the original geometry before the temporary side-view transformation.
+    if (primary && primary != defender && SolidBody(base, defender))
+    {
+        const auto project = [&](uint32_t addr) {
+            return tekken_force::ProjectedPoint{
+                (ReadFloat(base,addr)-ax)*g_camera.rightX + (ReadFloat(base,addr+8)-az)*g_camera.rightZ,
+                ReadFloat(base,addr+4)};
+        };
+        float gap = std::numeric_limits<float>::infinity();
+        for (unsigned i=0; i<count; ++i)
+        {
+            const auto a = project(shapes+i*24), b = project(shapes+i*24+12);
+            for (unsigned j=0; j<14; ++j)
+            {
+                const uint32_t hurt = defender+2176+j*24;
+                gap = std::min(gap, tekken_force::ProjectedGap(a,b,project(hurt),
+                    ReadFloat(base,hurt+12),ReadFloat(base,hurt+20)));
+            }
+        }
+        if (std::getenv("TTT2_TF_DIAG"))
+            std::fprintf(stderr,"[tf-overlap] tick=%llu defender=%08X selected=%08X gap=%.3f allowance=%d skip=%d retained=%d\n",
+                (unsigned long long)g_cameraTick,defender,primary,gap,allowance,int(gap > allowance),int(!g_target));
+        if (gap > allowance)
+        {
+            ctx = native;
+            return;
+        }
     }
     const auto facing = [&](uint32_t actor) {
         const float angle=ReadFloat(base,actor+184);

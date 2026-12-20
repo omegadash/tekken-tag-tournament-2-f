@@ -8,6 +8,7 @@ import argparse
 from collections import Counter
 import json
 import math
+import re
 from pathlib import Path
 
 from check_force_interactions import same_actor
@@ -67,10 +68,27 @@ def compare(raw, aligned, radius):
                 aligned=clearance(rotated, moved))
 
 
+def records(lines):
+    """Rejoin geometry split between numbers by known asynchronous loggers."""
+    stream = iter(lines)
+    for line in stream:
+        if line.startswith("[geometry] ") and "[" in line[1:]:
+            pos = line.index("[", 1)
+            prefix, suffix = line[:pos], line[pos:]
+            while suffix.startswith("["):
+                require(re.fullmatch(r"\[input\] buttons [0-9A-Fa-f]+ visible at [\d.]+ ms"
+                                     r"|\[longwait\] NtWait obj=\w+ lr=\w+ bt:(?: [\dA-Fa-f]+)+",
+                                     suffix.rstrip()), "unexpected geometry interruption")
+                suffix = next(stream, "")
+            require(suffix.startswith(" "), "unexpected geometry interruption")
+            line = prefix + suffix
+        yield line
+
+
 def contacts(lines):
     pending = {}
     tick = None
-    for line in lines:
+    for line in records(lines):
         if line.startswith("[geometry] "):
             fields = line.split()
             current, dst, path = int(fields[1]), int(fields[2], 16), fields[3]

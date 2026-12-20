@@ -1,3 +1,4 @@
+#include "../src/runtime/kernel/tekken_force_overlap.h"
 #include "../src/runtime/kernel/tekken_force_controls.h"
 #include "../src/runtime/kernel/tekken_force_focus.h"
 #include <cassert>
@@ -76,8 +77,40 @@ void TestFocus()
     }
 }
 
+void TestSecondaryOverlap()
+{
+    using namespace tekken_force;
+    assert(SecondaryAllowance("") == -1 && SecondaryAllowance("1") == -1);
+    assert(SecondaryAllowance("strict") == 0 && SecondaryAllowance("10mm") == 10);
+    SecondaryTarget history;
+    assert(!history.Observe(0,10,1,180,1));
+    assert(history.Observe(7,10,2,180,2) == 7);
+    assert(history.Observe(0,10,3,180,3) == 7);
+    assert(history.Observe(0,10,3,180,3) == 7);
+    assert(!history.Observe(0,10,1,180,4)); // frame reset
+    history.Observe(7,10,2,180,5);
+    assert(!history.Observe(0,11,3,180,6)); // new move
+    history.Observe(7,10,2,180,7);
+    assert(!history.Observe(0,10,3,170,8)); // interrupted
+    history.Observe(7,10,2,180,9);
+    assert(!history.Observe(0,10,3,180,11)); // gap in queries
+    history.Observe(7,10,2,180,12);
+    assert(history.Observe(9,10,3,180,13) == 9); // new selection
+    const ProjectedPoint center{0,0};
+    assert(ProjectedGap({-3,0},{3,0},center,1,1) == -1);
+    assert(ProjectedGap({1,0},{1,0},center,1,1) == 0);
+    assert(ProjectedGap({0,4},{4,0},center,1,1) == 2);
+    assert(ProjectedGap({4,0},{0,4},center,1,1) == 2);
+    assert(ProjectedGap({-4,0},{0,4},center,1,1) == 2);
+    assert(std::isinf(ProjectedGap({0,2},{5,2},center,1,1)));
+    assert(std::isinf(ProjectedGap({0,0},{0,0},center,0,0)));
+    assert(ProjectedGap({11,0},{16,0},center,1,1) == 10);
+    assert(ProjectedGap({12,0},{16,0},center,1,1) > 10);
+}
+
 int main()
 {
+    TestSecondaryOverlap();
     TestFocus();
     {
         PlayerControls c;
