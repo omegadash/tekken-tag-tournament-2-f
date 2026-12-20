@@ -1,41 +1,35 @@
-# Tekken Force M14.13 · Strict overlap across fighters
+# Tekken Force M14.14 · Strict secondary overlap
 
 ## Resume
 
-Use tekken-force-m1413-styles based on M14.12 at 5375898. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. M14.5 remains the playable build. M14.13 adds replay checks and documentation only. Leave TTT2_TF_SECONDARY_OVERLAP unset by default. Keep concurrent attacks disabled. Preserve all builds and profiles. Include a fresh documentation ZIP and verify the private recovery archive for every commit. Keep captures, logs, builds, saves and assets private. Do not push or merge without authorization.
+Use tekken-force-m1414-strict from M14.13 at 54d42f0. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Keep concurrent attacks disabled and preserve the existing builds and profiles. Include a new documentation ZIP with each commit and verify its private recovery archive. Keep game assets, builds, logs, captures and saves private. Do not push or merge without authorization.
 
-## Evidence
+The new source defaults to strict. The earlier playable builds are unchanged. To compare, set TTT2_TF_SECONDARY_OVERLAP before starting the process. Use off for the previous unrestricted fallback or 10mm for 10 mm of tolerance. Leave it unset for strict. Empty strings and unrecognized values also select strict.
 
-Two Very Hard campaigns ran from character selection on separate profiles with byte-identical copies of the M14.11 diagnostic executable. Both used strict overlap and automatic boss draws. Counts include defeats. Compare these with the Jun runs in M14.12 as coverage of other fights. Different inputs, fighters and opponents prevent direct balance comparisons.
+## Borderline review
 
-| Fighter | Arena | Boss | Attempts | Clear HP | Skips / queries | Multi-target ticks | Native secondary | Side secondary | Distinct moves |
-|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| Kazuya Mishima | Tulip | Leo | 2 | 27 | 429 / 512 | 24 | 8 | 50 | 16 |
-| Kazuya Mishima | 15 | Wang Jinrei | 2 | 104 | 269 / 315 | 18 | 14 | 30 | 8 |
-| Feng Wei | Tulip | Craig Marduk | 1 | 52 | 130 / 180 | 15 | 11 | 21 | 17 |
-| Feng Wei | 15 | Bryan Fury | 2 | 98 | 306 / 350 | 11 | 10 | 19 | 13 |
+Both M14.13 cases occurred in arena 15 wave four on Very Hard during alternating X and Y inputs. Nearby screenshots show the encounter but cannot resolve the instant of contact. Reconstructed the collision volumes at the logged ticks from the original attack segments and 14 hurt records. Positive clearance remained after clipping each segment to the height of the hurt volume and ignoring depth.
 
-Both cleared at 9,200. Kazuya lost to Leo and then in arena 15 wave four. Feng lost in arena 15 wave three. Transfer HP was 57 and 82 respectively. Retries restored 180 HP and the stage score. No pressure violations were flagged. Kazuya hit three enemies on one tick in the Tulip retry. No secondary queries ran against solo bosses.
+| Fighter | Tick | Runtime gap | Replay gap | 3D clearance | Defender HP |
+|---|---:|---:|---:|---:|---:|
+| Kazuya | 30474 | 2.595 mm | 2.598 mm | 698.381 mm | 145 |
+| Feng | 22701 | 5.602 mm | 5.601 mm | 5.747 mm | 67 |
 
-Kazuya's alternating and A+B windows recorded 302 and 24 damage ticks. Feng's X,X,Y and mixed windows recorded 27 and 24. All four styles showed secondary checks in both arenas. The check remained active on 14 post-KO queries and skipped 13. No unchecked follow-through was found within eight same-move ticks.
+The replay uses rounded coordinates and the arena X axis. Its results agree within 0.01 mm. Both gaps were positive. The same live opponents kept their HP from the tick before the query through eight ticks afterward. Kazuya still made native contact with his primary and dealt 16 damage to a different secondary on that tick. Feng narrowly missed behind him. A 10 mm margin would admit both fallback tests. These logs cannot establish whether either would deal damage under that setting.
 
-Four Feng contacts damaged a previously skipped opponent one tick later. New projected gaps at ticks 3575, 7047 and 22386 were -39.406, -108.863 and -243.705 mm. Tick 23479 landed natively after a 16.797 mm skip. Only two queries across both campaigns fell in the positive 10 mm band. Strict skipped 2.595 mm at Kazuya tick 30474 and 5.602 mm at Feng tick 22701. A 10 mm allowance would permit testing both. Damage remains unknown. Review those two frames visually before changing the default.
+Keep native hits first. Test the projected gap only on a player fallback against a different solid opponent. Allow touching volumes. Preserve target history on consecutive queries during the same move after a KO. The change only selects the default allowance.
 
-All 51 unit tests and both M14.12 Jun replays passed. The checker now restarts attempt numbering on arena transfer.
+## Verification
 
-## Repeat
+Both C++ host tests and all 51 Python tests passed. The M14.12 Jun comparison and M14.13 Kazuya and Feng campaigns passed offline. These full campaigns used the earlier diagnostic executable.
 
-Use the private M14.11 diagnostic build with M149_CONTACT=1, TTT2_TF_DIAG=1, TTT2_TF_SELDIAG=1, TTT2_TF_SECONDARY_OVERLAP=strict and a fresh TTT2_TF_GAMEPLAY_TRACE path per campaign. Leave boss and wave overrides unset. Select Very Hard and progress through both arenas. Retry Stage on defeat.
+The isolated M14.14 build ran Roger Jr. on Very Hard with the overlap setting unset. Tulip waves 1-3 cleared at 2,000 points and 157 HP. All 102 secondary queries used zero allowance. Strict skipped 92 and allowed 10. Five ticks damaged multiple enemies. The encounter checks flagged no pressure or follow-through issues. This live run stopped after wave three.
 
-* Kazuya uses X,Y repeated three times at close range and a short approach into A+B,X early in waves 2–4.
-* Feng uses X,X,Y early in waves 1 and 3 and directional B,A,Y in waves 2 and 4. Fall back to alternating X,Y.
-* Both approach with directional Y then directional X from midrange and against bosses. Tap RB in crowds. Hold and retap in wave three.
-
-Keep the controller transcript beside its trace. Each command line uses elapsed seconds, observed tick, wave, phase, reserved zero, HP and a tuple of button, hold and gap strings. For example `0.32 1853 1 0 0 180 ('X 100 140', 'X 100 145', 'Y 120 210')`.
+Run from the source root with each private log paired to its gameplay trace.
 
 ```
+python -B port/tools/check_force_borderline.py --kazuya LOG1 TRACE1 --feng LOG2 TRACE2
 python -B -m unittest discover -s port/tools -p "test_force_*.py"
-python -B port/tools/check_force_strict_styles.py --kazuya LOG1 TRACE1 PAD1 --feng LOG2 TRACE2 PAD2
 ```
 
-The checker counts contact-backed HP drops on surviving enemies. A multi-target tick needs the same player source hitting at least two enemies. Move values are distinct trace identifiers at damage ticks. The input window starts one tick after a command and ends at the next command, wave boundary or 80 ticks, whichever comes first. Buffered actions can cross that boundary. These windows show exposure and cannot identify a particular animation. Skipped queries count rejected fallback tests, not prevented hits. The solo bosses test that the filter stays out of one-on-one combat.
+Next, run a full two-arena playthrough with the new default and manual inputs. Watch for attacks that appear to connect during depth changes. Keep comparison modes available for isolating any disputed contact.

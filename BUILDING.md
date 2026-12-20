@@ -180,6 +180,14 @@ constants consumed by each distinct draw matrix/shader per rendered frame. It do
 not replace renderer constants. Trace files and captures are local diagnostics and
 must not be committed. Ordinary launches leave both environment variables unset.
 
+Tekken Force uses strict projected overlap by default for player attacks
+against a secondary opponent after a native miss. A positive gap skips the
+side-view retry. Touching volumes still qualify for testing. The primary
+target and native hits keep their existing paths. For comparisons set
+`TTT2_TF_SECONDARY_OVERLAP` before launch to `off` for the old fallback or
+`10mm` for a 10 mm allowance. Unset, empty, `strict` and unknown values
+all select zero allowance. Restart the process when changing modes.
+
 For local gameplay measurements set `TTT2_TF_GAMEPLAY_TRACE` to a separate, new
 absolute JSONL filename and `TTT2_TF_DIAG=1` for contact and stage events on stderr.
 The gameplay writer records one row per committed tick. Pair visible positions by

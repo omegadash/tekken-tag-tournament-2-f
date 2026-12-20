@@ -80,8 +80,9 @@ void TestFocus()
 void TestSecondaryOverlap()
 {
     using namespace tekken_force;
-    assert(SecondaryAllowance("") == -1 && SecondaryAllowance("1") == -1);
+    assert(SecondaryAllowance("") == 0 && SecondaryAllowance("1") == 0);
     assert(SecondaryAllowance("strict") == 0 && SecondaryAllowance("10mm") == 10);
+    assert(SecondaryAllowance("off") == -1);
     SecondaryTarget history;
     assert(!history.Observe(0,10,1,180,1));
     assert(history.Observe(7,10,2,180,2) == 7);
@@ -97,6 +98,14 @@ void TestSecondaryOverlap()
     history.Observe(7,10,2,180,12);
     assert(history.Observe(9,10,3,180,13) == 9); // new selection
     const ProjectedPoint center{0,0};
+    // Relative to the nearest hurt edge in each M14.13 capture.
+    for (float gap : {2.595f, 5.602f})
+        for (float sign : {-1.0f, 1.0f})
+        {
+            const float miss = ProjectedGap({sign*(330+gap),0}, {sign*700,0},center,330,330);
+            assert(std::abs(miss-gap) < .001f);
+            assert(miss > SecondaryAllowance("") && miss <= SecondaryAllowance("10mm"));
+        }
     assert(ProjectedGap({-3,0},{3,0},center,1,1) == -1);
     assert(ProjectedGap({1,0},{1,0},center,1,1) == 0);
     assert(ProjectedGap({0,4},{4,0},center,1,1) == 2);

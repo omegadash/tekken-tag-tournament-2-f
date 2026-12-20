@@ -7,11 +7,10 @@
 
 namespace tekken_force
 {
-// Experimental only. No setting, empty strings and unknown values retain
-// the stock fallback. Zero explicitly requests strict contact.
+// Strict by default. Only explicit comparison modes relax the secondary check.
 inline int SecondaryAllowance(std::string_view value)
 {
-    return value == "strict" ? 0 : value == "10mm" ? 10 : -1;
+    return value == "off" ? -1 : value == "10mm" ? 10 : 0;
 }
 
 struct ProjectedPoint
