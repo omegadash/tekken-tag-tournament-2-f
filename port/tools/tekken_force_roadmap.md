@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.12 overlap campaigns compared.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.13 strict overlap tested across fighters.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -99,6 +99,8 @@ Start opens five Force actions. Use up or down and A to select. Retry Run starts
 **M14.11.** The optional projected-overlap check preserves native contacts and tests secondary fallback hits only. Initial KO bypasses led to bounded tracking of the lost target during the same move. Four final isolated trials cleared wave three with multi-target damage. Keep TTT2_TF_SECONDARY_OVERLAP unset by default and retain single attack ownership. See handover/M14.11-Overlap.zip for results and remaining comparisons.
 
 **M14.12.** Strict and 10 mm both cleared the Very Hard Jun route with one arena 15 retry, eight completed throws each and deliberate target changes in both arenas. Five of 2,049 queries fell between the thresholds. One 10 mm fallback dealt 6 HP at a 5.326 mm gap. Keep the experiment off by default and retain single attack ownership. See handover/M14.12-Campaigns.zip for evidence, limitations and the next comparison.
+
+**M14.13.** Very Hard strict overlap cleared both arenas at 9,200 with Kazuya against Leo and Wang Jinrei and Feng against Craig Marduk and Bryan Fury. Across all attempts the checker counted 68 multi-target ticks, 43 native and 120 side secondary damage events. Strict skipped 1,134 of 1,357 queries. No solo boss checks or unchecked same-move follow-through were found. Three next-tick Feng contacts had fresh overlap and one was native. Review the 2.595 and 5.602 mm skips before tuning. See handover/START-HERE.md and check_force_strict_styles.py for inputs and limits. Keep strict opt-in and concurrent attacks disabled.
 
 At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Maintain the timed entries and KO replacements in Stage and UpdateStage. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 

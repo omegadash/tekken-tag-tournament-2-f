@@ -57,6 +57,12 @@ def stream_rows(trace):
                 yield json.loads(line)
 
 
+def arena_attempts(rows):
+    """Retry counts restart at one when Tulip gives way to arena 15."""
+    for _, group in groupby(rows, lambda r: r["arena"]):
+        yield from attempts(group)
+
+
 def verify_route(trace):
     groups = groupby(stream_rows(trace), lambda r: r["arena"])
     life = 180
@@ -82,12 +88,13 @@ def compare_queries(lines):
     return near, marginal
 
 
-def inspect(log, trace, mode):
+def inspect(log, trace, mode, *, player=42, on_wave=None):
     check_loading(log, True, "very-hard")
     allowance = MODES[mode]
     with log.open(encoding="utf-8", errors="replace") as stream:
         gates, hits, retained, unlocked = decisions(stream, allowance)
     bosses = []
+    runs = pace = 0
     with log.open(encoding="utf-8", errors="replace") as stream:
         near, marginal = compare_queries(stream)
     with log.open(encoding="utf-8", errors="replace") as stream:
@@ -95,10 +102,13 @@ def inspect(log, trace, mode):
             if "[tf-select] boss=" in line:
                 bosses.append(int(line.split("boss=")[1].split()[0]))
             if "[tf-run] arena=" in line:
-                require(" player=42 " in line, "expected Jun")
+                runs += 1
+                require(f" player={player} " in line, f"expected player {player}")
             if "[tf-pace]" in line:
+                pace += 1
                 require("level=3 " in line, "difficulty changed")
     require(len(bosses) == 2, "expected two boss draws")
+    require(runs >= 2 and pace, "missing player or pace evidence")
     verify_route(trace)
     damage = defaultdict(list)
     for event in audit(log, trace):
@@ -106,7 +116,7 @@ def inspect(log, trace, mode):
     summary = defaultdict(Counter)
     by_slot = Counter()
     for (arena, (attempt, wave)), group in groupby(
-            attempts(stream_rows(trace)), lambda item: (item[1]["arena"], item[0])):
+            arena_attempts(stream_rows(trace)), lambda item: (item[1]["arena"], item[0])):
         batch = [row for _, row in group]
         rows = [row for row in batch if row["phase"] == 0]
         counts = summary[arena, attempt]
@@ -114,13 +124,16 @@ def inspect(log, trace, mode):
         counts["end_score"] = batch[-1]["score"]
         if batch[-1]["phase"] == 3:
             counts["defeat"] += 1
+        if on_wave and rows:
+            on_wave(rows, hits, gates)
         for j, row in enumerate(rows):
             if j and any(len(group) >= 3 for group in impacts(rows[j-1], row, hits[row["tick"]])):
                 counts["triple_ticks"] += 1
         for name, tick in target_events(rows):
             counts[name] += 1
             print(mode, arena, attempt, wave, name, tick)
-        for name, ticks in evidence(rows, hits):
+        # The throw signature is specific to Jun.
+        for name, ticks in (evidence(rows, hits) if player == 42 else ()):
             if name == "throw":
                 counts["throws"] += 1
                 print(mode, arena, attempt, wave, name, ticks)
@@ -154,8 +167,12 @@ def inspect(log, trace, mode):
         require(not counts["unlocked_recontacts"], "unchecked follow-through")
     for arena in (46, 15):
         totals = sum((c for (a, _), c in summary.items() if a == arena), Counter())
-        require(totals["throws"] and totals["cycle"] and totals["multi_ticks"],
-                f"missing throw, cycle or simultaneous damage in arena {arena}")
+        require(totals["multi_ticks"], f"missing simultaneous damage in arena {arena}")
+        if player == 42:
+            require(totals["throws"] and totals["cycle"],
+                    f"missing throw or cycle in arena {arena}")
+        else:
+            require(totals["queries"] and totals["skipped"], f"no filtering in arena {arena}")
     return bosses
 
 
