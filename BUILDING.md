@@ -214,6 +214,19 @@ the displayed pose. Use the measured offset and verify the draw constants.
 Only a final unterminated camera or joint record may be ignored, with a
 notice. An incomplete three-frame window cannot count as evidence.
 
+For M14.18 reuse those captures and add `--segments` to the frame checker.
+It includes the long zero-damage controls. With `--review` it writes a
+new private `segments.html` beside the frames directory. Append a tick
+fragment such as `#4899` to open the corresponding event. The middle
+frame shows both original attack segments. Each row measures native,
+strict and reconstructed side-view gaps in mm. A dash means no shared
+height. The last three rows test alternate links offline. The projected
+shin and foot gap and full-body gap in pixels use sampled spheres.
+Treat the side-view estimates as approximate because logged facing
+angles are rounded. A logged hit with the ankle sweep entirely above
+every hurt volume requires the second segment regardless of facing.
+No runtime changes or new capture flags are required.
+
 For local gameplay measurements set `TTT2_TF_GAMEPLAY_TRACE` to a separate, new
 absolute JSONL filename and `TTT2_TF_DIAG=1` for contact and stage events on stderr.
 The gameplay writer records one row per committed tick. Pair visible positions by

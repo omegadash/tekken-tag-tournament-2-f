@@ -14,6 +14,7 @@ import struct
 from check_force_alignment import clearance
 from check_force_jun_reach import BODY, KICK, samples, spheres, swept_gap
 from check_force_overlap import decisions
+from check_force_kick_segments import analyze, gate_gaps
 from check_force_pair import require
 from check_force_recovery_reach import HIT
 
@@ -74,13 +75,13 @@ def project(cam, point):
             360*py/depth)
 
 
-def screen_gap(cam, leg, guard):
+def screen_gap(cam, leg, guard, links=KICK):
     def circles(joints, links):
         for _,_,r,center in spheres(joints,links):
             x,y,scale = project(cam,center)
             yield x,y,r*scale
     body = list(circles(guard,BODY))
-    return min(math.hypot(x-u,y-v)-r-s for x,y,r in circles(leg,KICK) for u,v,s in body)
+    return min(math.hypot(x-u,y-v)-r-s for x,y,r in circles(leg,links) for u,v,s in body)
 
 def contacts(log):
     by_tick = defaultdict(list)
@@ -88,11 +89,11 @@ def contacts(log):
         for line in stream:
             h = HIT.search(line)
             if h and h[1] == "side" and int(h[6],16) and h[3] != h[6]:
-                by_tick[int(h[5])].append((int(h[2],16), int(h[3],16), float(h[4])))
+                by_tick[int(h[5])].append((int(h[2],16), int(h[3],16), float(h[4]), int(h[6],16)))
     return by_tick
 
 
-def hits(prefix, controls=False):
+def hits(prefix, controls=False, segments=False):
     log = prefix.with_suffix(".log")
     with log.open(errors="replace") as stream:
         require(any("[tf-run]" in line and " player=42 " in line for line in stream),
@@ -100,10 +101,11 @@ def hits(prefix, controls=False):
     events = contacts(log)
     with log.open(errors="replace") as stream:
         gates, _, _, _ = decisions(stream, 0)
+    logged = gate_gaps(log) if segments else {}
     prev = None
     for row, _, poses, queries in samples(prefix.with_suffix(".reach"), prefix.with_suffix(".jsonl"), allow_partial_tail=True):
         t = row["tick"]
-        for src,dst,radius in events.get(t, []):
+        for src,dst,radius,primary in events.get(t, []):
             if row["shapes"] != 2 or row["posture"] != 26 or not 26 <= row["frame"] <= 30:
                 continue
             i = next(i for i,e in enumerate(row["enemies"]) if e["id"] == dst)
@@ -115,11 +117,20 @@ def hits(prefix, controls=False):
                 continue
             require(prev["tick"] == t-1 and old["id"] == dst, "stale defender")
             require(False in gates.get((t,dst), ()), "unchecked side hit")
-            root,attack,hurt = next(data for actor,data in queries if actor == dst)
+            matches = [data for actor,data in queries if actor == dst]
+            require(matches, f"{t} missing secondary geometry")
+            if segments:
+                require(sum(other == dst for _,other,_,_ in events[t]) == 1 and len(matches) == 1 and gates[t,dst] == [False] and
+                        len(logged[t,dst]) == 1 and logged[t,dst][0][0] == primary,
+                        f"{t} ambiguous secondary query")
+            root,attack,hurt = matches[0]
             require(abs(math.dist(root[:3], root[3:])-radius) < .2, "root mismatch")
             pairs = [(poses[k,src],poses[k,dst]) for k in (t-2,t-1)]
             err = max(math.dist(j[19],p) for (j,_),p in zip(pairs,(attack[0][:3],attack[0][3:])))
-            yield (radius,t,row["frame"],damage,clearance(attack,hurt),err,pairs,poses,src,dst)
+            detail = None
+            if segments and err <= .01:
+                detail = analyze(row, new, matches[0], pairs, logged[t,dst][0][1])
+            yield radius,t,row["frame"],damage,clearance(attack,hurt),err,pairs,poses,src,dst,detail
         prev = row
 
 def synchronized(tick, frames, published, draws, offset):
@@ -147,16 +158,19 @@ def review_event(tick, radius, damage, window, pub, poses, src, dst):
     return dict(tick=tick, radius=radius, damage=damage, frames=frames)
 
 
-def write_review(folder, events, controls):
+def write_review(folder, events, controls, segments=False):
     template = Path(__file__).with_name("force_reach_review.html").read_text(encoding="utf-8")
     output = template.replace("EVENT_DATA", json.dumps(events, allow_nan=False))
     output = output.replace("LINK_DATA", json.dumps(BODY))
     name = "comparison.html" if controls else "review.html"
+    if segments:
+        name = "segments.html"
     with (folder/name).open("x", encoding="utf-8") as stream:
         stream.write(output)
 
 
-def check(prefix, review=False, controls=False):
+def check(prefix, review=False, controls=False, segments=False):
+    controls = controls or segments
     events = []
     frames = captures(prefix.parent/"frames")
     pub, draw = cameras(prefix.with_suffix(".camera"), frames)
@@ -165,7 +179,8 @@ def check(prefix, review=False, controls=False):
     require(len(votes) == 1 and sum(votes.values()) >= 10, "ambiguous timing")
     offset = next(iter(votes))
     covered = rejected = missing = comparisons = 0
-    for radius,t,frame,hp,native,err,pairs,poses,src,dst in hits(prefix, controls):
+    counts = Counter()
+    for radius,t,frame,hp,native,err,pairs,poses,src,dst,detail in hits(prefix, controls, segments):
         if err > .01:
             rejected += 1
             print("excluded", t, "ankle mismatch", round(err,2))
@@ -180,16 +195,33 @@ def check(prefix, review=False, controls=False):
         print(t, hex(dst), "frame", frame, "damage", hp, "roots", radius,
               "native", round(native,1), "swept", round(swept_gap(pairs,3),1),
               "projected pixels", gaps, window[-1][2].name)
+        if detail:
+            group = "control" if not hp else "clear" if min(gaps) > 0 else "overlap"
+            counts[group, "hip-to-ankle only" if detail["onlySecond"] else "review both"] += 1
+            detail["body"] = [round(screen_gap(pub[k], poses[k,src], poses[k,dst], BODY), 1)
+                              for k in range(t-2,t+1)]
+            print(" ", group, "ankle above guard", detail["above"],
+                  "native / strict / side (mm)", detail["gaps"],
+                  "thigh", detail["thigh"], "torso", detail["torso"], "body px", detail["body"])
         if review:
-            events.append(review_event(t,radius,hp,window,pub,poses,src,dst))
+            event = review_event(t,radius,hp,window,pub,poses,src,dst)
+            if detail:
+                # Reproject the earlier ankle through the sweep END camera.
+                detail["start"] = project(pub[t-1], poses[t-2,src][19])[:2]
+                event.update(segments=detail, frame=frame, group=group)
+            events.append(event)
         if hp:
             covered += 1
         else:
             comparisons += 1
     require(covered, "no synchronized damaging kick")
     if review:
-        write_review(prefix.parent, events, controls)
+        write_review(prefix.parent, events, controls, segments)
+    if segments:
+        print("Segments in order: sweep, hip-ankle, thigh, shin, hip point. None = no height overlap.")
+        print(dict(counts))
     print("PASS verified windows", covered, "controls", comparisons, "excluded", rejected+missing)
+    return counts
 
 
 if __name__ == "__main__":
@@ -198,5 +230,7 @@ if __name__ == "__main__":
     parser.add_argument("--review", action="store_true", help="write a private local review.html")
     parser.add_argument("--controls", action="store_true",
                         help="include zero-damage contacts at 2600 mm and beyond")
+    parser.add_argument("--segments", action="store_true",
+                        help="audit Jun's two attack segments and include controls, review writes segments.html")
     args = parser.parse_args()
-    check(args.prefix, args.review, args.controls)
+    check(args.prefix, args.review, args.controls, args.segments)

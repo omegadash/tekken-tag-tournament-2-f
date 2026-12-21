@@ -6,32 +6,73 @@ h1{font-size:24px;margin:0 0 14px}nav,footer{display:flex;flex-wrap:wrap;gap:12p
 button,select{font:inherit;background:#253549;color:inherit;padding:9px;border:1px solid #536b83;border-radius:6px}
 figure{position:relative;margin:14px 0}img,svg{display:block;width:100%}svg{position:absolute;inset:0;pointer-events:none}
 [hidden]{display:none}p{color:#bacada}#stats{font-variant-numeric:tabular-nums}label{cursor:pointer}
+#audit{margin-top:14px;padding:14px;background:#1b2839;border-radius:8px;display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+table{font-size:15px;font-variant-numeric:tabular-nums;border-collapse:collapse;flex:1}
+td,th{text-align:right;padding:5px 9px;white-space:nowrap}th:first-child{text-align:left}
+thead,tbody tr:nth-child(2){border-bottom:1px solid #526478}
+#reading{flex:1;min-width:240px}#audit p{margin:6px 0;font-size:14px}
+@media(max-width:540px){table{font-size:12px}td,th{padding:4px 2px}#audit{padding:8px}}
+#legend{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0;color:#ccdcec}#audit[hidden],#legend[hidden]{display:none}
 </style>
 <h1>Jun Kazama · Secondary kick review</h1>
 <nav><select id="caseList" aria-label="Contact event"></select>
 <button id="back">← Back</button><button id="next">Next →</button>
 <label><input type="checkbox" id="show" checked> Show joints</label>
 <span style="color:#ffcb49">Jun</span><span style="color:#57ebff">Secondary opponent</span></nav>
-<figure><img id="shot" alt="Game framebuffer"><svg id="rig" viewBox="0 0 1280 720"></svg></figure>
+<div id="legend" hidden><label><input type="checkbox" id="lines" checked> Original segments at sweep end</label>
+<span style="color:#70ffc0">1 &middot; Ankle sweep</span><span style="color:#ff92d4">2 &middot; Hip to ankle</span>
+<strong id="finding"></strong></div>
+<figure><img id="shot" alt="Game framebuffer"><svg id="rig" viewBox="0 0 1280 720"></svg><svg id="paths" viewBox="0 0 1280 720"></svg></figure>
 <footer id="stats"></footer>
-<p>Use ← and → to compare the two ankle samples and the contact tick. Joint centers approximate the pose. The outline of the costume can extend beyond them. The signed gap uses projected shin, foot and body spheres. Negative values indicate overlap.</p>
+<section id="audit" hidden>
+<table><thead><tr><th>Gap in mm</th><th>Native</th><th>Strict</th><th>Side retry</th></tr></thead>
+<tbody id="values"></tbody></table>
+<div id="reading"><strong id="pose"></strong>
+<p>Negative values indicate overlap. A dash means the heights never meet. The game checks strict overlap across both segments together, then retries in side view. The retry distances use rounded facing angles.</p>
+<p>The last three rows test alternate shapes in isolation. The game never ran those queries. Use the sweep end to compare the original segments against the bent leg.</p></div>
+</section>
+<p>Use ← and → to compare the two ankle samples and the contact tick. Joint centers approximate the pose. The outline of the costume can extend beyond them. The estimated gap compares shin and foot spheres to the defender on screen. Full body includes all sampled links on both fighters. Negative values indicate overlap.</p>
 <script>
 const events=EVENT_DATA, links=LINK_DATA;
 const byId=id=>document.getElementById(id), list=byId('caseList'), rig=byId('rig');
-events.forEach((e,i)=>list.add(new Option('Tick '+e.tick+' · '+e.radius+' mm · '+e.damage+' HP',i)));
-let index=0;
+events.forEach((e,i)=>list.add(new Option((e.group?e.group+' / ':'')+'Tick '+e.tick+' · '+e.radius+' mm · '+e.damage+' HP',i)));
+const requested=events.findIndex(e=>String(e.tick)===location.hash.slice(1));
+if(requested>=0)list.selectedIndex=requested;
+const first=events[0].segments?1:0;
+let index=first;
+function segments(event){
+ const d=event.segments;
+ if(!d)return;
+ byId('legend').hidden=byId('audit').hidden=false;
+ byId('finding').textContent='Frame '+event.frame+' / '+(d.onlySecond?
+   'Only segment 2 can hit. Ankle sweep clears the guard by '+d.above+' mm.':
+   'Height alone cannot identify the segment.');
+ const p=event.frames[1].joints[0];
+ const line=(a,b,color)=>'<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="'+color+'" stroke-width="5" stroke-linecap="round"/>';
+ const paths=byId('paths');
+ paths.innerHTML=line(d.start,p[19],'#70ffc0')+line(p[17],p[19],'#ff92d4');
+ paths.toggleAttribute('hidden',index!==1||!byId('lines').checked);
+ const names=['1 / Ankle sweep','2 / Hip to ankle','Hip to knee','Knee to ankle','Hip alone'];
+ byId('values').innerHTML=d.gaps.map((row,i)=>'<tr><th>'+names[i]+'</th>'+
+   row.map(v=>'<td>'+(v===null?'&mdash;':v.toFixed(2))+'</td>').join('')+'</tr>').join('');
+ byId('pose').textContent='Estimated 3D gaps at sweep end / thigh '+d.thigh+' mm / torso '+d.torso+' mm';
+}
+byId('lines').onchange=()=>segments(events[list.selectedIndex]);
 function render(){
+ segments(events[list.selectedIndex]);
  const f=events[list.selectedIndex].frames[index];
  byId('shot').src=f.src;
  rig.innerHTML=f.joints.map((points,i)=>'<g stroke="'+['#ffcb49','#57ebff'][i]+'" stroke-width="3">'+
  links.map(([a,b])=>'<line x1="'+points[a][0]+'" y1="'+points[a][1]+'" x2="'+points[b][0]+'" y2="'+points[b][1]+'"/>').join('')+
  Object.values(points).map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="4" fill="#111821"/>').join('')+'</g>').join('');
  byId('stats').textContent=['Sweep start','Sweep end','Contact'][index]+' · Pose '+f.pose+' · Swap '+f.swap+' · Present '+f.present+' · Estimated gap '+f.gap+' px';
+ const d=events[list.selectedIndex].segments;
+ if(d)byId('stats').textContent+=' / Full body '+d.body[index]+' px';
 }
 function step(n){index=(index+n+3)%3;render()}
 byId('next').onclick=()=>step(1);byId('back').onclick=()=>step(-1);
 byId('show').onchange=e=>rig.toggleAttribute('hidden',!e.target.checked);
-list.onchange=()=>{index=0;render()};
+list.onchange=()=>{index=first;render()};
 document.onkeydown=e=>{if(e.target!==list&&['ArrowLeft','ArrowRight'].includes(e.key))step(e.key==='ArrowRight'?1:-1)};
 render();
 </script></html>
