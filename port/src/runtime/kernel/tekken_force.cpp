@@ -2919,6 +2919,13 @@ PPC_FUNC(sub_822CD798)
             // assume that a simulation root is the visible hip during a lunge.
             if (auto* out = ReachTrace())
             {
+                if (&body == &g_bodyMotion[0] && TekkenForceFrameDirectory())
+                {
+                    const auto frame = GRead32(base,body.fighter+212);
+                    const bool kick = GRead8(base,body.fighter+kPosture) == 26 &&
+                                      frame >= 20 && frame <= 36;
+                    TekkenForceTagPose(kick ? g_cameraTick : 0);
+                }
                 std::fprintf(out,"pose %llu %08X %u %u", (unsigned long long)g_cameraTick,
                     body.fighter,GRead32(base,body.fighter+280),GRead32(base,body.fighter+212));
                 for (unsigned j : tekken_force::kGripJoints)

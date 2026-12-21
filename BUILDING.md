@@ -197,6 +197,23 @@ joint-index/X/Y/Z groups. Use the final publication per actor and tick.
 Leave these variables unset for normal play. The offline Jun checker uses
 the specific M14.15 and M14.16 recordings described in the handover.
 
+For M14.17 also set `TTT2_TF_CAMERA_TRACE` to a new JSONL path and
+`TTT2_TF_REACH_FRAMES` to a new empty directory named `frames` beside
+the traces. Keep the hardware renderer enabled. Use the same prefix for
+`.log` (stderr), `.jsonl` (gameplay), `.reach` and `.camera`. Use one
+directory per launch. Reserve 4 GB per run. Up to 900 front-buffer reads
+are attempted during posture 26, frames 20 through 36. Readback can affect
+timing. Leave capture switches unset for ordinary play.
+
+Run `python -B port/tools/check_force_reach_frames.py PREFIX --review`
+after exit. It requires a strict Jun trial with damaging secondary kicks
+and enough camera motion to measure timing. Open the local `review.html`
+next to the traces. Keep the page and its frames together and private.
+The filename pose tag identifies the publication before swap, not necessarily
+the displayed pose. Use the measured offset and verify the draw constants.
+Only a final unterminated camera or joint record may be ignored, with a
+notice. An incomplete three-frame window cannot count as evidence.
+
 For local gameplay measurements set `TTT2_TF_GAMEPLAY_TRACE` to a separate, new
 absolute JSONL filename and `TTT2_TF_DIAG=1` for contact and stage events on stderr.
 The gameplay writer records one row per committed tick. Pair visible positions by

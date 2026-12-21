@@ -61,12 +61,15 @@ def original(log, trace):
     return current, shown, player
 
 
-def samples(path, trace):
+def samples(path, trace, *, allow_partial_tail=False):
     """Join the last model publication per tick to the committed gameplay sample."""
     poses = {}
     queries = defaultdict(list)
     with path.open() as stream:
         for line in stream:
+            if allow_partial_tail and not line.endswith("\n"):
+                print("Ignoring unfinished final reach record")
+                break
             fields = line.split()
             if fields[0] == "pose":
                 joints = {int(fields[i]): tuple(map(float, fields[i+1:i+4]))

@@ -13,6 +13,7 @@
 //   expect the GPU to store `value` at `physAddr`. We scan the ring each tick and execute
 //   them, replacing the header with a PM4 NOP so they run once.
 #include "kernel_shared.h"
+#include "tekken_force_camera_diagnostics.h"
 #include "guest_heap.h"
 #include <intrin.h>
 #include "kernel_trace.h"
@@ -136,9 +137,9 @@ static void ConvertFrontBuffer(uint32_t fbGuest, uint32_t* out)
     }
 }
 
-static void WriteBmpTo(const char* path, const uint32_t* px)
+static void WriteBmpTo(const char* path, const uint32_t* px, bool exclusive = false)
 {
-    FILE* f = std::fopen(path, "wb");
+    FILE* f = std::fopen(path, exclusive ? "wbx" : "wb");
     if (!f) return;
     uint32_t imgSize = FB_W * FB_H * 4;
     uint8_t hdr[54] = {};
@@ -1053,7 +1054,7 @@ static FrontResolveArgs g_frontArgs, g_earlyArgs;       // CP: the last front re
 static uint32_t g_frontArgsAt = ~0u;                    // markers executed when the last one ran
 static bool g_earlyMismatch = false;                    // this frame's own differed: present at its marker
 
-static void HwPresentFrame(uint32_t fb)
+static void HwPresentFrame(uint32_t fb, uint32_t marker)
 {
     const timeline::Scope presentMark{ timeline::CpPresent, fb };
     g_cpPresents.fetch_add(1, std::memory_order_relaxed);
@@ -1110,11 +1111,22 @@ static void HwPresentFrame(uint32_t fb)
         if (count) { burstLeft = count; burstEvery = (std::max)(1u, every); burstIndex = 0; DeleteFileA(request.c_str()); }
         else dump = DeleteFileA(request.c_str()) != 0;
     }
-    if (seq || dump)
+    static unsigned reachFrames = 0;
+    const auto reachTick = TekkenForceFrameDirectory() && reachFrames < 900
+        ? TekkenForceFrameTick(marker) : 0u;
+    if (seq || dump || reachTick)
     {
         static std::vector<uint32_t> staging(FB_W * FB_H);
         if (GpuHwReadFrontBuffer(staging.data()))
         {
+            if (reachTick)
+            {
+                const auto file = std::string(TekkenForceFrameDirectory()) + "/pose_" +
+                    std::to_string(reachTick) + "_swap_" + std::to_string(marker) +
+                    "_present_" + std::to_string(g_cpPresents.load()) + ".bmp";
+                WriteBmpTo(file.c_str(), staging.data(), true);
+                ++reachFrames;
+            }
             if (seq)
             {
                 CreateDirectoryA("C:/ttt2/port/fb", nullptr);
@@ -1927,7 +1939,7 @@ static void TryEarlyPresent(uint32_t waitInfo, uint32_t pollOn)
     g_earlyMismatch = false;
     g_frontBufferPhys.store(fbSurf & ~0xFFFu);
     g_frontBufferSwizzle.store(fbSurf & 0xFFFu);
-    HwPresentFrame(g_frontBufferPhys.load());
+    HwPresentFrame(g_frontBufferPhys.load(), pending);
     g_earlySwap = pending;
 }
 
@@ -2609,7 +2621,7 @@ static void ExecPacketStream(uint32_t addr, uint32_t sizeBytes, int depth)
                 std::fprintf(stderr, "[vd] early present off: marker %u surface %08X, recorded %08X\n",
                              g_cpMarkers, fbSurf, g_markerFb[g_cpMarkers & 15].load());
             }
-            if (GpuHwMode() && !early && !discarded) HwPresentFrame(g_frontBufferPhys.load());
+            if (GpuHwMode() && !early && !discarded) HwPresentFrame(g_frontBufferPhys.load(), g_cpMarkers);
             FrameLogSwap();
             PhysMirrorInvalidateAll();                           // frame boundary
             static int slog = 0;
@@ -3861,6 +3873,7 @@ PPC_FUNC(__imp__VdSwap)
         GWrite32(base, p + 16, surface);
         for (int i = 5; i < 64; ++i) GWrite32(base, p + i * 4, 0x80000000u);
         const uint32_t n = g_markerSwaps.load() + 1;
+        if (TekkenForceFrameDirectory()) TekkenForceTagSwap(n);
         g_markerFb[n & 15].store(surface);
         g_markerSwaps.store(n);
         GpuProgress();                                  // a CP waiting for the vblank can present it now

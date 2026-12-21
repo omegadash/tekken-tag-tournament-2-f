@@ -1,6 +1,6 @@
 # Tekken Force development plan
 
-**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.16 Jun reach investigated.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
+**19 December 2026 · M12 parked at Grip14, M13 implemented, M14.17 Jun reach captured with synchronized frames.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
 
@@ -107,6 +107,8 @@ Start opens five Force actions. Use up or down and A to select. Retry Run starts
 **M14.15.** Jun cleared both arenas on Very Hard at 9,200 points and 45 HP with strict overlap enabled by default. Both boss fights recorded steps in both depth directions and zero secondary checks. Across all Jun attempts, strict skipped 1,242 of 1,343 queries and preserved 31 multi-target damage ticks. No attack ownership or pressure violations were flagged. See check_force_strict_route.py and handover/START-HERE.md. Review the 3.018 m and 2.661 m secondary contacts at Jun ticks 32742 and 10466 with synchronized frames before changing reach. Keep one attack owner.
 
 **M14.16.** The 3.018 m hit at tick 32742 passed strict by 0.194 mm. Nine matched ankle sweeps estimate 93-100 mm of side-plane separation. The original lacks tick-labeled joint captures, so exact pixel contact remains unresolved. A separate 2.803 m hit at tick 7023 gave 28 damage despite 470 mm native clearance. No gameplay tuning. See check_force_jun_reach.py and handover/START-HERE.md. Capture tick-synchronized camera and joint evidence before tuning. Keep one attack owner.
+
+**M14.17.** Five Very Hard trials recorded 3,806 frames and 23 verified 28-HP secondary contacts. Ten showed estimated shin and foot clearance in all three sampled views. Arena 15 wave 4 hits at 3,000.5 and 3,164.8 mm showed projected overlap in all three views, both on frame 28. The original frame 30 hit was not reproduced. A separate Tulip boss framing warning needs review at tick 11161. See check_force_reach_frames.py and handover/START-HERE.md. Keep strict overlap and a single attack owner. No gameplay tuning.
 
 At 00:11–13, 01:57–59 and 03:38–42 two opponents can contribute to one exchange. The number of visible bars does not set this project's roster limit. Maintain the timed entries and KO replacements in Stage and UpdateStage. Distinguish entry, approach, support, strike and disengagement. Retain three active slots, ordered bars, solo boss and rewards. Measure support approach, recovery handoff, offscreen damage and wake-up windows before considering concurrent starts. Only then vary reach, recovery and telegraph by profile or boss.
 

@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jun · Secondary contact review</title>
+<style>
+*{box-sizing:border-box}body{background:#111821;color:#eef3f6;font:16px system-ui;margin:auto;padding:18px;max-width:1320px}
+h1{font-size:24px;margin:0 0 14px}nav,footer{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+button,select{font:inherit;background:#253549;color:inherit;padding:9px;border:1px solid #536b83;border-radius:6px}
+figure{position:relative;margin:14px 0}img,svg{display:block;width:100%}svg{position:absolute;inset:0;pointer-events:none}
+[hidden]{display:none}p{color:#bacada}#stats{font-variant-numeric:tabular-nums}label{cursor:pointer}
+</style>
+<h1>Jun Kazama · Secondary kick review</h1>
+<nav><select id="caseList" aria-label="Contact event"></select>
+<button id="back">← Back</button><button id="next">Next →</button>
+<label><input type="checkbox" id="show" checked> Show joints</label>
+<span style="color:#ffcb49">Jun</span><span style="color:#57ebff">Secondary opponent</span></nav>
+<figure><img id="shot" alt="Game framebuffer"><svg id="rig" viewBox="0 0 1280 720"></svg></figure>
+<footer id="stats"></footer>
+<p>Use ← and → to compare the two ankle samples and the contact tick. Joint centers approximate the pose. The outline of the costume can extend beyond them. The signed gap uses projected shin, foot and body spheres. Negative values indicate overlap.</p>
+<script>
+const events=EVENT_DATA, links=LINK_DATA;
+const byId=id=>document.getElementById(id), list=byId('caseList'), rig=byId('rig');
+events.forEach((e,i)=>list.add(new Option('Tick '+e.tick+' · '+e.radius+' mm · '+e.damage+' HP',i)));
+let index=0;
+function render(){
+ const f=events[list.selectedIndex].frames[index];
+ byId('shot').src=f.src;
+ rig.innerHTML=f.joints.map((points,i)=>'<g stroke="'+['#ffcb49','#57ebff'][i]+'" stroke-width="3">'+
+ links.map(([a,b])=>'<line x1="'+points[a][0]+'" y1="'+points[a][1]+'" x2="'+points[b][0]+'" y2="'+points[b][1]+'"/>').join('')+
+ Object.values(points).map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="4" fill="#111821"/>').join('')+'</g>').join('');
+ byId('stats').textContent=['Sweep start','Sweep end','Contact'][index]+' · Pose '+f.pose+' · Swap '+f.swap+' · Present '+f.present+' · Estimated gap '+f.gap+' px';
+}
+function step(n){index=(index+n+3)%3;render()}
+byId('next').onclick=()=>step(1);byId('back').onclick=()=>step(-1);
+byId('show').onchange=e=>rig.toggleAttribute('hidden',!e.target.checked);
+list.onchange=()=>{index=0;render()};
+document.onkeydown=e=>{if(e.target!==list&&['ArrowLeft','ArrowRight'].includes(e.key))step(e.key==='ArrowRight'?1:-1)};
+render();
+</script></html>

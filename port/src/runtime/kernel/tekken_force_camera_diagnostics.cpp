@@ -1,6 +1,7 @@
 #include "tekken_force_camera_diagnostics.h"
 #include "kernel_shared.h"
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cstdio>
@@ -32,6 +33,33 @@ void Words(FILE* file,uint8_t* base,uint32_t address)
 {
     for(unsigned i=0;i<16;++i) std::fprintf(file,"%s%u",i?",":"",GRead32(base,address+i*4));
 }
+}
+
+
+// Pair a published model tick with the upcoming swap, never a later CP tick.
+// Zero means no capture. Reject stale ring entries if the producer laps us.
+namespace {
+std::atomic<uint32_t> reachPose{0};
+std::atomic<uint64_t> reachSwaps[16]{};
+}
+const char* TekkenForceFrameDirectory()
+{
+    static const char* path = std::getenv("TTT2_TF_REACH_FRAMES");
+    return path && *path ? path : nullptr;
+}
+void TekkenForceTagPose(uint64_t tick)
+{
+    if (tick <= UINT32_MAX) reachPose.store(static_cast<uint32_t>(tick));
+}
+void TekkenForceTagSwap(uint32_t marker)
+{
+    const uint64_t key = (uint64_t(marker) << 32) | reachPose.exchange(0);
+    reachSwaps[marker & 15].store(key);
+}
+uint32_t TekkenForceFrameTick(uint32_t marker)
+{
+    const uint64_t key = reachSwaps[marker & 15].load();
+    return (key >> 32) == marker ? static_cast<uint32_t>(key) : 0;
 }
 
 bool TekkenForceStationaryCamera()

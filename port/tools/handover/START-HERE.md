@@ -1,32 +1,40 @@
-# Tekken Force M14.16 · Jun reach review
+# Tekken Force M14.17 · Synchronized reach captures
 
 ## Resume
 
-Use tekken-force-m1416-reach from M14.15 at ceacbfb. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. No reach, hit eligibility, attack scheduling or damage tuning. Keep strict overlap by default, concurrent attacks disabled and previous builds and profiles intact. Use M14.14 for ordinary play. M14.16 adds optional private diagnostics. Include a fresh documentation ZIP and verify the private recovery archive for each commit. Keep assets, logs, saves, executables, diagrams and captures private. Do not push or merge without authorization.
+Use tekken-force-m1417-frames based on M14.16 at 2e22cde. Check branch and Git status first. Read BUILDING.md and port/tools/tekken_force_roadmap.md. Use the preserved M14.14 build for ordinary play. M14.17 adds optional diagnostics. Keep strict overlap enabled and concurrent attacks disabled. Preserve every tested build and profile. Include the documentation ZIP and verify the private archive on every commit. Keep game files, frame captures, traces, generated pages and builds private. Do not push or merge without authorization.
 
-## Conclusion
+## Findings
 
-Likely visual separation at the secondary hit. The M14.15 capture does not establish pixel contact. It contains floor poses and body cores but lacks the full joints and synchronized video needed to settle that exact frame. The original screenshot shows the exchange with impact effects and no simulation tick.
+Jun can damage a secondary opponent while her kicking foot is visibly clear. The leg alone does not explain every contact. Other parts of her body can overlap the opponent and the second attack segment also contributes to the native query. Do not infer a global reach limit from root separation.
 
-At Jun tick 32742, arena 15 wave 3, move 102746472 frame 30, the native hit knocked out the primary. The fallback removed 28 HP from the secondary, 78 to 50. The four rejected projected gaps were 486.331, 245.333, 0.532 and 0.142 mm. The next query passed at -0.194 mm. Gameplay roots were 3,018.41 mm apart. The matching displayed floor positions were 1,657.83 mm apart using the following row with poseTick 32742. Neither distance measures limb contact.
+The original arena 15 tick 32742 at 3,018.4 mm has no synchronized framebuffer. Its 28 damage and 0.194 mm projected overlap remain logged facts. The M14.16 limb comparison was an estimate. New runs sample the move directly and cannot retroactively recover that frame.
 
-## Joint analysis
+Five Very Hard trials recorded 3,806 frames and 23 verified 28-HP secondary contacts. Ten showed estimated shin and foot clearance in all three sampled views. Arena 15 wave 4 hits at 3,000.5 and 3,164.8 mm showed projected overlap in all three views, both on frame 28. The original frame 30 hit was not reproduced. A separate Tulip boss framing warning needs review at tick 11161.
 
-A new Very Hard Jun trial used A+B followed by X on Tulip. Nine frame-30 samples matched the two-shape kick and a live approaching opponent in the same posture and frame as the original. Move addresses change between loads. Match posture, frame, shapes and core offsets. The attacker core error limit was 10 mm relative to the floor travel direction. The defender limit was 0.1 mm relative to facing. Reject a mapped hip more than 5 mm from the original contact floor pose. In each case the first original attack segment matched joint 19 from the previous two model ticks within 0.01 mm.
+All 1,195 unique camera matches placed the rendered pose one tick behind the swap tag. The 13 remaining damaging contacts showed projected overlap in at least one view. Two additional controls had no HP loss. Counts are per defender. The first three trials cleared Tulip's four crowd waves. The fourth exhausted the 900-frame cap and was stopped during the boss. The fifth cleared Tulip and four waves in arena 15, ending with 45 HP before the final boss. Single attack ownership was preserved. All 65 Force unit tests passed.
 
-Rotate and translate without scaling. Compare the shin and foot against the opponent using the rig spheres from GripVolumes. Interpolate sphere centers linearly between the sweep endpoints and minimize separation over that interval. The nine estimates left 93-100 mm of daylight in the X/Y side plane and 143-160 mm in 3D. These are model estimates, not confidence bounds. The side plane ignores camera pitch and perspective. Spheres approximate limbs and omit clothing. Reconstructed collision gaps ranged from -28.31 to +10.68 mm, so the exact original margin cannot be reproduced. Even the two samples with positive native clearance left a visual proxy gap.
+In trial five, compare ticks 18983 and 18519 respectively. Strict overlap depths measured 291.126 and 111.210 mm. The projected leg crossed the red opponent's outline, with effects and blur obscuring the contact point. The estimated swept 3D gaps were still positive at 367.0 and 341.7 mm. The screen view alone cannot establish 3D contact. Neither example matches the original marginal overlap.
 
-In a separate directly measured Tulip hit at tick 7023, Jun dealt 28 secondary damage at 2,803 mm on frame 27. Native clearance was 470.29 mm. The swept leg and opponent spheres were 547.57 mm apart in 3D. This confirms a related depth-separated hit. It does not duplicate frame 30.
+The fifth trial's Tulip boss hit at tick 11161 reduced HP from 89 to 79 with the boss torso outside the frame. The previous visible position at torso height projects near x=1300 on a 1280-wide image. No kick capture covers that tick. Review camera tracking separately before declaring the route clear of offscreen damage.
 
-## Repeat
+## Reading the evidence
 
-Use the trace switches in BUILDING.md with a new file per stream. Leave TTT2_TF_SECONDARY_OVERLAP unset. Keep the original and diagnostic pairs together. The checker targets these recordings and expects the same player address in both. Each reach line is either an untransformed query or a joint sample. Match the last model publication per fighter and tick.
+For the first Jun trial, compare poses 5664-5666 (presents 7685-7687). The right kicking foot extends left while the secondary white Combot is by Jun's body. The secondary lost 28 HP at a root separation of 1,359.2 mm. The estimated gap between the projected shin/foot and opponent spheres was 72, 88 and 113 pixels. Body overlap and the other attack segment need separate analysis. At tick 4045 the same metric showed overlap in all three frames. The third trial at tick 7160 recorded a 28 HP secondary hit at 1,838.9 mm with positive estimated gaps of 56, 78 and 103 pixels.
+
+Use tick 3017 of the first trial as a control. Frame 30 registered side contact at 2,863.8 mm with no HP loss. The foot crossed the opponent's outline before the contact tick. Its three signed estimates were -34, -10 and +18 pixels. Zero damage does not prove a miss. The repeat trial also registered a zero-damage 2,875.3 mm contact on frame 28.
+
+## Reproduce
+
+Follow BUILDING.md for per-run subdirectories and trace variables. On Very Hard use Jun and a short directional approach, A+B then X in a crowd. Run the checker with a path prefix such as private/run1/load1. Keep the frames directory beside the generated page. Switch joints off to see the original front buffer. The viewer uses local files only.
 
 ```
-python -B port/tools/check_force_jun_reach.py ORIGINAL_LOG ORIGINAL_JSONL PROBE_LOG PROBE_JSONL PROBE_REACH
+python -B port/tools/check_force_reach_frames.py PREFIX --review --controls
 python -B -m unittest discover -s port/tools -p "test_force_*.py"
 ```
 
-Both host targets and all 60 Python tests passed. The diagnostic build cleared four Tulip crowd waves at 3,600 points and 143 HP. It recorded 13 multi-target damage ticks, 508 skips in 554 checks and no attack ownership or pressure violations. All 31 post-KO checks skipped. The trial ended before the boss.
+The filename records the simulation tag at swap submission and both swap and present numbers. The renderer can lag the simulation. The checker infers an offset from unique native camera matrices matched to actual draw constants within five ticks. Repeated matrices cannot vote. All three images must have the expected camera and consecutive swap and present numbers. The first attack segment must match joint 19 at the prior two ticks within 0.01 mm. Match the defender by identity, generation and HP. Count only surviving secondary opponents and selected-target side contacts with a strict check. Two early samples failed the ankle match and were excluded.
 
-Next capture the exact game camera and presented frame ID with each joint sample. Compare the on-screen foot and guard before impact effects. Do not derive a reach cap from root distance alone.
+The pixel metric projects the existing GripVolumes samples through the recorded camera and approximates each sphere with a circle. It does not measure mesh outlines, clothing, motion blur or occlusion. Read consecutive frames as sampled views, not continuous proof. The joint overlay uses the last published model for the matching tick. Rendering and simulation can still differ during a blend.
+
+Next investigate which attack segment is responsible at the verified separated-foot events. Inspect the original and transformed geometry against the displayed leg, torso and guard before changing eligibility. Preserve native hits and legitimate multi-target attacks.
