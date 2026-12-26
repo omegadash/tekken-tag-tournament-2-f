@@ -1,5 +1,29 @@
 # Verification
 
+## Classic 4
+
+The separate Play executable has SHA-256 `AE2B63C49B3A18C898FE10DBCB9AD6364968E942EF7F1BC352BE06E1845FC058`. All nine CTest targets and 77 Python tests passed. The importer reproduced all three private headers and verified 770 player attack powers for 35 fighters. The 13 soldier actions have distinct native entries. The new pressure tests exercise turn handoff, frame bounds, clock reloads, approach angles, link timing and interruptions. The play profile remained at progress 0.
+
+### Matched inputs
+
+See [the Classic 4 comparison](CLASSIC-4.md). Xiaoyu held Right for the first 400 playable ticks of each Normal encounter. Backstreets, Badlands and the later rank 3 pair in Darkness used `A18B4F01`. No soldier used the long kick in those replays. The Fortress opening used `7C9E0B58`. The only subsequent gameplay change prevents chaining from the long kick, which neither soldier used in this opening. The Darkness opening and both later Fortress pairs used the final build `AE2B63C4`. The rank fixtures check scroll, rank and occupants before measuring. One concurrent rank 3 launch exited with code 6 after a graphics fence wait failed during startup. A solo retry on `7A646707` passed.
+
+All seven observation runs passed and produced pressure reports. Each pair had 400 matching Right inputs and identical lead HP at the start. Across the full observation logs, all 40 attacks used checked entries with the correct rank and owning soldier, 29 on the lead and 11 on the partner. Each stayed within the string limit and respected the partner delay and player wake protection. No player framing failures appeared in these isolated checks. The later Fortress rank 3 replay confirmed damage from low kick 3808. Direct validation of a move in the importer does not establish a damaging contact for every choice.
+
+### Continuous campaign on an earlier build
+
+Jun started a Normal run with three saved keys on `415AA423`, before the final handoff and move choice changes. She cleared three stages and lost to Heihachi in the Fortress. The campaign check with `--clears 3 --soldiers` passed. **Strict verification failed.** The player framing check flagged two ticks in Badlands and 21 in Darkness while Jun was down. The failed Fortress encounter had another 26 flagged ticks during the boss fight, including the defeat. These are torso visibility flags in the simulation trace. The strict check remains enabled.
+
+| Stage | End score | HP | Ticks | Heals | Outside view |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Backstreets | 14,600 | 27 | 5,119 | 1 | 0 |
+| Badlands | 39,590 | 45 | 6,137 | 3 | 2 |
+| Darkness | 69,570 | 40 | 4,438 | 1 | 21 |
+
+Across the entire attempt, including the defeat, the lead issued 37 attacks and the partner 24. An independent check of all 61 commands found the expected actor, owner, rank and native entry, with no duplicate starts, protected wake-up attacks, partner lock violations or strings over the stage limit. Eleven choices were issued. The running kick (305) produced eight damaging hits, and low kick 355 produced two. The private damage calculation agreed on all 310 contacts, including 14 guards, 38 counters and 14 airborne contacts. The score check agreed on 20,548 sampled ticks. These checks use observed contacts and do not test whether each contact should have occurred.
+
+A complete campaign on the final executable, uninterrupted key progression from zero, other difficulties and roster-wide behavior remain unverified. No new continuous Doctor encounter was reached in this pass.
+
 ## Classic 3
 
 The standalone executable has SHA-256 `6CA8C8ACAD93D9A6A25225B9F8DC169CC13492912D4E87E50184CC4C04C75CC0`. All eight CTest targets and 77 Python tests passed. The importer reproduced all three private headers, including 770 player attack power matches and ten soldier choices. The play profile stayed at progress 0. See [the comparison](CLASSIC-3.md) for timing and motion measurements.

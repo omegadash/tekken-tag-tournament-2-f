@@ -17,10 +17,46 @@ int main()
     static_assert(SoldierMove(1200,0,3,3,true,true) == 3808);
     static_assert(SoldierPower(3808,10) == 10 && SoldierCommand(3808) == 0x1006u);
     static_assert(SoldierPower(354, 20) == 20 && SoldierPower(355,13) == 12);
+    static_assert(SoldierPower(356, 11) == 10 && SoldierCommand(356) == 0x2002u);
+    static_assert(SoldierPower(372, 12) == 12 && SoldierCommand(372) == 0x400au);
+    static_assert(SoldierPower(3811, 20) == 20 && SoldierCommand(3811) == 0x3008u);
+    static_assert(SoldierMove(700,4,2,1,false,false,true,1) == 305);
+    static_assert(SoldierMove(1200,0,3,1,false,false,true,1) == 3811);
+    static_assert(SoldierMove(1200,2,2,0,false,false) == 295);
+    static_assert(SoldierMove(850,1,3,2,true,false,false,2,295) == 372);
+    static_assert(SoldierMove(850,3,3,2,false,false,false,2,353) == 356);
+    static_assert(SoldierMove(1700,1,3,0,false,false,false,2,295) == 353);
+    static_assert(SoldierMove(1700,2,3,0,false,false,false,2,296) == 295);
+    for (unsigned draw = 0; draw < 8; ++draw)
+    {
+        assert(SoldierMove(1300,draw,2,1,false,false) != 305);
+        assert(SoldierMove(1700,draw,0,1,false,false,true,2,301) != 305);
+        assert(SoldierMove(850,draw,2,1,false,false,true,2,300) != 305);
+        assert(SoldierMove(850,draw,2,1,false,false,true,1,305) != 305);
+    }
+    const auto pressure = [](unsigned chapter, std::initializer_list<int> expected) {
+        CpuRandom random;
+        random.Start(chapter);
+        int last = 0;
+        for (int move : expected)
+        {
+            last = SoldierMove(850, random.MoveDraw(), chapter, 0, false, !last, false, 1, last);
+            assert(last == move);
+        }
+    };
+    pressure(0, {296,296,296});
+    pressure(1, {353,296,295});
+    static_assert(SoldierMove(1220,2,2,3,false,false,false,2,296) == 301);
+    static_assert(SoldierMove(1220,4,2,3,false,false,false,3,301) == 301);
+    pressure(2, {300,295});
+    pressure(3, {296,295,353,353,295});
     for (const auto& clip : soldierClips)
     {
         if (!clip.index) continue; // Optional local TU3 data.
         assert(SoldierPower(clip.action, 0) == 0);
+        assert(SoldierPower(clip.action, 1) > 1 && SoldierCommand(clip.action));
+        for (const auto& other : soldierClips)
+            if (&clip != &other) assert(other.index != clip.index && other.action != clip.action);
         constexpr unsigned actor = 1024, bank = 4096, moves = 8192, hits = 500000;
         const auto row = moves + clip.index * 112, hit = hits + clip.hit * 12;
         std::map<unsigned,unsigned> data{

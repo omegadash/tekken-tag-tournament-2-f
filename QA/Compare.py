@@ -1,7 +1,8 @@
 """Compare the first CPU or a chapter boss, including player travel.
 
 Use a private Expanded binary observation and one or more Classic gameplay
-traces. Only timings, displacement and damage totals are printed. No game memory is written.
+traces. Optional pressure details include CPU commands and animation timings.
+No game memory is written.
 """
 
 from __future__ import annotations
@@ -16,6 +17,15 @@ from pathlib import Path
 
 
 @dataclass
+class Fighter:
+    command: int
+    move: int
+    frame: int
+    active: bool
+    action: int
+
+
+@dataclass
 class Tick:
     separation: float
     life: int
@@ -25,13 +35,15 @@ class Tick:
     actor_hp: int
     x: float
     z: float
+    fighters: tuple[Fighter, ...] = ()
+    contacts: tuple[tuple[int, str, int], ...] = ()
 
     @property
     def right(self):
         return self.axis > 0
 
 
-def reference(folder, chapter=0, boss=False):
+def reference(folder, chapter=0, boss=False, pressure=False):
     # Each local RAM sample is prefixed by the frame counter. The actor
     # blocks begin at A9228, the CPU slice at 9F200. Addresses below are
     # relative to those slices. Ignore the intro and align on positive HP.
@@ -64,18 +76,44 @@ def reference(folder, chapter=0, boss=False):
             # string. Some gate openers also start before a positive reload.
             # Count edges in the attack mask, including whiffed inputs.
             buttons = read(cpu + 4, "H") & 0xF0
-            attack = buttons and previous_buttons != buttons
+            attack = buttons & ~(previous_buttons or 0)
             previous_buttons = buttons
             # Holding forward can resolve to a different relative direction
             # after a side switch. Verify the raw D-pad state independently.
             pad_offset = 0x4A00 + 0x900 + 0x300 + 0x400 + 0x1000 + 0x168
             pad = read(pad_offset, "H")
             axis = int(bool(pad & 0x2000)) - int(bool(pad & 0x8000))
-            yield Tick(distance, read(0x3F4) >> 16, delay, bool(attack), axis,
-                       read(actor + 0x3F4) >> 16, read(0xF68), read(0xF70))
+            tick = Tick(distance, read(0x3F4) >> 16, delay, bool(attack), axis,
+                        read(actor + 0x3F4) >> 16, read(0xF68), read(0xF70))
+            if pressure:
+                fighters = []
+                for i in range(1 if boss else 2):
+                    c, a = cpu + i * 0x330, actor * (i + 1)
+                    live = read(a + 0x3F4) > 0
+                    action = read(a + 160, "h")
+                    fighters.append(Fighter(read(c + 4, "H") if live else 0, action,
+                                            read(a + 88, "h"), live and bool(read(c + 80, "h")), action))
+                tick.fighters = tuple(fighters)
+                if read(0xCE, "B"):
+                    tick.contacts = tuple(
+                        (read(j + 32, "B"), "guard" if read(j + 34, "B") else "hit", read(j + 30, "h"))
+                        for j in (0x13C, 0x168) if read(j + 33, "B"))
+            yield tick
 
 
-def classic(folder, chapter=0, boss=False):
+def logged_contacts(log):
+    contacts = {}
+    for line in log.splitlines():
+        if "[classic-hit]" not in line or "fromPlayer=0" not in line:
+            continue
+        fields = dict(re.findall(r"(\w+)=(\S+)", line))
+        kind = "guard" if int(fields["flags"], 16) & 0x10000000 else "hit"
+        contacts.setdefault(int(fields["tick"]), []).append(
+            (int(fields.get("action", 0)), kind, int(fields["classic"])))
+    return contacts
+
+
+def classic(folder, chapter=0, boss=False, contacts=None):
     previous_tick = None
     first = None
     with (folder / "gameplay.jsonl").open("rb") as stream:
@@ -97,9 +135,27 @@ def classic(folder, chapter=0, boss=False):
             if previous_tick is not None and row["tick"] != previous_tick+1:
                 raise ValueError(f"Skipped simulation tick after {previous_tick}")
             previous_tick = row["tick"]
-            yield Tick(enemy["range"], row["hp"], enemy.get("cpuDelay"),
-                       bool(enemy["strike"] or enemy["sent"]), row["axes"][0], enemy["hp"],
-                       row["along"], row["depth"])
+            tick = Tick(enemy["range"], row["hp"], enemy.get("cpuDelay"),
+                        bool(enemy["strike"] or enemy["sent"]), row["axes"][0], enemy["hp"],
+                        row["along"], row["depth"])
+            if contacts is not None:
+                fighters = []
+                for slot in ((1,) if boss else (0, 3)):
+                    e = row["enemies"][slot]
+                    # The native command stays latched through recovery.
+                    sent = e["live"] and (e["strike"] or e["sent"])
+                    fighters.append(Fighter(e["command"] if sent else 0, e["move"], e["frame"],
+                                            bool(e["live"]), e.get("classicAttack", 0)))
+                tick.fighters = tuple(fighters)
+                events = []
+                for action, kind, damage in contacts.get(row["tick"], ()):
+                    candidates = [i for i, f in enumerate(fighters, 1)
+                                  if f.active and action and f.action == action]
+                    # Old traces log the action but omit the attacker's slot.
+                    source = 1 if boss else candidates[0] if len(candidates) == 1 else 0
+                    events.append((source, kind, damage))
+                tick.contacts = tuple(events)
+            yield tick
 
 
 def report(label, rows):
@@ -111,6 +167,55 @@ def report(label, rows):
           f"{first(lambda r: r.separation < 1536)} | "
           f"{first(lambda r: r.delay is not None and r.delay <= 0)} | "
           f"{attacks} | {hits} | {rows[-1].life}")
+
+
+def pressure(label, rows, expanded):
+    print(f"{label} ({'Expanded pad' if expanded else 'native input'})")
+    print("CPU | Input tick | Mask | Action | Clip start | Clip exit | Since prior start | Since prior exit")
+    events = []
+    for slot in range(len(rows[0].fighters)):
+        seq = [row.fighters[slot] for row in rows]
+        # A directional change or a partial button release isn't a second attack.
+        mask = 0xF0 if expanded else 0xF000
+        edges = [t for t, f in enumerate(seq)
+                 if f.command & mask & ~(seq[t-1].command if t else 0)]
+
+        def transition(t):
+            return seq[t].move != seq[t-1].move or seq[t].frame < seq[t-1].frame
+
+        previous_start = previous_end = None
+        for t, limit in zip(edges, edges[1:] + [len(seq)]):
+            # A dash may buffer a command for eight frames. On CPU 2 the
+            # attack flag can rise one frame after the clip starts.
+            start = next((s for s in range(t+1, min(limit+1, t+13, len(seq)))
+                          if transition(s) and seq[s].frame <= 2
+                          and (seq[s].active or slot == 1 and s+1 < len(seq) and seq[s+1].active)), None)
+            action = seq[t].action if not expanded else None
+            end = interval = gap = None
+            if start is not None:
+                clip = start
+                # A crouching jab resolves from 295 to 353 on frame two.
+                if (expanded and seq[start].action == 295 and start+1 < len(seq)
+                        and seq[start+1].action == 353 and seq[start+1].frame == 2):
+                    clip += 1
+                if expanded:
+                    action = seq[clip].action
+                end = next((s for s in range(clip+1, len(seq)) if transition(s)), None)
+                if previous_start is not None:
+                    interval = start - previous_start
+                if previous_end is not None:
+                    gap = start - previous_end
+                previous_start, previous_end = start, end
+            events.append((t, (slot+1, t, f"0x{seq[t].command:04X}", action, start, end, interval, gap)))
+    for _, event in sorted(events):
+        print(" | ".join("-" if v is None else str(v) for v in event))
+    hits = []
+    for i, row in enumerate(rows):
+        for source, kind, damage in row.contacts:
+            hits.append(f"{i} CPU{source or '?'} {kind} {damage}")
+        if i and not row.contacts and row.life < rows[i-1].life:
+            hits.append(f"{i} CPU? HP loss {rows[i-1].life-row.life}")
+    print("Contacts (tick, CPU, result, damage) | " + (", ".join(hits) or "none"))
 
 
 def travel(samples, count):
@@ -145,15 +250,17 @@ def main():
     parser.add_argument("--chapter", type=int, choices=range(5), default=0)
     parser.add_argument("--gate-boss", action="store_true", help="use the chapter's final duel")
     parser.add_argument("--travel", action="store_true", help="compare uninterrupted horizontal movement")
+    parser.add_argument("--pressure", action="store_true", help="compare both CPU commands, clip timing and contacts")
     args = parser.parse_args()
     boss = args.gate_boss or args.chapter == 4
-    samples = [("Expanded", list(reference(args.reference, args.chapter, boss)))]
+    samples = [("Expanded", list(reference(args.reference, args.chapter, boss, args.pressure)))]
     for folder in args.runs:
         log = (folder / "game.log").read_text(errors="replace")
         pick = re.search(rf"\[tf-select\] fighter=(\d+) stage={args.chapter+1} ", log)
         if not pick or pick[1] != "7":
             raise ValueError(f"Expected Xiaoyu in chapter {args.chapter} in {folder}")
-        samples.append((folder.name, list(classic(folder, args.chapter, boss))))
+        contacts = logged_contacts(log) if args.pressure else None
+        samples.append((folder.name, list(classic(folder, args.chapter, boss, contacts))))
     count = min(args.ticks, *(len(rows) for label, rows in samples))
     if count <= 0:
         raise ValueError("Missing first soldier encounter or invalid sample count")
@@ -161,13 +268,19 @@ def main():
         raise ValueError("Opening enemy health differs")
     if args.travel:
         travel(samples, count)
-        return
+        if not args.pressure:
+            return
     print(f"Chapter {args.chapter}, {'boss' if boss else 'soldier'}, {samples[0][1][0].actor_hp} HP. "
           "Tick 0 is the first playable frame with this opponent. "
           "Range and commands follow the lead opponent. HP includes all sources.")
     print("Run | Start range | Right | First <1536 | Delay expired | Attack inputs | Hits (tick, HP lost) | Player HP")
     for label, rows in samples:
         report(label, rows[:count])
+    if args.pressure:
+        print("Clip exit is the first changed move or frame restart. Gaps are per CPU. "
+              "A dash means unobserved. CPU? indicates uncertain attribution.")
+        for i, (label, rows) in enumerate(samples):
+            pressure(label, rows[:count], i == 0)
 
 
 if __name__ == "__main__":

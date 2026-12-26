@@ -35,6 +35,39 @@ int main()
         assert(&Pace(Difficulty::VeryHard,chapter) == &Pace(Difficulty::Hard,chapter));
     }
 
+    // Fortress. A fresh 296 and the first 295 refill both clocks. Some
+    // directional follow-ups leave slot 2 free to act during recovery.
+    for (auto input : {0x2090u,0x4090u,0x8090u,0xc090u,0x2040u,0x8060u})
+    {
+        assert(ReloadAttack(input,false));
+        assert(!ReloadAttack(input,true));
+    }
+    for (auto input : {0x0090u,0x3090u,0x9090u,0x3040u,0x0040u,0x0060u})
+        assert(ReloadAttack(input,true));
+    {
+        const auto& fortress = Pace(Difficulty::Normal,3);
+        CpuClock lead, partner;
+        lead.Start(fortress);
+        partner.Start(fortress);
+        lead.Strike(fortress,1,partner);
+        for (unsigned t=152; t<198; ++t) partner.Tick(true,t,1800,false,false,false);
+        assert(partner.partnerDelay==14 && partner.partnerHold==-1);
+        lead.realign = 2;
+        lead.Strike(fortress,3,partner,ReloadAttack(0x8090,true));
+        assert(lead.strikes==2 && !lead.realign && lead.delay==60);
+        assert(partner.partnerDelay==14 && partner.partnerHold==-1);
+        partner.delay=0;
+        for (unsigned t=198; t<212; ++t)
+        {
+            partner.Tick(true,t,1050,false,false,false);
+            assert(!partner.CanStart(fortress,true,0));
+        }
+        partner.Tick(true,212,1050,false,false,false);
+        assert(partner.CanStart(fortress,true,0));
+        partner.Strike(fortress,0,lead);
+        assert(partner.delay==30 && lead.partnerDelay==60 && lead.partnerHold==40);
+    }
+
     // Backstreets, Normal, hold right. The first CPU starts at 150,
     // reaches the close band after 37 decisions and expires at tick 287.
     const auto& pace = Pace(Difficulty::Normal,0);

@@ -1,17 +1,17 @@
-# Classic 3
+# Classic 4
 
-Continue on `tekken-force-classic` after Classic 2 at 593ddd3. Read CLASSIC-3.md for the direct Expanded measurements, CLASSIC-FORCE.md for controls and VERIFICATION.md for build and test scope. Keep saved progress separate from QA. Preserve earlier handovers.
+Continue on `tekken-force-classic` after Classic 3 at 3df7fb6. Read CLASSIC-4.md for the direct Expanded comparisons, CLASSIC-FORCE.md for controls and VERIFICATION.md for the precise build used in each test. Keep the standalone play profile separate from QA.
 
 ## Build and test
 
-Use the supported local Expanded 1.6.0 installation, its US disc and TTT2 TU3 files. Run Import-Force.py with --tag-game for a nondefault game directory. Reimport before compiling because classic_scripts.h now includes the soldier table. Build.ps1 runs eight CTest targets and updates Play. Start with Play-Classic-Force.cmd and select TEKKEN FORCE.
+Use a supported local Expanded 1.6.0 installation, the US disc and TTT2 TU3 files. Run Import-Force.py before compiling to regenerate the private soldier data, including 3811 and the new 305. Use --tag-game for a nondefault TTT2 location. Check with Import-Force.py --check. Build.ps1 runs nine CTest targets and updates Play. Start with Play-Classic-Force.cmd and choose TEKKEN FORCE.
 
-All eight CTest targets and 77 Python tests passed. The private importer matched 770 powers across 35 fighters. Xiaoyu's Normal opening comparisons cover all four stages, the Doctor and four independent gate starts. QA/Compare.py --travel reports displacement. QA/Verify.py --strict --soldiers checks attack ownership against the native clip decisions.
+All nine CTest targets and 77 Python tests passed. The importer reproduced 770 matches across 35 fighters. The soldier pool has 13 checked entries. QA/Compare.py --pressure measures separate inputs, animation changes and contacts for both soldiers. QA/Smoke.ps1 -Goal Observe -Xiaoyu -Chapter 3 -RankPair 2 starts the first later Fortress pair. Use rank 3 for the other Fortress pair or the later Darkness pair in chapter 2. The four normal openings and later pairs use individual QA starts.
 
-Jun cleared the first three stages on Normal with three keys and lost to Heihachi in the Fortress. The strict checks passed through Darkness. All 39 soldier attack selections used the checked entries across both slots. The recorded damage matched for 263 contacts. The final recoil changes were tested in separate fights. There is no continuous five-stage Classic 3 clear on record.
+On Normal the lead Fortress sequence started within one tick per input and the partner was one to two ticks late. Classic 4 landed six or seven damaging hits in the first 400 ticks across two builds. Expanded landed seven. Partner pressure in Darkness is still late. The new native running kick starts eight frames after Expanded's. See the comparison before treating attack windows as equivalent contact behavior.
 
 ## Next work
 
-Complete a five-stage run with the final build and earn three keys from zero separately. Check Doctor startup, the Darkness boss's first contact, repeated palm attacks, the running kick and responses during throws, airborne hits and recovery. Verify actual contact for the two low actions 355 and 3808. Check more fighters and difficulties. Keep TTT2 movement safeguards and confirm differences with recorded inputs before changing damage.
+An earlier Classic 4 build cleared three stages with Jun and three saved keys, then lost to Heihachi. The soldier checks passed. Strict verification flagged 2 and 21 ticks outside the view in Badlands and Darkness. Check the camera during falls, revisit the later pairs and the partner's recovery in Darkness, and verify a full campaign on the final build. Check earning keys from zero, the Doctor's first move, guard and air reactions, other fighters and other difficulty levels.
 
 Keep all game content, generated data, builds, logs, captures, saves and local Git bundles private. Include an updated documentation-only ZIP with every commit and verify the private recovery archive after committing. No push or merge without authorization.

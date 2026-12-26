@@ -9,6 +9,7 @@ param(
     [switch]$CameraTrace,
     [switch]$Xiaoyu,
     [switch]$GateBoss,
+    [ValidateSet(2,3)] [int]$RankPair,
     [ValidateSet('RIGHT','LEFT','NEUTRAL','UP','DOWN')] [string]$ObserveInput = 'RIGHT',
     [ValidateRange(0,4)] [int]$Chapter = 0,
     [switch]$Capture
@@ -18,6 +19,10 @@ if ($ObserveInput -ne 'RIGHT' -and ($Goal -ne 'Observe' -or ($Chapter -lt 2 -and
     throw 'Non-forward replays need an immediate encounter in Observe'
 }
 if ($GateBoss -and ($Chapter -eq 4 -or $Goal -ne 'Observe')) { throw 'GateBoss needs Observe on 0 to 3' }
+if ($RankPair -and ($GateBoss -or !$Xiaoyu -or $Goal -ne 'Observe' -or
+                    ($Chapter -ne 3 -and !($Chapter -eq 2 -and $RankPair -eq 3)))) {
+    throw 'RankPair needs Observe -Xiaoyu with chapter 2 rank 3 or chapter 3 rank 2 or 3, without GateBoss'
+}
 if (($Chapter -or $GateBoss) -and (!$Xiaoyu -or $Goal -notin 'Observe','ForwardJab','Jab')) {
     throw 'Chapter selection is limited to isolated Xiaoyu opening replays'
 }
@@ -105,6 +110,7 @@ $settings = @{
     TTT2_TF_SELDIAG = '1'
     TTT2_TF_QA_CHAPTER = [string]$Chapter
     TTT2_TF_QA_GATE = [string][int]$GateBoss.IsPresent
+    TTT2_TF_QA_RANK_PAIR = [string]$RankPair
     TTT2_TF_DIAG = '1'
     TTT2_TF_GAMEPLAY_TRACE = $trace
     TTT2_INPUT_SCRIPT_ONLY = '1'
@@ -177,6 +183,19 @@ try {
             # Observe holds one input. The jab cases add repeated LP either
             # with or without forward after the opening walk.
             if ($null -eq $observeStart) {
+                if ($RankPair) {
+                    $gate = if ($Chapter -eq 2) { 15360 } elseif ($RankPair -eq 2) { 8192 } else { 16384 }
+                    if ($r.chapter -ne $Chapter -or $r.boss -or $r.scroll -ne $gate) {
+                        throw "Expected chapter $Chapter rank $RankPair pair at scroll $gate"
+                    }
+                    foreach ($slot in 0,3) {
+                        $soldier = $r.enemies[$slot]
+                        if (!$soldier.live -or $soldier.hp -le 0 -or $soldier.rank -ne $RankPair) {
+                            throw "Missing rank $RankPair soldier in slot $slot"
+                        }
+                    }
+                    Write-Output "Rank $RankPair pair at scroll $gate"
+                }
                 # Give first-use shader compilation time to settle before
                 # scheduling any short, wall-clock controller gestures.
                 if ($Goal -ne 'Observe') {

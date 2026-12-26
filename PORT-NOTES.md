@@ -1,6 +1,6 @@
 # How the port works
 
-See [Classic 3](CLASSIC-3.md) for the latest soldier AI, movement, attack and reaction changes. [Classic 2](CLASSIC-2.md) explains power matching and camera movement. The original design and first gameplay pass are recorded below.
+See [Classic 4](CLASSIC-4.md) for shared attack timers, soldier move selection and recovery. [Classic 3](CLASSIC-3.md) covers movement and reactions. [Classic 2](CLASSIC-2.md) explains power matching and camera movement. The original design and first gameplay pass are recorded below.
 
 The local Expanded 1.6.0 tree includes the US disc, generated executable code and optional guest additions. The Force encounter interpreter and event scripts load from Track 1. The host project already supplies TTT2 combat and camera hooks. This build combines the original campaign data with those hooks.
 

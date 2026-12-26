@@ -1,5 +1,11 @@
 # Tekken Force development plan
 
+## Classic 4 · 26 December 2026
+
+Classic 4 follows 3df7fb6 on `tekken-force-classic`. It separates a soldier's link timing from its return to neutral and lets the partner close during the shared wait. The importer checks 13 distinct attacks. The running kick has its own native move and the long kick steps back during startup. See CLASSIC-4.md for the four openings and three later pairs. VERIFICATION.md identifies each build, the nine CTest targets, 77 Python tests and limitations of the campaign replay.
+
+Next, measure off-axis recovery and partner decisions in Darkness and the later Fortress pairs. Verify camera framing on falls, the running kick's startup, the Doctor's opener, full key progression and a complete final-build run. The earlier Jun attempt cleared three stages and lost to Heihachi. Strict camera checks failed. Preserve the separate play profile and keep all game data, captures, logs and local archives private.
+
 ## Classic 3 · 26 December 2026
 
 This update follows 593ddd3 on `tekken-force-classic`. Both soldier slots can choose from the expanded native attack pool. The build adjusts pursuit, lane choice, turn handoff, locked walking, sidesteps, the sloping Fortress boundary and recoil. See CLASSIC-3.md for matched Normal recordings and VERIFICATION.md for the builds and scope. Eight CTest targets and 77 Python tests passed. The longest Jun campaign cleared three stages and lost to the Fortress boss. The Doctor and all four gate fights were measured separately.

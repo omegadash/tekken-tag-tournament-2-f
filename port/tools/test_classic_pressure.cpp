@@ -1,0 +1,88 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "../src/runtime/kernel/classic_pressure.h"
+#include <cassert>
+
+using namespace tekken_force::classic;
+
+int main()
+{
+    static_assert(Recovery(296,false).link == 47);
+    static_assert(Recovery(296,true).link == 42);
+    static_assert(Recovery(353,false).neutral == 48);
+    static_assert(Recovery(295,false).neutral == 37);
+    static_assert(!Recovery(0,false).link);
+    for (auto& clip : soldierClips)
+    {
+        if (!clip.index) continue;
+        auto window = Recovery(clip.action,false);
+        if (clip.action == 3812)
+            assert(!window.link && window.neutral == 60);
+        else
+            assert(window.link > clip.last);
+        assert(!window.neutral || window.neutral >= window.link);
+        for (const auto& attack : crowAttacks)
+            if (attack.action == clip.action && clip.action != 3812)
+                assert(window.link >= unsigned(attack.recovery));
+    }
+
+    SoldierSwing s{100,2,240,296,15,Recovery(296,false)};
+    assert(s.Matches(100,2,240,1));
+    assert(!s.Matches(100,2,230,1) && !s.Matches(101,2,240,1));
+    assert(!s.Matches(100,3,240,1) && !s.Matches(100,2,240,12));
+    assert(!s.Released(15,15,0) && !s.Released(22,21,5));
+    assert(s.Released(28,27,2));
+    CpuClock clock{};
+    clock.partnerDelay = 15;
+    assert(PrepareFlank(clock,true) && !PrepareFlank(clock,false));
+    assert(!clock.CanStart(cpuRows[1][3],true,4095));
+    clock.partnerHold = 1;
+    assert(!PrepareFlank(clock,true));
+    assert(CloseFlank(870,-480,994) && !CloseFlank(200,-660,690));
+    assert(RecoilLine(1,834,987,945));
+    assert(!RecoilLine(-1,834,987,945) && !RecoilLine(1,834,987,600));
+    assert(!RecoilLine(1,950,1090,1070) && !RecoilLine(1,300,1300,1300));
+    assert(CloseFlank(850,740,1127) && !CloseFlank(1450,180,1461));
+    assert(!CanPassTurn(true,3,5,s) && !CanPassTurn(false,5,5,s));
+    assert(CanPassTurn(true,5,5,s));
+    s.evaluated = true;
+    assert(CanPassTurn(true,2,5,s));
+    s.link = true;
+    assert(!CanPassTurn(true,2,5,s));
+    assert(!s.Released(22,4,0) && s.Released(47,46,0));
+    assert(s.HoldsClock(43,false) && !s.HoldsClock(28,true));
+    s.action=3812;
+    s.window=Recovery(3812,false);
+    s.evaluated=s.link=false;
+    assert(CanPassTurn(true,1,5,s));
+    assert(s.HoldsClock(35,false) && !s.HoldsClock(36,false));
+
+    static_assert(LongProbe(3,0,2,0) && LongProbe(3,0,3,0));
+    static_assert(!LongProbe(3,0,2,1) && !LongProbe(3,3,3,0) && !LongProbe(2,0,3,0));
+    assert(LongLine(2029,471,2083,1900) && !LongLine(2029,471,2083,-100));
+    assert(!LongLine(2227,497,2282,2000));
+    assert(LongLine(1854,915,2067,1900) && !LongLine(1400,1200,1844,1800));
+    assert(PressureLine(1537,-758,1714,690));
+    assert(!PressureLine(1537,-900,1780,690));
+    assert(!PressureLine(-1537,-758,1714,690));
+    assert(!PressureLine(1840,500,1907,690));
+    assert(!PressureLine(55,260,266,690));
+    float travel = 0;
+    for (unsigned age=1; age<=36; ++age)
+    {
+        travel += StrikeTravel(3812,age,false,false,false);
+        if (age == 12) assert(travel == 0);
+        if (age == 18) assert(travel == -120);
+        if (age == 30) assert(travel == -600);
+    }
+    assert(travel == -800);
+    assert(!StrikeTravel(296,3,false,false,false));
+    assert(StrikeTravel(296,3,false,true,false) == 68);
+    assert(StrikeTravel(296,19,true,false,false) == 43);
+    assert(!StrikeTravel(296,19,false,true,false));
+    assert(!ReloadAttack(ChainInput(295,353,1),true));
+    assert(ReloadAttack(ChainInput(295,353,1),false));
+    assert(!ReloadAttack(ChainInput(353,295,6),true));
+    assert(ReloadAttack(ChainInput(296,295,2),true));
+}

@@ -9,14 +9,14 @@ namespace tekken_force::classic {
 // kick or uppercut independently of the lead soldier. The staged
 // Fortress pairs at 8192 and 16384 both opened with the long kick.
 constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank,
-                          bool second, bool opening)
+                          bool second, bool opening, bool dash = false,
+                          unsigned chain = 1, int previous = 0)
 {
-    if (!second)
+    if (opening && !second)
     {
-        if (opening && chapter == 3 && rank >= 2) return 3812;
-        if (opening && chapter == 2 && rank == 3) return 296;
-        if (!opening && rank && range < 1000.f && (draw & 7) == 5) return 354;
-        return CrowMove(range, draw, chapter, opening);
+        if (chapter == 3 && rank >= 2) return 3812;
+        if (chapter == 2 && rank == 3) return 296;
+        return CrowMove(range, draw, chapter, true);
     }
     if (opening)
     {
@@ -25,16 +25,67 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
         if (chapter == 3 && rank == 3) return 3808;
         return chapter == 3 && rank >= 2 ? 295 : first[std::min(chapter,3u)];
     }
-    if (range > 1100.f) return (draw & 1) ? 3812 : 295;
+    // All sampled 305 starts came out of a run (action 27), including
+    // several inside jab range. A distant standing actor cannot use it.
+    const auto pick = draw & 7;
+    if (dash && chain <= 1 && previous != 305)
+        return chapter >= 2 && range > 960.f && pick < 2 ? 3811 : 305;
+    // Recoil can separate an already committed pair beyond standing range.
+    // Select links at the original engagement range, including fallback moves.
+    if (range > 1100.f && chain <= 1)
+    {
+        // The first Darkness kick can be followed by a jab at the
+        // edge of reach. A standing probe can miss a recovering target.
+        if (pick & 1) return 3812;
+        return second || (pick & 2) ? 295 : 296;
+    }
+
+    // Approximate the observed next strikes within 45 neutral ticks of
+    // the same Crow's previous attack. Ignore single-frame input redirects
+    // and the running kick's continuation. Both slots consume one move draw.
+    if (second && rank >= 2 && previous == 295 && pick < 2) return 372;
+    // Backstreets favors single mids. The later Darkness lead can
+    // repeat a right kick before switching to the crouching poke.
+    if (!second && !chapter && !rank && pick < 4) return 296;
+    if (!second && rank >= 2 && chain > 1)
+    {
+        if (previous == 296 && pick < 4) return 301;
+        if (previous == 301) return (pick & 1) ? 353 : 301;
+    }
+    if (!second && chapter)
+    {
+        constexpr int afterRight[] = {353,300,295,3812,301,3812,295,295};
+        constexpr int afterJab[]   = {300,353,353,296,3812,353,295,300};
+        constexpr int afterMid[]   = {353,295,296,356,3812,296,295,355};
+        constexpr int afterKick[]  = {3812,354,295,3812,296,3812,295,3812};
+        switch (previous)
+        {
+            case 296: return afterRight[pick];
+            case 295: return afterJab[pick];
+            case 353: return chapter == 2 && pick == 7 ? 372 : afterMid[pick];
+            case 300: return afterKick[pick];
+            case 305: return (pick & 1) ? 300 : 353;
+            case 3811: return (pick & 1) ? 295 : 296;
+        }
+    }
+    if (!second)
+    {
+        if (rank && range < 1000.f && pick == 5) return 354;
+        return CrowMove(std::min(range, 1100.f), draw, chapter);
+    }
+    if (previous == 296 && pick < 2) return 300;
     constexpr int secondMoves[] = {295, 296, 300, 301, 354, 355, 295, 3812};
-    return secondMoves[draw & 7];
+    return secondMoves[pick];
 }
 
 constexpr unsigned SoldierCommand(int action)
 {
     if (action == 354) return 0x800au; // d/f+2
     if (action == 355) return 0x1002u; // d+3
+    if (action == 356) return 0x2002u; // d+4
+    if (action == 372) return 0x400au; // d/f+1
     if (action == 3808) return 0x1006u; // d/b+3
+    if (action == 3811) return 0x3008u; // f+3+4
     return NativeCommand(action);
 }
 

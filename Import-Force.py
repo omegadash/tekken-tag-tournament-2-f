@@ -356,18 +356,22 @@ def soldier_clips(game):
     moves, count = struct.unpack_from(">II", data, base + 416)
     if idle != 1438 or count != 3577 or read(idle)[4] != "Cb_sKAM00_":
         raise ValueError("Unexpected TU3 Combot table")
-    # action, direct record, expected first active frame and unscaled power
-    for action, index, first, power in (
-            (295, 1503, 10, 7), (296, 1722, 15, 16), (300, 1857, 17, 25),
-            (301, 2084, 15, 16), (305, 1857, 17, 25), (353, 1545, 14, 13),
-            (354, 1724, 14, 20), (355, 1912, 17, 13), (3808, 1923, 18, 10),
-            (3812, 2375, 29, 25)):
+    # Action, direct record, active window and unscaled power. Distinguish
+    # the standing launch from the running right kick. The alternate i18
+    # mid pulled the defender toward the soldier in Darkness. Treat 3807
+    # as a continuation of the running kick, never as a new command.
+    for action, index, first, end, power in (
+            (295, 1503, 10, 10, 7), (296, 1722, 15, 15, 16), (300, 1857, 17, 17, 25),
+            (301, 2084, 15, 16, 16), (305, 2148, 15, 17, 21), (353, 1545, 14, 14, 13),
+            (354, 1724, 14, 14, 20), (355, 1912, 17, 17, 13), (356, 2097, 15, 15, 11),
+            (372, 1544, 13, 13, 12), (3808, 1923, 18, 18, 10), (3811, 2396, 19, 23, 20),
+            (3812, 2375, 29, 30, 25)):
         native, level, start, links, name = read(index)
         row = base + 0x20C + moves + 112 * index
         neutral, hit = struct.unpack_from(">H6xI", data, row + 48)
         last = struct.unpack_from(">I", data, row + 104)[0]
-        if ((native, start) != (power, first) or neutral != 0x8001 or
-                not first <= last <= first + 1 or 0x10 in links):
+        if ((native, start, last) != (power, first, end) or neutral != 0x8001 or
+                0x10 in links):
             raise ValueError(f"Unsafe Combot variant for Crow {action}")
         yield action, index, json.dumps(name), hit, native, level, start, last
 
@@ -409,7 +413,7 @@ def generate(root, overlay, scripts, exe, blocks, game):
     out.append("struct Attack { int action, power, first, last, recovery; };")
     array("Attack crowAttacks[]", (native_attack(blocks, 20, move) for move in
                                   (295, 296, 300, 301, 305, 353, 354, 355, 356, 364,
-                                   372, 376, 3805, 3807, 3808, 3809, 3812)))
+                                   372, 376, 3805, 3807, 3808, 3809, 3811, 3812)))
     array("Attack doctorAttacks[]", (native_attack(blocks, 18, move) for move in (336, 3650, 3659)))
     out.append("struct SoldierClip { int action; unsigned index; const char* name;"
                " unsigned hit, power, level, first, last; };")

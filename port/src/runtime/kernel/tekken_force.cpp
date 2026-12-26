@@ -11,6 +11,7 @@
 #include "classic_sound.h"
 #include "classic_ai.h"
 #include "classic_soldier.h"
+#include "classic_pressure.h"
 #include "classic_stride.h"
 #include "classic_reaction.h"
 #include "classic_damage.h"
@@ -190,7 +191,12 @@ struct EnemyController
     unsigned chain = 0, attacks = 0;
     uint32_t playerLife = 0, command = 0;
     bool attackObserved = false;
-    int classicAttack = 0;
+    int classicAttack = 0, previousAction = 0;
+    tekken_force::classic::SoldierSwing swing{};
+    tekken_force::FloorPoint approachAxis{};
+    bool dashStart = false, pressureStart = false, longStart = false;
+    unsigned consecutiveRun = 0;
+    uint64_t recoverUntil = 0, previousUntil = 0;
     unsigned cpuRoll = 0;
     bool strikePending = false;
     uint64_t followupTick = 0;
@@ -263,6 +269,7 @@ bool g_fullRoster = false;
 tekken_force::Stage g_stage;
 tekken_force::Run g_run;
 bool g_replayGate = false;
+int g_replayPairCursor = -1;
 
 const tekken_force::classic::CpuPace& EnemyPace()
 {
@@ -1617,6 +1624,28 @@ void SeparateEnemies(PPCContext& ctx, uint8_t* base, const std::array<uint32_t, 
         }
 }
 
+bool ReleasedSoldier(uint8_t* base, uint32_t fighter, const EnemyController& ai)
+{
+    return ai.swing.Matches(GRead32(base,fighter+280),ai.generation,GRead32(base,fighter+kLife),
+                            GRead8(base,fighter+kPosture)) &&
+           ai.swing.Released(g_cameraTick-ai.strikeTick,GRead32(base,fighter+212),GRead8(base,fighter+890));
+}
+
+bool CanPressure(uint8_t* base, uint32_t enemy, uint32_t player, const EnemyController& ai)
+{
+    const float dx = ReadFloat(base,player)-ReadFloat(base,enemy);
+    const float dz = ReadFloat(base,player+8)-ReadFloat(base,enemy+8);
+    const float along = dx*g_camera.rightX+dz*g_camera.rightZ;
+    const float depth = FloorDepth(dx,dz);
+    const float range = std::hypot(dx,dz);
+    if (ai.longStart && !ai.committed)
+        return tekken_force::classic::LongLine(along,depth,range,ai.basis.along);
+    if (tekken_force::classic::PressureLine(along,depth,range,ai.basis.along)) return true;
+    return ai.committed && ai.swing.move && GRead32(base,player+kLife) < ai.playerLife &&
+        tekken_force::classic::RecoilLine(along*ai.basis.along,depth,range,
+            dx*ai.approachAxis.x+dz*ai.approachAxis.z);
+}
+
 void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, kMaxEnemies>& enemies)
 {
     // Force uses two CPU records. Slot 3 is the extra mob, while the
@@ -1625,14 +1654,30 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
     {
         const auto actor = enemies[i];
         if (!actor || !SolidBody(base,actor) || !g_stage.Active(i)) continue;
-        const auto& turn = g_enemies[i];
+        auto& turn = g_enemies[i];
         const float dx = ReadFloat(base,player)-ReadFloat(base,actor);
         const float dz = ReadFloat(base,player+8)-ReadFloat(base,actor+8);
         const float range = std::hypot(dx,dz);
         const bool contact = tekken_force::classic::Pressing(range);
         const bool hit = turn.lastLife && GRead32(base,actor+kLife) < turn.lastLife;
-        g_cpu[CpuSlot(i)].Tick(i==3,g_cameraTick,range,contact,turn.committed && !CanWalk(base,actor),
-                               hit,turn.entering && !turn.entryAge);
+        if (hit || GRead8(base,actor+kPosture) >= kFirstDownedPosture)
+        {
+            turn.swing = {};
+            turn.recoverUntil = turn.previousUntil = 0;
+        }
+        const bool occupied = !CanWalk(base,actor);
+        if (turn.swing.move && occupied && g_cameraTick > turn.strikeTick + 1 &&
+            !turn.swing.Matches(GRead32(base,actor+280),turn.generation,GRead32(base,actor+kLife),
+                                GRead8(base,actor+kPosture)))
+        {
+            turn.swing = {};
+            turn.recoverUntil = 0;
+        }
+        const bool locked = turn.swing.move ?
+            (occupied || g_cameraTick < turn.recoverUntil) &&
+                turn.swing.HoldsClock(g_cameraTick-turn.strikeTick,g_wake.waiting) :
+            turn.committed && occupied;
+        g_cpu[CpuSlot(i)].Tick(i==3,g_cameraTick,range,contact,locked,hit,turn.entering && !turn.entryAge);
     }
     if (g_attackOwner >= 0)
     {
@@ -1667,15 +1712,65 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
                               !g_target || g_target == candidate,distance);
             }
         }
+        // A soldier can release the attacking turn after its last hit
+        // frame even though its own body has not returned to neutral yet.
+        // Do not interrupt the outgoing animation or its recovery clock.
+        const auto age = g_cameraTick-turn.strikeTick;
+        const bool direct = !interrupted && !g_stage.Boss() && turn.swing.move &&
+            turn.phase == EnemyPhase::Recover && turn.committed && !turn.strikePending;
+        const bool readyToLink = direct && turn.attackObserved && turn.chain < EnemyPace().chainLimit &&
+            !g_wake.waiting && SolidBody(base,player) && GRead8(base,player+kPosture) < kFirstDownedPosture &&
+            g_stage.phase == tekken_force::Phase::Fight && cpu.partnerDelay < 0 &&
+            turn.swing.window.link && age >= turn.swing.window.link;
+        const bool inactive = direct && (CanWalk(base,owner) || ReleasedSoldier(base,owner,turn));
+        if (inactive && readyToLink && !turn.swing.evaluated && !stalled && !lostFocus)
+        {
+            if (!cpu.decision) return;
+            turn.swing.evaluated = true;
+            const bool hit = GRead32(base,player+kLife) < turn.playerLife;
+            if (CanPressure(base,owner,player,turn) &&
+                tekken_force::classic::ContinueAttack(EnemyPace(),turn.chain,hit,g_cpuRandom.Draw(4095)))
+            {
+                turn.swing.link = true;
+                turn.strikePending = true;
+                turn.pressureStart = true;
+                turn.dashStart = false;
+                turn.recoverUntil = 0;
+                return;
+            }
+        }
+        if (inactive && !turn.swing.link && g_cameraTick < turn.recoverUntil)
+        {
+            const unsigned other = g_attackOwner == 3 ? 0u : 3u;
+            const auto partner = enemies[other];
+            if (g_stage.Active(other) && SolidBody(base,partner) && !g_enemies[other].entering &&
+                g_cameraTick >= g_enemies[other].recoverUntil && CanWalk(base,partner))
+            {
+                const float dx = ReadFloat(base,player)-ReadFloat(base,partner);
+                const float dz = ReadFloat(base,player+8)-ReadFloat(base,partner+8);
+                const float range = std::hypot(dx,dz);
+                const float along = dx*g_camera.rightX+dz*g_camera.rightZ;
+                const float depth = FloorDepth(dx,dz);
+                const auto& path = g_enemies[other].path;
+                const bool charging = g_enemies[other].walking && std::hypot(path.x,path.z) >= 69.9f &&
+                    range <= 1640.f && g_cpu[CpuSlot(other)].closing > 0 &&
+                    tekken_force::classic::PressureLine(along,depth,range,along);
+                const bool close = charging || tekken_force::classic::CloseFlank(along,depth,range);
+                handoff = tekken_force::classic::CanPassTurn(close,turn.chain,EnemyPace().chainLimit,turn.swing) &&
+                    tekken_force::classic::CanTakeLead(g_cpu[CpuSlot(other)],EnemyPace(),
+                        !g_target || g_target == partner,range);
+            }
+            if (!handoff) return;
+        }
         if (!(interrupted || finished || stalled || lostFocus || handoff)) return;
         // The source can start a string before the private wait expires.
         // Let each TU3 action complete first. Only continue if the original
         // attacker still has the same legal line and the player is upright.
         // An alternate-tick CPU may recover between two decisions. Let
         // it evaluate the same continuation on the next decision tick.
-        if (finished && !stalled && turn.committed && turn.attackObserved &&
+        if (!direct && finished && !stalled && turn.committed && turn.attackObserved &&
             turn.chain < EnemyPace().chainLimit && cpu.partnerDelay < 0 && !cpu.decision) return;
-        if (finished && !stalled && !lostFocus && turn.committed && turn.attackObserved && cpu.decision &&
+        if (!direct && finished && !stalled && !lostFocus && turn.committed && turn.attackObserved && cpu.decision &&
             turn.chain < EnemyPace().chainLimit && cpu.partnerDelay < 0 &&
             !g_wake.waiting && SolidBody(base,player) && GRead8(base,player+kPosture) < kFirstDownedPosture &&
             g_stage.phase == tekken_force::Phase::Fight && (!g_target || owner == g_target))
@@ -1728,7 +1823,18 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
         const unsigned i = (g_nextAttacker + offset) % kMaxEnemies;
         const uint32_t enemy = enemies[i];
         if (!enemy || Defeated(base, enemy) || !GRead32(base, enemy + kOnStage) ||
-            g_enemies[i].entering || !CanWalk(base, enemy)) continue;
+            g_cameraTick < g_enemies[i].recoverUntil || !CanWalk(base, enemy)) continue;
+        auto& incoming = g_enemies[i];
+        if (incoming.entering)
+        {
+            const auto& clock = g_cpu[CpuSlot(i)];
+            if (g_stage.Boss() || clock.delay || !clock.decision || !incoming.walking) continue;
+            const bool probe = tekken_force::classic::LongProbe(g_stage.chapter,i,
+                g_stage.actors[i].rank,incoming.attacks);
+            if (probe ? clock.separation > 2110.f :
+                (std::hypot(incoming.path.x,incoming.path.z) < 70.f ||
+                 clock.separation > tekken_force::classic::crowRanges[1])) continue;
+        }
         if (std::hypot(ReadFloat(base, enemy) - ReadFloat(base, player),
                        ReadFloat(base, enemy + 8) - ReadFloat(base, player + 8)) > 4500.0f) continue;
         // On Easy and in Normal Backstreets the other CPU may only
@@ -1736,6 +1842,7 @@ void ScheduleAttack(uint8_t* base, uint32_t player, const std::array<uint32_t, k
         if (g_target && enemy != g_target && EnemyPace().offTarget == 4096) continue;
         if (g_cpu[CpuSlot(i)].partnerDelay >= 0) continue;
         g_attackOwner = int(i);
+        incoming.entering = false;
         g_turnFrames = 0;
         g_enemies[i].contact = {};
         g_enemies[i].phase = EnemyPhase::Approach;
@@ -1816,15 +1923,52 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
         controller.phase = EnemyPhase::Approach;
         if (CanWalk(base, enemy)) controller.classicAttack = 0;
         controller.chain = 0;
+        // Expanded pursues a launched player once the kick has recovered.
+        // Movement may resume, but no new strike until wake protection ends.
+        if (!g_stage.Boss() && CanWalk(base,enemy) && g_cameraTick >= controller.recoverUntil)
+        {
+            const float dx = ReadFloat(base,player)-ReadFloat(base,enemy);
+            const float dz = ReadFloat(base,player+8)-ReadFloat(base,enemy+8);
+            const float distance = std::hypot(dx,dz);
+            if (distance > 1350.f)
+            {
+                const float scale = std::min(80.f,distance-1350.f)/distance;
+                controller.path = {scale*(dx*g_camera.rightX+dz*g_camera.rightZ),scale*FloorDepth(dx,dz)};
+                MoveOnFloor(ctx,base,enemy,controller.path.x,controller.path.z);
+                controller.walking = true;
+            }
+        }
         controller.contact = {};
         controller.committed = false;
         controller.framesLeft = 0;
         controller.strikePending = false;
         return;
     }
+    if (controller.swing.link && controller.strikePending && ownsTurn) return;
     if (!CanWalk(base, enemy))
     {
         controller.strikePending = false;
+        if (ownsTurn && controller.committed && !playerDown &&
+            controller.swing.Matches(GRead32(base,enemy+280),controller.generation,
+                GRead32(base,enemy+kLife),GRead8(base,enemy+kPosture)))
+        {
+            const auto age = unsigned(g_cameraTick-controller.strikeTick);
+            const bool landed = GRead32(base,player+kLife) < controller.playerLife;
+            const float step = tekken_force::classic::StrikeTravel(controller.swing.action,
+                age,landed,controller.dashStart,controller.chain > 1);
+            // Motion is on the launch axis, never attracted to a moving
+            // target. The floor and every other body still block travel.
+            const float dx = ReadFloat(base,player)-ReadFloat(base,enemy);
+            const float dz = ReadFloat(base,player+8)-ReadFloat(base,enemy+8);
+            const auto axis = controller.approachAxis;
+            const float reach = dx*axis.x + dz*axis.z;
+            if (step < 0 || (step > 0 && reach > 770.f && std::abs(dx*axis.z-dz*axis.x) < 680.f))
+            {
+                const float travel = step < 0 ? step : std::min(step,reach-770.f);
+                const auto p = FloorPosition(base,enemy);
+                MoveWithBodyContact(ctx,base,enemy,{p.x+travel*axis.x,p.z+travel*axis.z});
+            }
+        }
         controller.contact = {};
         // Some roster commands enter a stance or return straight to idle.
         // They cannot extend a string without a native attack window.
@@ -1850,8 +1994,12 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     const bool carry = g_fullRoster && !cpu.decision;
     const float previousSpeed = std::hypot(priorPath.x,priorPath.z);
     const bool ready = !cpu.delay && cpu.partnerDelay < 0;
-    const bool dash = ready && !g_stage.Boss() && wasWalking && previousSpeed >= 70.f;
+    controller.consecutiveRun = wasWalking && previousSpeed >= 69.9f ? controller.consecutiveRun + 1 : 0;
+    const bool dash = ready && !g_stage.Boss() && controller.consecutiveRun;
     const bool arriving = controller.entering && dash && g_attackOwner < 0 && !playerDown;
+    const int rank = g_stage.actors[index].rank;
+    const bool longProbe = !g_stage.Boss() &&
+        tekken_force::classic::LongProbe(g_stage.chapter,index,rank,controller.attacks);
     if (controller.entering && range < tekken_force::classic::crowRanges[0]) controller.entering = false;
     if (!carry && !controller.committed && (!ownsTurn || controller.phase != EnemyPhase::Windup ||
                                   controller.basis.along*along > 0))
@@ -1883,8 +2031,10 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     // and during a partner hold. A newly installed actor has no direction.
     if (controller.entering && (!carry || wasWalking || (controller.approachAge && cpu.partnerHold < 0)))
         ++controller.approachAge;
+    if (g_cameraTick < controller.recoverUntil) return;
     if (carry && (!wasWalking || range <= kEnemyStrikeRange)) return;
     float forward, across;
+    bool advance = false;
     if (carry)
     {
         forward = priorPath.x;
@@ -1896,10 +2046,18 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
         const bool anticipate = dash && !index && g_stage.chapter == 3 && !cpu.strikes &&
             g_stage.actors[index].rank < 2 && g_target == enemy && !g_controls.freeMovement &&
             tekken_force::classic::DashWindup(range,kEnemyStrikeRange,cpu.closing,previousSpeed);
-        if (ownsTurn && tekken_force::StrikeAligned(depth) &&
-            (range <= kEnemyStrikeRange || contact || anticipate))
+        const bool probing = longProbe && ready && cpu.decision &&
+            tekken_force::classic::LongLine(along,depth,range,along);
+        const bool stepping = !g_stage.Boss() && !index && rank >= 2 && !controller.attacks &&
+            ready && cpu.decision && cpu.closing > 0 && tekken_force::classic::CloseFlank(along,depth,range);
+        const bool running = probing || stepping || (dash && cpu.decision && range <= 1640.f &&
+            cpu.closing > 0 && tekken_force::classic::PressureLine(along,depth,range,along));
+        const bool flank = !g_stage.Boss() && cpu.strikes + g_cpu[1-CpuSlot(index)].strikes &&
+            tekken_force::classic::CloseFlank(along,depth,range);
+        if (ownsTurn && (running || flank || (tekken_force::StrikeAligned(depth) &&
+            (range <= kEnemyStrikeRange || contact || anticipate))))
         {
-            if (!anticipate && !controller.contact.Ready(range <= kEnemyStrikeRange, contact)) return;
+            if (!running && !anticipate && !controller.contact.Ready(range <= kEnemyStrikeRange, contact)) return;
             controller.contact = {};
             const bool focused = !g_target || g_target == enemy;
             if (cpu.delay || cpu.partnerDelay >= 0) return;
@@ -1907,12 +2065,22 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
             if (!cpu.CanStart(EnemyPace(),focused,controller.cpuRoll)) return;
             controller.basis = {controller.generation,along,GRead32(base,enemy+kLife)};
             controller.phase = EnemyPhase::Windup;
+            controller.longStart = probing;
+            controller.dashStart = dash;
+            controller.pressureStart = running || flank;
+            if (running)
+            {
+                controller.phase = EnemyPhase::Recover;
+                controller.framesLeft = 0;
+                controller.strikePending = true;
+                return;
+            }
             // Let the native strike supply its own startup. A short
             // anticipation retains the TTT2 guard and wake-up window.
             const bool crouch = !g_stage.Boss() && !index && !cpu.strikes &&
                 tekken_force::classic::CrowMove(range,0,g_stage.chapter,true) == 353;
-            controller.framesLeft = anticipate ? 1u : tekken_force::classic::Anticipation(g_run.difficulty,g_stage.chapter,
-                                                                       g_stage.Boss(),crouch);
+            controller.framesLeft = anticipate ? 1u : flank ? 2u :
+                tekken_force::classic::Anticipation(g_run.difficulty,g_stage.chapter,g_stage.Boss(),crouch);
             return;
         }
         controller.contact = {};
@@ -1970,8 +2138,14 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
             controller.occupancy = occupancy;
             controller.lead = g_attackOwner;
         }
-        const float waitAlong = controller.support.offset.x;
-        const float waitDepth = std::clamp(playerDepth + controller.support.offset.z,
+        advance = !g_stage.Boss() && g_attackOwner >= 0 && !controller.disengageFrames &&
+            tekken_force::classic::PrepareFlank(cpu,!g_target || g_target == enemy || EnemyPace().offTarget < 4096);
+        const float waitAlong = advance ? std::copysign(850.f,-along) : controller.support.offset.x;
+        // Leave a full body width beside the lead. Use the open side
+        // of the floor when the current lane ends against the wall.
+        float lane = advance ? std::copysign(610.f,-depth) : controller.support.offset.z;
+        if (advance && std::abs(playerDepth+lane) > tekken_force::kArenaHalfDepth) lane = -lane;
+        const float waitDepth = std::clamp(playerDepth + lane,
             -tekken_force::kArenaHalfDepth,tekken_force::kArenaHalfDepth) - playerDepth;
         forward = along + waitAlong;
         across = depth + waitDepth;
@@ -1994,10 +2168,16 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     }
     const float distance = std::hypot(forward, across);
     if (distance < (carry ? 1.f : 35.f)) return;
-    const float speed = carry ? distance : controller.entering ?
+    // The supporting fighter also breaks the initial dash. Otherwise
+    // it overtakes the lead just as the long kick comes into range.
+    const bool holdingLane = controller.entering && index == 3 && rank >= 2 && !g_stage.Boss() &&
+        g_stage.Active(0) && g_enemies[0].entering && range < 3100.f &&
+        tekken_force::classic::LongProbe(g_stage.chapter,0,g_stage.actors[0].rank,g_enemies[0].attacks);
+    const bool braking = controller.entering && longProbe && ready && range < 3100.f;
+    const float speed = carry ? distance : holdingLane ? 6.f : braking ? 13.f : controller.entering ?
         tekken_force::classic::EntrySpeed(controller.approachAge,range,g_stage.Boss(),g_stage.chapter,ready) :
         (ownsTurn || arriving) ? tekken_force::classic::CloseSpeed(g_run.difficulty,range,dash && range > kEnemyStrikeRange) :
-        tekken_force::classic::SupportSpeed(range,kEnemyStep);
+        advance ? 70.f : tekken_force::classic::SupportSpeed(range,kEnemyStep);
     if (!speed) return;
     const float scale = std::min(1.0f, speed / distance);
     controller.path = {forward * scale, across * scale};
@@ -3464,24 +3644,45 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         g_depthTap = {};
         g_classicRecoil = {};
         g_run.Enter(g_stage, along);
-        if (g_replayGate)
+        if (g_replayGate || g_replayPairCursor >= 0)
         {
-            // Isolated gate comparison. Match the measured player-to-camera
-            // offset at boss release, including the bank on the last floor.
+            // Isolated comparisons start at the first frame with positive
+            // lead HP. Keep the absolute floor coordinates for the bank.
             g_stage = {};
             g_stage.chapter = g_run.chapter;
             g_stage.arena = g_run.arena;
-            // Keep absolute coordinates. The banked floor limit depends
-            // on progress along the course, not just the on-screen delta.
-            constexpr float gatePlayer = 30557.f;
+            float gatePlayer = 30557.f;
+            if (g_replayPairCursor >= 0)
+            {
+                g_stage.cursor = g_replayPairCursor;
+                g_stage.scroll = float(tekken_force::classic::scripts[g_stage.chapter][g_stage.cursor].x);
+                // Four startup frames have elapsed by the time both
+                // soldiers are live in the Expanded rank-pair captures.
+                gatePlayer = g_stage.scroll - (g_stage.chapter == 2 ? 1906.f : 1904.f);
+                g_stage.SetMode(1);
+            }
             g_stage.origin = along - gatePlayer;
             g_camera.followX -= gatePlayer * g_camera.rightX;
             g_camera.followZ -= gatePlayer * g_camera.rightZ;
             g_camera.initialAlong -= gatePlayer;
-            g_stage.scroll = g_run.chapter == 3 ? 30940.f : 30375.f;
-            g_stage.SetMode(2);
-            g_stage.Spawn(tekken_force::Stage::bossSlot,4096,0,4,0);
+            if (g_replayGate)
+            {
+                g_stage.scroll = g_run.chapter == 3 ? 30940.f : 30375.f;
+                g_stage.SetMode(2);
+                g_stage.Spawn(tekken_force::Stage::bossSlot,4096,0,4,0);
+            }
             g_stage.Events();
+            if (g_replayPairCursor >= 0)
+            {
+                // Both entries have reached the stage wall before that tick.
+                for (unsigned i : {0u, 3u})
+                {
+                    auto& entry = g_stage.actors[i];
+                    float x = entry.along - g_stage.origin;
+                    g_stage.Constrain(x, entry.depth, true);
+                    entry.along = g_stage.origin + x;
+                }
+            }
         }
         for (auto& cpu : g_cpu) cpu.Start(EnemyPace());
         g_cpuRandom.Start(g_stage.chapter);
@@ -3532,7 +3733,7 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
             tekken_force::classic::sound::Countdown(int(g_stage.frames/60));
         if (oldMeal == 16 && g_stage.eating == 15) tekken_force::classic::sound::Chicken();
         spawn = g_stage.spawned;
-        if (!g_replayGate && g_run.Reward(g_stage))
+        if (!g_replayGate && g_replayPairCursor < 0 && g_run.Reward(g_stage))
         {
             g_run.saveFailed = !tekken_force::SaveClassicProgress(g_run.progress);
             std::fprintf(stderr,"[classic] progress=%u saved=%d\n",g_run.progress,int(!g_run.saveFailed));
@@ -3558,6 +3759,8 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         {
             ai.followupTick = 0;
             ai.classicAttack = 0;
+            ai.swing = {};
+            ai.recoverUntil = 0;
             ai.strikePending = ai.committed = false;
             ai.basis = {};
         }
@@ -3939,8 +4142,10 @@ PPC_FUNC(sub_823AC118)
     }
     auto& enemy = g_enemies[slot - enemies.begin()];
     const unsigned cpuSlot = CpuSlot(unsigned(slot - enemies.begin()));
-    const auto registerStrike = [&] {
-        g_cpu[cpuSlot].Strike(EnemyPace(),g_cpuRandom.Draw(3),g_cpu[1-cpuSlot]);
+    const auto registerStrike = [&](bool reload = true) {
+        // Keep one candidate draw per strike even for non-locking
+        // buttons. Changing a timer must not shift all later decisions.
+        g_cpu[cpuSlot].Strike(EnemyPace(),g_cpuRandom.Draw(3),g_cpu[1-cpuSlot],reload);
     };
     const uint32_t player = PlayerFighter(base);
     const auto legal = [&] {
@@ -3950,6 +4155,9 @@ PPC_FUNC(sub_823AC118)
             GRead8(base,fighter+kPosture) >= kFirstDownedPosture) return false;
         const float x=ReadFloat(base,player)-ReadFloat(base,fighter);
         const float z=ReadFloat(base,player+8)-ReadFloat(base,fighter+8);
+        if (enemy.pressureStart && !g_stage.Boss() && LoadedCombot(base,fighter))
+            return enemy.basis.generation == enemy.generation && enemy.basis.life == GRead32(base,fighter+kLife) &&
+                   CanPressure(base,fighter,player,enemy);
         return enemy.basis.Allows(enemy.generation,GRead32(base,fighter+kLife),true,
             x*g_camera.rightX+z*g_camera.rightZ,FloorDepth(x,z),
             PlayerBlocksApproach(fighter,player,x,z,std::hypot(x,z)),kEnemyStrikeRange);
@@ -3971,7 +4179,20 @@ PPC_FUNC(sub_823AC118)
             return;
         }
     }
-    if (!CanWalk(base, fighter)) return;
+    if (!CanWalk(base, fighter))
+    {
+        if (!ReleasedSoldier(base,fighter,enemy)) return;
+        if (enemy.swing.link && (!enemy.strikePending || g_attackOwner != slot-enemies.begin())) return;
+        if (!enemy.strikePending || !enemy.swing.link)
+        {
+            if (enemy.swing.window.neutral && g_cameraTick >= enemy.recoverUntil && !enemy.followupTick)
+            {
+                CallOnFighter(ctx,base,__imp__sub_823165C8,fighter,kCombotIdle);
+                enemy.swing = {};
+            }
+            return;
+        }
+    }
     GWrite32(base, held, GRead32(base, held) & ~(kAttackButtons | kDirectionButtons));
     GWrite32(base, pressed, GRead32(base, pressed) & ~(kAttackButtons | kDirectionButtons));
     if (!GRead32(base, fighter + kOnStage) || g_stage.Finished()) return;
@@ -3981,6 +4202,8 @@ PPC_FUNC(sub_823AC118)
         if (!legal())
         {
             enemy.phase = EnemyPhase::Approach;
+            enemy.swing.link = false;
+            enemy.pressureStart = false;
             enemy.chain = 0;
             enemy.framesLeft = 0;
             return;
@@ -3992,10 +4215,12 @@ PPC_FUNC(sub_823AC118)
         enemy.strikeTick = g_cameraTick;
         FaceForStrike(base, fighter, player);
         const bool opening = g_cpu[cpuSlot].strikes == 0;
+        if (g_cameraTick > enemy.previousUntil) enemy.previousAction = 0;
         const unsigned count = enemy.attacks++;
         ++enemy.chain;
         enemy.playerLife = GRead32(base,player+kLife);
-        registerStrike();
+        enemy.swing = {};
+        enemy.recoverUntil = 0;
         const float range = std::hypot(ReadFloat(base,player)-ReadFloat(base,fighter),
                                        ReadFloat(base,player+8)-ReadFloat(base,fighter+8));
         const unsigned draw = g_cpuRandom.MoveDraw();
@@ -4004,7 +4229,16 @@ PPC_FUNC(sub_823AC118)
         const auto& spawn = g_stage.actors[slot - enemies.begin()];
         enemy.classicAttack = doctor ? tekken_force::classic::DoctorMove(count,draw) :
             roster ? 0 : tekken_force::classic::SoldierMove(range, draw, g_stage.chapter,
-                spawn.rank, fighter == kPracticeExtra, opening || (!count && spawn.rank >= 2));
+                spawn.rank, fighter == kPracticeExtra, opening || (!count && spawn.rank >= 2),
+                enemy.dashStart && enemy.consecutiveRun >= 14,enemy.chain,enemy.previousAction);
+        const auto sourceInput = tekken_force::classic::ChainInput(enemy.previousAction,enemy.classicAttack,draw);
+        const bool reload = tekken_force::classic::ReloadAttack(sourceInput,!g_stage.Boss() && enemy.chain > 1);
+        registerStrike(reload);
+        if (std::getenv("TTT2_TF_DIAG") && !g_stage.Boss())
+            std::fprintf(stderr,"[tf-pressure] tick=%llu slot=%u chain=%u input=%04X reload=%d dash=%u\n",
+                         (unsigned long long)g_cameraTick,cpuSlot,enemy.chain,sourceInput,int(reload),
+                         enemy.dashStart ? enemy.consecutiveRun : 0u);
+        enemy.previousAction = enemy.classicAttack;
         const uint32_t strike = roster ?
             tekken_force::classic::BossCommand(GRead32(base,fighter+84),count,draw) :
             tekken_force::classic::SoldierCommand(enemy.classicAttack);
@@ -4021,6 +4255,17 @@ PPC_FUNC(sub_823AC118)
                     spawn.rank, enemy.classicAttack, entry);
             if (entry)
             {
+                const uint32_t bank = GRead32(base,fighter+136);
+                const uint32_t move = GRead32(base,bank+416) + entry*112;
+                auto window = tekken_force::classic::Recovery(enemy.classicAttack,cpuSlot != 0);
+                if (enemy.classicAttack == 301 && spawn.rank >= 2) window.link = 48;
+                enemy.swing = {move,enemy.generation,GRead32(base,fighter+kLife),enemy.classicAttack,
+                               GRead32(base,move+104),window};
+                enemy.recoverUntil = g_cameraTick + window.neutral;
+                enemy.previousUntil = g_cameraTick + std::max(window.neutral,window.link) + 45;
+                const float scale = 1.f/std::max(range,1.f);
+                enemy.approachAxis = {(ReadFloat(base,player)-ReadFloat(base,fighter))*scale,
+                                      (ReadFloat(base,player+8)-ReadFloat(base,fighter+8))*scale};
                 CallOnFighter(ctx, base, __imp__sub_823165C8, fighter, entry);
                 return;
             }
@@ -4278,6 +4523,7 @@ int TekkenForceRestartRun(uint8_t* base)
     const auto player = PlayerFighter(base);
     if (!player) return -1;
     g_replayGate = false;
+    g_replayPairCursor = -1;
     g_run.Restart();
     g_continueArmed = false;
     return int(GRead32(base, player + 84));
@@ -4292,6 +4538,26 @@ void TekkenForceReplayChapter(int chapter, bool gate)
 {
     if (chapter < 0 || chapter > 4 || (chapter == 4 && g_run.initialProgress != 3)) return;
     g_replayGate = gate && chapter < 4;
+    g_replayPairCursor = -1;
+    const char* pair = std::getenv("TTT2_TF_QA_RANK_PAIR");
+    if (!gate && (chapter == 2 || chapter == 3) && pair &&
+        (*pair == '2' || *pair == '3') && !pair[1])
+    {
+        // Select the first matching simultaneous pair, using the chapter's
+        // own entries, models, health and subsequent wait events.
+        const auto* events = tekken_force::classic::scripts[chapter];
+        for (int i = 0; i + 1 < tekken_force::classic::counts[chapter]; ++i)
+        {
+            const auto& a = events[i];
+            const auto& b = events[i + 1];
+            if (a.type == 1 && b.type == 1 && a.x == b.x &&
+                a.variant == *pair - '0' && b.variant == a.variant)
+            {
+                g_replayPairCursor = i;
+                break;
+            }
+        }
+    }
     g_run.chapter = chapter;
     g_run.arena = tekken_force::Stage::arenas[chapter];
 }
@@ -4300,6 +4566,7 @@ void TekkenForceNewRun(int arena)
 {
     g_run = {};
     g_replayGate = false;
+    g_replayPairCursor = -1;
     g_run.arena = arena;
     g_run.initialProgress = g_run.progress = tekken_force::LoadClassicProgress();
     g_continueArmed = false;

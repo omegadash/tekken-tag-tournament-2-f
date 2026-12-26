@@ -47,6 +47,22 @@ struct CpuRandom
     }
 };
 
+// 800589B4 only reloads the clocks for candidates with nonzero byte 45.
+// We see the selected PS1 input at slot +4, not the original candidate
+// pointer. These continuation inputs kept both clocks running in Expanded.
+// Unknown inputs and fresh attacks use the conservative lock refresh.
+constexpr bool ReloadAttack(unsigned psxInput, bool continuing)
+{
+    if (!continuing) return true;
+    switch (psxInput)
+    {
+        case 0x2090: case 0x4090: case 0x8090: case 0xc090:
+        case 0x2040: case 0x8060:
+            return false;
+        default: return true;
+    }
+}
+
 // These timers follow the two CPU slots across reuse, including a period
 // with no living enemy. They are initialized once per stage (800595D0).
 struct CpuClock
@@ -91,10 +107,11 @@ struct CpuClock
     // The same helper is used for a primary attack and a native follow-up.
     // 80058A2C refreshes the other slot's attack lock, but only starts a
     // new input hold when the old one has expired past zero.
-    constexpr void Strike(const CpuPace& pace, unsigned draw, CpuClock& partner)
+    constexpr void Strike(const CpuPace& pace, unsigned draw, CpuClock& partner, bool reload = true)
     {
         ++strikes;
         realign = 0;
+        if (!reload) return;
         delay = pace.base + pace.delay[draw & 3];
         partner.partnerDelay = int(pace.partnerDelay);
         if (partner.partnerHold < 0) partner.partnerHold = int(pace.partnerHold);
