@@ -11,7 +11,7 @@ struct EnemyTiming
     unsigned opening, pause, windup, recovery;
 };
 
-// Stage::wave is zero-based, including the boss at 4. Keep the same
+// Pressure increases with scroll progress, up to tier 4 for the boss. Keep the same
 // progression within each setting and never change reach or damage.
 constexpr EnemyTiming Timing(Difficulty level, unsigned wave)
 {

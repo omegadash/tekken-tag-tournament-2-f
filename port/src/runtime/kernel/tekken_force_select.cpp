@@ -5,12 +5,12 @@
 #include "menu_host.h"
 #include "tekken_force_stage.h"
 #include "tekken_force_pause.h"
+#include "classic_boss.h"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <random>
 #include <string>
 
 void TekkenForceBlankScreen(bool on, bool loading = false);          // tekken_force.cpp
@@ -22,6 +22,7 @@ uint16_t TekkenForceMenuButtons();
 bool TekkenForceInBattle(uint8_t* base);
 bool TekkenForcePaused(uint8_t* base);
 int TekkenForceArena();
+int TekkenForceChapter();
 int TekkenForceRestartRun(uint8_t* base);
 tekken_force::Difficulty TekkenForceDifficulty();
 
@@ -35,7 +36,7 @@ namespace {
 constexpr uint32_t kGrids = 0x8200C8BCu;          // {table, count} per grid: the character grid is [controller + 76]
 constexpr uint32_t kStageGrid = 4;
 constexpr int kCombot = 49;                       // the roster's Combot (character grid cell 53)
-constexpr int kTulipFestival = tekken_force::Stage::tulip;
+constexpr int kFirstArena = tekken_force::Stage::firstArena;
 constexpr uint16_t kLeft = 0x0004;
 constexpr uint16_t kA = 0x1000;
 
@@ -43,7 +44,7 @@ constexpr uint16_t kA = 0x1000;
 constexpr uint32_t kCell = 0x38, kNextState = 316, kWaiting = 324, kSlots = 336, kPicks = 0x154, kTurn = 0x158, kState = 312;
 constexpr uint32_t kPicking = 19, kPlayStyleWindow = 2, kCpuIdle = 30;
 constexpr uint32_t kPlayerReady = 23, kCpuReady = 39, kStagePicking = 27, kStageReady = 38;
-constexpr uint32_t kLastModel = 404, kBattleArena = 772, kInvalidModel = 139;
+constexpr uint32_t kFirstModel = 348, kLastModel = 404, kBattleArena = 772, kInvalidModel = 139;
 // Select controller fields: the stage phase (1: choosing) and the stage cursor.
 constexpr uint32_t kStagePhase = 0x138, kStageCursor = 0x12C;
 
@@ -89,23 +90,8 @@ int64_t g_transferAt = 0;
 std::atomic<bool> g_transferring{false};
 bool g_wasSelecting = false;
 int64_t g_pressAt = 0, g_phaseAt = 0;
-int g_boss = 0;
+uint32_t g_leadModel = kInvalidModel;
 std::atomic<unsigned> g_costume{0};
-
-void RollBoss(uint8_t* base, uint32_t grid)
-{
-    // Restrict the draw to standard fighters with two native costumes.
-    static std::mt19937 rng(std::random_device{}());
-    unsigned count = 0;
-    for (int id = 0; id < kCombot; ++id)
-    {
-        if (id == 18 || id == 40 || id == 41 || id == 44) continue; // Mimic and boss characters.
-        if (GridCell(base, grid, 0, id) < 0) continue;
-        if (std::uniform_int_distribution<unsigned>(1, ++count)(rng) == 1) g_boss = id;
-    }
-    g_costume = std::uniform_int_distribution<unsigned>(0, 1)(rng);
-    if (Diag()) std::fprintf(stderr, "[tf-select] boss=%d costume=%u\n", g_boss, g_costume.load() + 1);
-}
 
 void Press(uint16_t buttons)
 {
@@ -195,7 +181,7 @@ void PauseFrame(PPCContext& ctx, uint8_t* base, bool selecting)
     if (Diag()) std::fprintf(stderr,"[tf-pause] action=%d level=%u\n",int(action),
                              unsigned(g_pauseMenu.editing ? g_pauseMenu.picker.selected : TekkenForceDifficulty()));
     const bool restart = action == PauseAction::RetryRun;
-    const bool reload = restart && TekkenForceArena() != kTulipFestival;
+    const bool reload = restart && TekkenForceArena() != kFirstArena;
     if (action == PauseAction::CharacterSelect || action == PauseAction::Exit || reload)
     {
         if (reload)
@@ -248,7 +234,7 @@ void TransferFrame(PPCContext& ctx, uint8_t* base, bool selecting)
     if (Ms() - g_transferAt > 25000)
     {
         std::fprintf(stderr, "[tf-run] return to select timed out\n");
-        TekkenForceNewRun(kTulipFestival);
+        TekkenForceNewRun(kFirstArena);
         EndTransfer();
         TekkenForceBlankScreen(false);
         return;
@@ -273,12 +259,21 @@ void TransferFrame(PPCContext& ctx, uint8_t* base, bool selecting)
 // The roster stores costume-specific IDs, not grid cells or fighter IDs.
 // Resolve each entry before changing either side. The native writer updates
 // the slot count, availability mask and the select controller's mirror.
-uint32_t DefaultModel(PPCContext ctx, uint8_t* base, int fighter)
+uint32_t FighterModel(PPCContext ctx, uint8_t* base, int fighter, int costume = 0)
 {
+    if (fighter < 0 || fighter >= 63) return kInvalidModel;
     ctx.r3.s32 = fighter;
-    ctx.r4.u64 = 0;
+    ctx.r4.u64 = costume;
     sub_82276218(ctx, base);
     return ctx.r3.u32;
+}
+
+int ModelFighter(PPCContext ctx, uint8_t* base, uint32_t model)
+{
+    if (model >= kInvalidModel) return -1;
+    ctx.r3.u32 = model;
+    sub_822762E0(ctx, base); // same lookup used by sub_8227CFC0 for the availability mask
+    return ctx.r3.u32 < 63 ? ctx.r3.s32 : -1;
 }
 
 void RegisterModel(PPCContext ctx, uint8_t* base, uint32_t side, uint32_t model)
@@ -292,14 +287,38 @@ void RegisterModel(PPCContext ctx, uint8_t* base, uint32_t side, uint32_t model)
     if (GRead32(base, side + kPicks) == 2) GWrite32(base, side + kTurn, 0);
 }
 
-bool RegisterRoster(PPCContext& ctx, uint8_t* base, uint32_t player, uint32_t cpu)
+bool RegisterRoster(PPCContext& ctx, uint8_t* base, uint32_t player, uint32_t cpu, uint32_t grid)
 {
     if (GRead32(base, player + kState) != kPicking || GRead32(base, player + kSlots) != 2 ||
         GRead32(base, player + kPicks) != 1 || GRead32(base, player + kTurn) != 1 ||
         GRead32(base, cpu + kState) != kCpuIdle || GRead32(base, cpu + kPicks) != 0) return false;
-    const auto combot = DefaultModel(ctx, base, kCombot);
-    const auto boss = DefaultModel(ctx, base, g_boss);
+    // The cursor may already be on the next pick (or the random cell).
+    // Resolve the committed model instead, including a retained selection.
+    const uint32_t model = GRead32(base, player + kFirstModel);
+    const int fighter = ModelFighter(ctx, base, model);
+    if (grid >= kStageGrid || fighter < 0) return false;
+    int costume = 0;
+    for (int i = 0; i < 4; ++i)
+        if (FighterModel(ctx, base, fighter, i) == model) { costume = i; break; }
+    const int chapter = TekkenForceChapter();
+    auto route = tekken_force::classic::RouteBoss(fighter, chapter, costume);
+    auto resolve = [&]() {
+        if (route.fighter < 0 || GridCell(base, grid, 0, route.fighter) < 0) return kInvalidModel;
+        const auto candidate = FighterModel(ctx, base, route.fighter, route.costume);
+        return ModelFighter(ctx, base, candidate) == route.fighter ? candidate : kInvalidModel;
+    };
+    uint32_t boss = resolve();
+    if (boss == kInvalidModel && chapter >= 0 && chapter < 4)
+    {
+        route = tekken_force::classic::RouteBoss(9, chapter, costume);
+        boss = resolve();
+    }
+    const auto combot = FighterModel(ctx, base, kCombot);
     if (combot >= kInvalidModel || boss >= kInvalidModel) return false;
+    g_leadModel = model;
+    g_costume = unsigned(route.costume);
+    if (Diag()) std::fprintf(stderr, "[tf-select] fighter=%d stage=%d boss=%d costume=%d\n",
+                             fighter, chapter + 1, route.fighter, route.costume + 1);
     RegisterModel(ctx, base, player, combot);
     GWrite32(base, cpu + kWaiting, 0);
     GWrite32(base, cpu + kSlots, 2);
@@ -335,7 +354,7 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
             else
             {
                 EndTransfer();
-                TekkenForceNewRun(kTulipFestival);
+                TekkenForceNewRun(kFirstArena);
             }
             SetPhase(kWindow);
             TekkenForceBlankScreen(true, g_transfer == Transfer::Pick);
@@ -392,7 +411,7 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
         std::fprintf(stderr, "[tf-select] gave up in phase %d\n", int(g_phase));
         SetPhase(kGaveUp);
         EndTransfer();
-        TekkenForceNewRun(kTulipFestival);
+        TekkenForceNewRun(kFirstArena);
         TekkenForceBlankScreen(false);
     }
 
@@ -416,7 +435,8 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
             {
                 // The next arena keeps the fighter without replaying a pick.
                 if (GRead32(base, s0 + kSlots) != 2 || g_retainedFighter < 0 || g_retainedFighter >= 63) break;
-                const auto model = DefaultModel(ctx, base, g_retainedFighter);
+                const auto model = ModelFighter(ctx, base, g_leadModel) == g_retainedFighter
+                    ? g_leadModel : FighterModel(ctx, base, g_retainedFighter);
                 if (model >= kInvalidModel) break;
                 RegisterModel(ctx, base, s0, model);
             }
@@ -428,10 +448,7 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
         {
             TekkenForceBlankScreen(true, true);
             if (g_transfer == Transfer::Pick)
-            {
-                RollBoss(base, GRead32(base, c + 76));
                 SetPhase(kRoster);
-            }
             else
             {
                 g_menu = {};
@@ -445,19 +462,18 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
         {
             TekkenForceSetDifficulty(g_menu.selected);
             if (Diag()) std::fprintf(stderr, "[tf-select] difficulty=%u\n", unsigned(g_menu.selected));
-            RollBoss(base, GRead32(base, c + 76));
             SetPhase(kRoster);
         }
         else g_choice.store(int(g_menu.selected));
         break;
     case kRoster:
-        if (RegisterRoster(ctx, base, s0, s1)) SetPhase(kStage);
+        if (RegisterRoster(ctx, base, s0, s1, GRead32(base, c + 76))) SetPhase(kStage);
         break;
     case kStage:
     {
         const bool transfer = g_transfer == Transfer::Pick;
         const uint32_t phase = GRead32(base, c + kStagePhase);
-        const int arena = transfer ? TekkenForceArena() : kTulipFestival;
+        const int arena = transfer ? TekkenForceArena() : kFirstArena;
         // sub_8227B2F0 commits the arena to the battle settings and plays
         // cue 8256. Commit the same result without a menu sound or pad event.
         if (phase != 1 || GRead32(base, s0 + kState) != kStagePicking) break;

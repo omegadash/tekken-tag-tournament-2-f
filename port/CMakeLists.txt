@@ -15,6 +15,10 @@ if(NOT TTT2_PPC_OPT_LEVEL MATCHES "^[012]$")
     message(FATAL_ERROR "TTT2_PPC_OPT_LEVEL must be 0, 1, or 2")
 endif()
 
+if(TTT2_EXISTING_PPC)
+    add_library(tekken_ppc STATIC IMPORTED)
+    set_target_properties(tekken_ppc PROPERTIES IMPORTED_LOCATION "${TTT2_EXISTING_PPC}")
+else()
 file(GLOB PPC_SOURCES CONFIGURE_DEPENDS
     "${PPC_DIR}/ppc_recomp.*.cpp"
     "${PPC_DIR}/ppc_func_mapping.cpp")
@@ -51,6 +55,8 @@ if(TTT2_PPC_MARCH)
     else()
         target_compile_options(tekken_ppc PRIVATE "-march=${TTT2_PPC_MARCH}" -ffp-contract=off)
     endif()
+endif()
+
 endif()
 
 # XMA audio decoding: a minimal static FFmpeg (C) built from the local download of its source.
@@ -129,6 +135,12 @@ add_test(NAME tekken_force_controls COMMAND tekken_force_controls_test)
 add_executable(tekken_force_camera_test tools/test_tekken_force_camera.cpp)
 target_compile_options(tekken_force_camera_test PRIVATE -O2 -W4 -UNDEBUG)
 add_test(NAME tekken_force_camera COMMAND tekken_force_camera_test)
+add_executable(tekken_force_classic_test tools/test_classic_force.cpp)
+target_compile_options(tekken_force_classic_test PRIVATE -O2 -W4 -UNDEBUG)
+add_test(NAME tekken_force_classic COMMAND tekken_force_classic_test)
+add_executable(tekken_force_sound_test tools/test_classic_sound.cpp)
+target_compile_options(tekken_force_sound_test PRIVATE -O2 -W4 -UNDEBUG)
+add_test(NAME tekken_force_sound COMMAND tekken_force_sound_test)
 
 # --- Version, icon -------------------------------------------------------------------------
 # One version for the game executable's VERSIONINFO, the installer and Add or remove programs.

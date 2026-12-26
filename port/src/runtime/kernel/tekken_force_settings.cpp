@@ -10,7 +10,7 @@
 #include <cwchar>
 
 namespace tekken_force {
-float LoadCameraPullbackPercent()
+static std::filesystem::path ConfigPath()
 {
     std::filesystem::path path;
     if (const char* overridePath = std::getenv("TTT2_TF_CONFIG"); overridePath && *overridePath)
@@ -21,6 +21,24 @@ float LoadCameraPullbackPercent()
         GetModuleFileNameW(nullptr, executable, DWORD(std::size(executable)));
         path = std::filesystem::path(executable).parent_path() / L"tekken-force.ini";
     }
+    return path;
+}
+
+unsigned LoadClassicProgress()
+{
+    const auto value = GetPrivateProfileIntW(L"Classic",L"Progress",0,ConfigPath().c_str());
+    return value <= 4 ? value : 0;
+}
+
+bool SaveClassicProgress(unsigned progress)
+{
+    return progress <= 4 && WritePrivateProfileStringW(L"Classic",L"Progress",
+        std::to_wstring(progress).c_str(),ConfigPath().c_str());
+}
+
+float LoadCameraPullbackPercent()
+{
+    const auto path = ConfigPath();
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
         WritePrivateProfileStringW(L"Camera", L"PullbackPercent", L"50", path.c_str());
     wchar_t text[64]{};

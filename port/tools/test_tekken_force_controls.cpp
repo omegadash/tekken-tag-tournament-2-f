@@ -51,6 +51,23 @@ void TestFocus()
     c[0]={7,500,0,true}; c[3]={8,720,0};
     f={};
     assert(decide()==3);
+    f = {};
+    c[0] = {9,2600,0};
+    c[3] = {10,-1300,0};
+    f.selected = {0,9};
+    f.AutoTurn(c,1,false);
+    assert(f.selected.slot == 0);
+    f.AutoTurn(c,1,true);
+    assert(f.selected.slot == 3);
+    c[0].along = 1100;
+    for (int i=0;i<119;++i) f.AutoTurn(c,1,true);
+    assert(f.selected.slot == 3);
+    f.AutoTurn(c,1,true);
+    assert(f.selected.slot == 0);
+    f.pinned = true;
+    c[3].along = -500;
+    for (int i=0;i<121;++i) f.AutoTurn(c,1,true);
+    assert(f.selected.slot == 0);
     ApproachContact probe;
     for (int i=0; i<12; ++i)
     {

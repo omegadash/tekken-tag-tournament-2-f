@@ -1,0 +1,62 @@
+# Verification
+
+This is a local adaptation of the supplied Tekken 3 Expanded 1.6.0 mode. It has been tested in the TTT2 engine. There is no frame-by-frame equivalence claim.
+
+## Windows build
+
+The original test of the [launcher](Play-Classic-Force.cmd) used `Play\ClassicForce.exe` with SHA-256 `DCC59E4A73410EC57950CB89A70C8058B43F22A9A695B6CB6A81C7C2ED4ECAAF`. The executable in Build, the play copy and the clean-profile test copy had the same hash. Rebuild hashes may vary. Traces, screenshots, profiles and binaries stay local. The build uses the existing compiled PPC library for the unchanged game code. All modified runtime sources are compiled in this directory.
+
+* The importer reproduced [both table headers](Import-Force.py) from the supplied disc and Expanded files. It checks the expected US disc and executable hashes.
+* All four CTest programs passed. The controls suite checks target switching, manual pins and gestures. The camera suite exercises projection, motion and collision helpers. The campaign suite simulates five runs including three key awards, the secret route and a post-completion route. It checks KO clocks, waits, pickup boundaries, results, retries and timeouts. The [route checks](port/tools/test_classic_force.cpp) cover 59 fighter IDs, four outfit indices and all five chapters. They validate the range of the selected fighter and outfit. The installed game table includes outfits 0 and 1 for all 59 fighters. The sound suite checks all seven mono clips, stereo mixing, reset and timing.
+* The inherited Python tooling suite passed all 73 tests. Those tests exercise the original diagnostic helpers. The Classic playthrough checks below use the separate [trace verifier](QA/Verify.py).
+
+## Live playthroughs
+
+Controller replay used Jun Kazama on Normal. The game loaded each native arena and fighter, played the fights, handled damage and awarded results. The replay sends button input based on the live state. It does not write HP, set the clock, skip fights or edit the player profile.
+
+### Final build, fresh profile
+
+Jun completed all four stages on Normal. The QA profile saved the first key. The separate play profile started with no keys. The strict verifier found no gaps within the four stage traces and no missed framing checks across 17,819 gameplay ticks.
+
+| Stage | Boss | Entry score | Result score | HP left | Ticks | Outside view |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Backstreets | Wang Jinrei | 0 | 22,900 | 130 | 3,773 | 0 |
+| Badlands | Kazuya Mishima | 22,900 | 53,300 | 121 | 5,481 | 0 |
+| Darkness | Hwoarang | 53,300 | 88,550 | 121 | 3,750 | 0 |
+| Mishima Fortress | Heihachi Mishima | 88,550 | 127,450 | 110 | 4,815 | 0 |
+
+On tick 3,966 in Backstreets the chicken pickup restored life from 120 to the cap of 130. The Fortress result included 20,000 stage points and 11,000 points for remaining life.
+
+The framing test projects a point on the player's torso into the safe view. It is a useful indicator of lost framing, and cannot prove visibility of every limb, enemy or effect.
+
+### Three-key route
+
+The earlier three-key QA profile began at three keys, cleared the four stages, loaded the Underground challenge, defeated the 250 HP Doctor and stored completion as progress 4. The test ended during the Doctor's result animation. Its last recorded score of 132,100 precedes the life tally. This run used the earlier build before the last screen-edge adjustment and seven audio cues. The final executable's secret-route logic is covered by the host tests.
+
+In that earlier replay, the torso check missed 146 samples in Backstreets, 61 in Badlands, 114 in Darkness and 103 in the Fortress. Native movement could override the first boundary pass. The final code applies the same limits when committing both movement and the visible fighter position.
+
+## Repeating the checks
+
+Run from the ClassicForce folder in PowerShell 7.4 or later on this PC. Complete [the setup](CLASSIC-FORCE.md) first. Substitute the actual QA folders printed by your runs for the example paths below.
+
+```powershell
+$python = 'python'
+& $python Import-Force.py --check
+.\Build.ps1 -TestsOnly
+& $python -B -m unittest discover -s port/tools -p "test_force_*.py"
+.\Build.ps1
+& $python QA/Verify.py QA/20261226-101424-CF54d97195 --clears 4 --strict
+& $python QA/Verify.py QA/20261226-100650-CFc390bbd5 --clears 5
+```
+
+`Build.ps1 -RecompilePpc` also rebuilds the generated game library. The default base path is `C:\Codex\M12-New-PC`. Pass `-Base` for another complete local toolchain and dependencies folder.
+
+For a new game test, run one command at a time. Each creates a fresh folder under QA with its own executable, settings, local profile, input queue, log, screenshots and per-tick gameplay trace.
+
+```powershell
+.\QA\Smoke.ps1 -Goal Transfer -TimeoutSec 260 -Capture
+.\QA\Smoke.ps1 -Goal Run -Stages 4 -TimeoutSec 900 -Capture
+.\QA\Smoke.ps1 -Goal Run -WithKeys -TimeoutSec 900 -Capture
+```
+
+For the final QA run, the verifier checks the stage sequence, gate cursors, allowed slots, boss life, score and timer transfers, health bounds, pickup healing, results and first key. Timing and KO counts vary with play. Full-character coverage, every difficulty, long manual controller sessions and perceptual audio comparison remain unverified.

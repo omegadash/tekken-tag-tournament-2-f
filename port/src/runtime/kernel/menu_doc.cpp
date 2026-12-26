@@ -399,13 +399,13 @@ void AddTekkenForceEntry(Doc& d)
 {
     // Use the top slot in the opt-in build session. The stock Offline Mode menu still works.
     Node& row = d.Find("MenuItemMode001");
-    d.Set(row, "text", "TEKKEN FORCE TEST");
+    d.Set(row, "text", "TEKKEN FORCE");
     d.Set(row, "textid", nullptr);
     d.Event(row, "OnEnter").text = d.Event(d.Find("MenuItemMode002-07"), "OnEnter").text;
     d.Event(row, "OnFocus").text = d.Event(d.Find("MenuItemMode002"), "OnFocus").text;
 
     Node& help = d.Find("StaticMode001");
-    d.Set(help, "text", "Choose a fighter, clear four waves and defeat a random boss.");
+    d.Set(help, "text", "Fight through four stages. Defeat enemies to gain time and collect chicken to recover health.");
     d.Set(help, "textid", nullptr);
 }
 

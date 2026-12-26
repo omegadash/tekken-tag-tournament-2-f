@@ -1,5 +1,7 @@
 # Building from source
 
+For the **tekken-force-classic** branch, follow [Classic Force setup](CLASSIC-FORCE.md) first. Run the local importer before compiling this branch.
+
 Most players just want the installer from [Releases](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc/releases/latest).
 This page is for developers.
 

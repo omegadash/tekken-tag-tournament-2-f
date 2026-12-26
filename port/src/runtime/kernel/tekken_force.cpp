@@ -8,6 +8,7 @@
 #include "tekken_force_camera_follow.h"
 #include "tekken_force_arena.h"
 #include "tekken_force_stage.h"
+#include "classic_sound.h"
 #include "tekken_force_stage_hud.h"
 #include <algorithm>
 #include <vector>
@@ -247,11 +248,10 @@ tekken_force::Run g_run;
 
 tekken_force::EnemyTiming EnemyPace()
 {
-    return tekken_force::Timing(g_run.difficulty, g_stage.wave);
+    const unsigned tier = g_stage.Boss() ? 4u : std::min(3u,unsigned(g_stage.scroll/8192.f));
+    return tekken_force::Timing(g_run.difficulty, tier);
 }
 bool g_continueArmed = false;
-tekken_force::FloorPoint g_pickup{};
-bool g_hasPickup = false;
 bool g_runningNativePairs = false;
 uint32_t g_reassignedReserve = 0;
 uint32_t g_reserveInput = 0;
@@ -449,8 +449,8 @@ void ResetControllers(uint8_t* base)
     g_spawnPartner = true;
     g_fullRoster = false;
     g_stage = {};
+    tekken_force::classic::sound::Reset();
     g_continueArmed = false;
-    g_hasPickup = false;
     g_motion = {};
     g_entryMotion = {};
     g_walkMotion = {};
@@ -685,6 +685,8 @@ void UpdateTarget(uint8_t* base, uint32_t player)
     const auto previous = g_focus.selected;
     g_focus.Decide(choices,action,g_controls.freeMovement,safe && !g_commit.active,
                    x,z,GRead32(base,player+1024) ? -1 : 1);
+    if (action == tekken_force::TargetAction::None && !g_controls.freeMovement)
+        g_focus.AutoTurn(choices,GRead32(base,player+1024) ? -1 : 1,safe && !g_commit.active);
     g_target = g_focus.selected.generation ? enemies[g_focus.selected.slot] : 0;
     // Keep the extra Practice roster link intact. Only its temporary native
     // pose binding below sees the extra fighter as the opponent.
@@ -723,10 +725,26 @@ void SetPoseFloorPosition(uint8_t* base, uint32_t fighter, uint32_t pose, float 
     }
 }
 
+// Native dashes and walk loops may publish a fresh floor after the script
+// step. Clip the movement, stored root and visible pose to one set of walls.
+void ClassicWalls(float& x, float& z)
+{
+    if (!g_fullRoster || g_spawnPartner || !g_camera.ready) return;
+    const float rx = g_camera.rightX, rz = g_camera.rightZ;
+    const float dx = x-g_camera.centerX, dz = z-g_camera.centerZ;
+    const float along = dx*rx+dz*rz-g_stage.origin;
+    const float depth = dx*rz-dz*rx;
+    float a = along, d = depth;
+    g_stage.Constrain(a,d);
+    x += (a-along)*rx+(d-depth)*rz;
+    z += (a-along)*rz-(d-depth)*rx;
+}
+
 void SetFloorPosition(PPCContext& ctx, uint8_t* base, uint32_t fighter, float x, float z)
 {
     if (InPractice(base) && g_camera.ready && (fighter==PlayerFighter(base) || IsEnemy(base,fighter)))
         tekken_force::ClampArenaDepth(x,z,g_camera.centerX,g_camera.centerZ,g_camera.rightX,g_camera.rightZ);
+    if (g_fullRoster && fighter == PlayerFighter(base)) ClassicWalls(x,z);
     // Keep the logical position and the pose origin used by the hit volumes in sync.
     const uint32_t pose = FighterPose(ctx, base, fighter);
     WriteFloat(base, fighter, x);
@@ -807,6 +825,7 @@ FloorPoint ClipBodyTravel(uint8_t* base, const BodyMotion& body, FloorPoint star
 {
     tekken_force::ClampArenaDepth(end.x, end.z, g_camera.centerX, g_camera.centerZ,
         g_camera.rightX, g_camera.rightZ);
+    if (&body == &g_bodyMotion[0]) ClassicWalls(end.x,end.z);
     float travel = 1.0f;
     for (const auto& other : g_bodyMotion)
         if (other.fighter != body.fighter && other.fighter != separateFrom && SolidBody(base, other))
@@ -908,6 +927,11 @@ void ResolveNativeBodyMotion(PPCContext& ctx, uint8_t* base)
         auto end = proposed;
         FloorPoint start = motion.position;
         const bool player = fighter == PlayerFighter(base);
+        if (player)
+        {
+            ClassicWalls(start.x,start.z);
+            motion.position = start;
+        }
         if (player && g_cameraTick - motion.visibleTick <= 1)
         {
             // The duel can recenter both roots after a distant relock, even
@@ -1316,6 +1340,7 @@ void ResolveModelBodyMotion(PPCContext& ctx, uint8_t* base)
             else if ((gap || followThrough) && player.visibleTick + 1 == g_cameraTick)
                 visible[0] = tekken_force::LimitAttackPose(visible,priorPlayer,g_bodyMotion,active,clamp);
         }
+        ClassicWalls(visible[0].x,visible[0].z);
         g_camera.horizontal.ObservePose(visible[0].x * g_camera.rightX + visible[0].z * g_camera.rightZ, g_cameraTick);
     }
     for (unsigned i = 0; i < visible.size(); ++i)
@@ -1613,7 +1638,7 @@ void UpdateEnemy(PPCContext& ctx, uint8_t* base, uint32_t enemy, uint32_t player
     const bool defeated = Defeated(base, enemy);
     if (g_fullRoster && defeated && GRead32(base, enemy + kOnStage))
     {
-        constexpr unsigned kDownedFramesBeforeRemoval = 75;
+        constexpr unsigned kDownedFramesBeforeRemoval = 101;
         constexpr unsigned kMaxDefeatFrames = 180;
         const bool downed = GRead8(base, enemy + kPosture) >= kFirstDownedPosture;
         if (enemy == kPracticeExtra)
@@ -1825,6 +1850,25 @@ void PrepareCamera(uint8_t* base, uint32_t camera, uint32_t player, uint32_t dum
 void UpdateCameraFollow(uint8_t* base)
 {
     if (TekkenForceStationaryCamera()) return;
+    if (g_fullRoster && !TekkenForceLegacyCamera())
+    {
+        // Project the same script coordinate used for spawns onto this
+        // arena's native floor. Repeated camera publications are idempotent.
+        auto& view = g_camera.horizontal;
+        if (view.lastTick == g_cameraTick) return;
+        view.lastTick = g_cameraTick;
+        const float center = g_camera.initialAlong + g_stage.scroll;
+        const float step = center-view.center;
+        view.center = center;
+        view.velocity = step;
+        view.mode = g_stage.mode == 1 ? tekken_force::FollowMode::Hold :
+            g_stage.Boss() ? tekken_force::FollowMode::Pursuit : tekken_force::FollowMode::Advance;
+        g_camera.eye[0] += step*g_camera.rightX;
+        g_camera.eye[2] += step*g_camera.rightZ;
+        g_camera.target[0] += step*g_camera.rightX;
+        g_camera.target[2] += step*g_camera.rightZ;
+        return;
+    }
     if (!TekkenForceLegacyCamera())
     {
         float targetOffset = 0.0f;
@@ -3175,8 +3219,11 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
     unsigned spawn = 0;
     if (g_spawnPartner)
     {
-        const uint32_t full = GRead32(base, player + 108);
-        const uint32_t life = g_run.Enter(g_stage, full);
+        g_run.Enter(g_stage, along);
+        constexpr uint32_t full = tekken_force::Stage::fullLife;
+        constexpr uint32_t life = full;
+        GWrite32(base, player + 108, full);
+        g_controls.freeMovement = g_stage.phase == tekken_force::Phase::Advance;
         GWrite32(base, player + kLife, life);
         GWrite32(base, player + kLife + 4, life);
         if (std::getenv("TTT2_TF_DIAG"))
@@ -3199,29 +3246,35 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
     else
     {
         unsigned removed = 0;
+        std::array<uint32_t,4> health{};
         for (unsigned i = 0; i < enemies.size(); ++i)
-            if (Defeated(base, enemies[i]) && !GRead32(base, enemies[i] + kOnStage))
-                removed |= 1u << i;
-        spawn = g_stage.Tick(along, removed, Defeated(base, player));
-        if (g_stage.dropSlot >= 0)
         {
-            g_pickup = FloorPosition(base, enemies[g_stage.dropSlot]);
-            g_stage.dropSlot = -1;
-            g_hasPickup = true;
+            health[i] = GRead32(base, enemies[i]+kLife);
+            if (!health[i] && !GRead32(base, enemies[i] + kOnStage)) removed |= 1u << i;
         }
-    }
-    if (spawn && previous == tekken_force::Phase::Advance) g_hasPickup = false;
-    if (g_hasPickup && !g_stage.Finished())
-    {
-        const auto p = FloorPosition(base, player);
-        const uint32_t hp = GRead32(base, player + kLife);
-        const uint32_t full = GRead32(base, player + 108);
-        const auto healed = tekken_force::PickupLife(hp,full,std::hypot(p.x-g_pickup.x,p.z-g_pickup.z));
-        if (healed != hp)
+        const float x = along-g_stage.origin;
+        const float z = -FloorDepth(ReadFloat(base,player)-g_camera.centerX,
+                                   ReadFloat(base,player+8)-g_camera.centerZ);
+        const uint32_t life = GRead32(base,player+kLife);
+        const unsigned oldClock = g_stage.frames;
+        const unsigned oldMeal = g_stage.eating;
+        g_stage.Tick(x,z,life,removed,health);
+        if (g_stage.frames != oldClock && g_stage.frames && g_stage.frames <= 300 &&
+            !(g_stage.frames % 60) && !g_stage.Finished())
+            tekken_force::classic::sound::Countdown(int(g_stage.frames/60));
+        if (oldMeal == 16 && g_stage.eating == 15) tekken_force::classic::sound::Chicken();
+        spawn = g_stage.spawned;
+        if (g_run.Reward(g_stage))
         {
-            GWrite32(base, player + kLife, healed);
-            GWrite32(base, player + kLife + 4, std::max(healed, GRead32(base, player + kLife + 4)));
-            g_hasPickup = false;
+            g_run.saveFailed = !tekken_force::SaveClassicProgress(g_run.progress);
+            std::fprintf(stderr,"[classic] progress=%u saved=%d\n",g_run.progress,int(!g_run.saveFailed));
+        }
+        const uint32_t healed = g_stage.Collect(x,z,life,GRead8(base,player+kPosture) < kFirstDownedPosture);
+        if (g_stage.eating == 60 && !g_stage.Finished()) tekken_force::classic::sound::Pickup();
+        if (healed != life)
+        {
+            GWrite32(base,player+kLife,healed);
+            GWrite32(base,player+kLife+4,std::max(healed,GRead32(base,player+kLife+4)));
         }
     }
     if (previous != g_stage.phase)
@@ -3257,13 +3310,9 @@ void UpdateStage(PPCContext& ctx, uint8_t* base, uint32_t player,
         g_walkMotion[i + 1] = {};
         g_entryMotion[i] = {};
         g_bodyMotion[i + 1] = {};
-        const float projection = std::max(0.5f, ReadFloat(base, RenderCamera(base) + kProjectionOffset));
-        const float offscreen = tekken_force::kCameraBaseDistance * g_camera.pullback / projection + 2600.f;
-        const auto entry = g_stage.EntryFor(i);
-        ActivateEnemy(ctx, base, enemy, player,
-                      along + entry.side * (offscreen + entry.extraDistance), entry.depth);
-        const unsigned hp = g_stage.Boss() ? 300 : 90 + 25 * g_stage.wave;
-        GWrite32(base, enemy + 108, hp << 16);
+        const auto& entry = g_stage.actors[i];
+        ActivateEnemy(ctx,base,enemy,player,entry.along,entry.depth);
+        GWrite32(base,enemy+108,entry.life);
         CallOnFighter(ctx, base, __imp__sub_824D0D58, enemy + kLife - 4);
         if (enemy == kPracticeExtra)
         {
@@ -3320,7 +3369,7 @@ void TraceGameplay(uint8_t* base, int x, int z)
         R"("hp":%u,"motion":"%s","axes":[%d,%d],"rb":%d,"request":[%.2f,%.2f],"accepted":[%.2f,%.2f],)"
         R"("root":[%.2f,%.2f],"visible":[%.2f,%.2f],"poseTick":%llu,"move":%u,"frame":%u,)"
         R"("free":%d,"pin":%d,"pending":%d,"committed":%d,"basis":%.4f,"commitGen":%u,)"
-        R"("canWalk":%d,"wakeProtected":%d,"entryTicks":%u,"pendingSlots":%u,"replacement":%u,"replacementTicks":%u,"turnDelay":%u,"playerInFrame":%d,"down":%d,)"
+        R"("canWalk":%d,"wakeProtected":%d,"chapter":%d,"scroll":%.1f,"frames":%u,"event":%d,"wait":%d,"boss":%d,"ready":%d,"turnDelay":%u,"playerInFrame":%d,"down":%d,)"
         R"("facing":%.4f,"target":%d,"generation":%u,"owner":%d,"camera":%d,"velocity":%.3f,"enemies":[)",
         (unsigned long long)last,g_stage.arena,g_stage.wave+1,int(g_stage.phase),g_stage.score,
         g_stage.gate-StageAlong(base,p),GRead32(base,p+kLife)>>16,motion,x,z,int(g_rbEvent),
@@ -3328,7 +3377,7 @@ void TraceGameplay(uint8_t* base, int x, int z)
         body.lastVisible.x,body.lastVisible.z,(unsigned long long)body.visibleTick,
         GRead32(base,p+280),GRead32(base,p+212),int(g_controls.freeMovement),int(g_focus.pinned),int(g_focus.pending),
         int(g_commit.active),g_commit.angle,g_commit.target.generation,
-        int(CanWalk(base,p)),int(g_wake.waiting),g_stage.entryTicks,g_stage.pending,g_stage.replacement,g_stage.replacementTicks,
+        int(CanWalk(base,p)),int(g_wake.waiting),g_stage.chapter,g_stage.scroll,g_stage.frames,g_stage.cursor,g_stage.wait,int(g_stage.Boss()),int(g_stage.CanContinue()),
         g_attackPause,int(TorsoInFrame(base,p)),
         int(GRead8(base,p+kPosture) >= kFirstDownedPosture),ReadFloat(base,p+184),target,
         target<0 ? 0 : g_enemies[target].generation,g_attackOwner,int(camera.mode),camera.velocity);
@@ -3506,6 +3555,17 @@ PPC_FUNC(sub_822CDA88)
         ConstrainArenaDepth(ctx,base,fighter);
     }
     ResolveNativeBodyMotion(ctx, base);
+    if (g_fullRoster && actors[0] && !g_spawnPartner)
+    {
+        auto p = FloorPosition(base,actors[0]);
+        auto bounded = p;
+        ClassicWalls(bounded.x,bounded.z);
+        if (bounded.x != p.x || bounded.z != p.z)
+        {
+            SetFloorPosition(ctx,base,actors[0],bounded.x,bounded.z);
+            g_bodyMotion[0].position = bounded;
+        }
+    }
     for (unsigned i = 0; i < g_motion.size(); ++i)
     {
         const uint32_t fighter = actors[i];
@@ -3831,8 +3891,7 @@ std::atomic<Cover> g_cover{ Cover::None };
 float GaugeX(unsigned index)
 {
     if (g_stage.Boss()) return 534.f;
-    if (g_stage.wave == 0) return index == 0 ? 387.f : 681.f;
-    return index == 0 ? 240.f : index == 2 ? 534.f : 828.f;
+    return index == 0 ? 387.f : 681.f;
 }
 
 bool ProjectMarker(const std::array<float,3>& marker, float& x, float& y)
@@ -3868,6 +3927,7 @@ void TekkenForceBlankScreen(bool on, bool loading)
 bool TekkenForceInBattle(uint8_t* base) { return InPractice(base) && g_camera.ready; }
 bool TekkenForcePaused(uint8_t* base) { return (GRead32(base,kPracticeFlags) & 0x40000000u) != 0; }
 int TekkenForceArena() { return g_run.arena; }
+int TekkenForceChapter() { return g_run.chapter; }
 tekken_force::Difficulty TekkenForceDifficulty() { return g_run.difficulty; }
 
 int TekkenForceRestartRun(uint8_t* base)
@@ -3888,10 +3948,11 @@ void TekkenForceNewRun(int arena)
 {
     g_run = {};
     g_run.arena = arena;
+    g_run.initialProgress = g_run.progress = tekken_force::LoadClassicProgress();
     g_continueArmed = false;
 }
 
-// Consume a fresh A press only on the first clear screen. Back+A still
+// Consume a fresh A press only after the stage result tally. Back+A still
 // belongs to Practice, including when the player holds it through a reset.
 int TekkenForceContinue(uint8_t* base)
 {
@@ -3938,9 +3999,24 @@ void TekkenForcePublishOverlay(uint8_t* base)
             for (unsigned i = 0; address && i + 1 < sizeof(name); ++i)
                 if (!(name[i] = char(GRead8(base, address + i)))) break;
         }
-        hud = tekken_force::StageHud::From(g_stage, StageAlong(base, PlayerFighter(base)), name);
-        hud.pickup = g_hasPickup && !g_stage.Finished() &&
-            ProjectMarker({g_pickup.x, g_camera.floorY + 220.f, g_pickup.z}, hud.pickupX, hud.pickupY);
+        hud = tekken_force::StageHud::From(g_stage,StageAlong(base,PlayerFighter(base)),name,
+                                           g_run.progress,g_run.saveFailed);
+        auto mark = [](auto& marker, float x, float z, float height) {
+            marker.live = ProjectMarker({
+                g_camera.centerX+(g_stage.origin+x)*g_camera.rightX+z*g_camera.rightZ,
+                g_camera.floorY+height,
+                g_camera.centerZ+(g_stage.origin+x)*g_camera.rightZ-z*g_camera.rightX},
+                marker.x,marker.y);
+        };
+        if (!g_stage.Finished())
+        {
+            for (unsigned i=0;i<g_stage.food.size();++i)
+            {
+                const auto& food = g_stage.food[i];
+                if (food.live) mark(hud.pickups[i],food.x,food.z,220.f);
+            }
+            if (g_stage.eating) mark(hud.chicken,g_stage.eatX,g_stage.eatZ,1350.f-15.f*g_stage.eating);
+        }
     }
     g_markerX = g_markerY = 0;
     if (gameplay && !covered && !g_controls.freeMovement &&
@@ -4009,7 +4085,7 @@ PPC_FUNC(sub_82715898)
     const uint32_t slot = ctx.r3.u32, character = ctx.r4.u32;
     __imp__sub_82715898(ctx, base);
     if (!Enabled() || slot < 1 || slot > 4) return;
-    const bool boss = slot == 3 && character < 49;
+    const bool boss = slot == 3 && character < 59 && character != 49;
     if (!boss && character != 49) return;
     // Apply the same native palette to the wardrobe before requesting textures.
     const uint32_t wardrobe = CallOnFighter(ctx, base, __imp__sub_827142C0, slot);
@@ -4035,6 +4111,19 @@ PPC_FUNC(sub_823D4690)
     // This is the native draw entry for one of the four roster health gauges.
     if (InPractice(base) && GRead32(base, ctx.r3.u32 + 16) != GRead32(base, kPracticeSettings + 100)) return;
     const uint32_t gauge = ctx.r3.u32;
+    if (InPractice(base) && g_camera.ready && g_fullRoster)
+    {
+        // The native gauge caches its 16.16 maximum before the campaign
+        // sets 130 HP. Re-initialize only this gauge on the first draw.
+        const auto player = PlayerFighter(base);
+        if (player && GRead32(base,gauge+8) == GRead32(base,player+76) &&
+            ReadFloat(base,gauge+56) != float(GRead32(base,player+108)))
+        {
+            PPCContext init = ctx;
+            init.r4.u32 = player;
+            sub_823D3F30(init,base);
+        }
+    }
     __imp__sub_823D4690(ctx, base);
     if (!InPractice(base) || !g_camera.ready || !g_fullRoster) return;
     // Reuse the native textures, bevel, gradient and damage fill, scaled by the sprite submission below.
@@ -4054,7 +4143,7 @@ PPC_FUNC(sub_823D4690)
         WriteFloat(base, gauge + 24, std::clamp(health / maxHealth, 0.0f, 1.0f));
         WriteFloat(base, gauge + 32, 0.0f);
         WriteFloat(base, gauge + 48, 0.0f);
-        WriteFloat(base, gauge + 56, maxHealth);
+        WriteFloat(base, gauge + 56, maxHealth * 65536.f);
         for (const unsigned offset : {60u, 84u, 104u, 120u}) GWrite32(base, gauge + offset, 0);
         g_drawingEnemyGauge = int(i);
         g_gaugeMirrored = (slot & 1) != 0;
@@ -4408,7 +4497,7 @@ PPC_FUNC(sub_823D4D38)
 
 PPC_FUNC(sub_823D53C0)
 {
-    // Force has no timed round; hide the native timer/infinity draw itself.
+    // The Force clock is drawn by StageHud, independently of Practice.
     if (!InPractice(base)) __imp__sub_823D53C0(ctx, base);
 }
 

@@ -726,7 +726,7 @@ struct PadPollState
 
 // Scripted input for unattended runs (skipping movies, driving menus, two-player fights):
 //   TTT2_INPUT_SCRIPT="8000:START:150,12000:A:150,..."  ms since start : buttons : hold ms
-//   C:/ttt2/port/pad_inject.txt  lines "BUTTONS hold_ms [gap_ms]", consumed then deleted
+//   pad_inject.txt  lines "BUTTONS hold_ms [gap_ms]", consumed then deleted
 //                                (pad_inject<tag>.txt with TTT2_INSTANCE=<tag>)
 // BUTTONS is one or more names joined by '+': START BACK UP DOWN LEFT RIGHT A B X Y LB RB, and LSL LSR LSU LSD
 // (the left stick pushed fully left / right / up / down).
@@ -801,7 +801,7 @@ static void PollInjectFile(PadScript& s, uint64_t now)
     // TTT2_INSTANCE=<tag>: pad_inject<tag>.txt, so two instances can be driven separately.
     static const std::string injectPath = [] {
         const char* tag = std::getenv("TTT2_INSTANCE");
-        return std::string("C:/ttt2/port/pad_inject") + (tag ? tag : "") + ".txt";
+        return std::string("pad_inject") + (tag ? tag : "") + ".txt";
     }();
     const char* path = injectPath.c_str();
     FILE* f = std::fopen(path, "r");

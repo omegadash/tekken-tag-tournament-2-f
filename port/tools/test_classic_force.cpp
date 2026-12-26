@@ -1,0 +1,291 @@
+// Host-side checks for the imported SLUS-00402 encounter scripts.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "../src/runtime/kernel/classic_boss.h"
+#include <cassert>
+using tekken_force::classic::RouteBoss;
+static_assert(RouteBoss(9,0).fighter == 0 && RouteBoss(9,1).fighter == 5);
+static_assert(RouteBoss(9,2).fighter == 6 && RouteBoss(9,3).fighter == 13);
+static_assert(RouteBoss(42,0).fighter == 22 && RouteBoss(42,1).fighter == 14);
+static_assert(RouteBoss(43,0).fighter == 11 && RouteBoss(11,0).fighter == 43);
+static_assert(RouteBoss(36,2).fighter == 6 && RouteBoss(36,4).fighter == 56);
+static_assert(RouteBoss(14,0).fighter == 15 && RouteBoss(14,1).fighter == 0);
+#include <cstdio>
+#include "../src/runtime/kernel/tekken_force_stage.h"
+
+namespace {
+using namespace tekken_force;
+constexpr uint32_t HP(unsigned value) { return value << 16; }
+constexpr uint32_t life = HP(130);
+constexpr unsigned boss = 1u << Stage::bossSlot;
+
+void TestRoutes()
+{
+    for (int fighter = 0; fighter < 59; ++fighter)
+        for (int costume = 0; costume < 4; ++costume)
+            for (int chapter = 0; chapter < 5; ++chapter)
+            {
+                const auto boss = RouteBoss(fighter,chapter,costume);
+                assert(boss.fighter >= 0 && boss.fighter < 59);
+                assert(boss.costume == 0 || boss.costume == 1);
+                if (chapter == 4) assert(boss.fighter == 56);
+            }
+    assert(RouteBoss(47,0).fighter == RouteBoss(1,0).fighter);
+    assert(RouteBoss(9,5).fighter == -1);
+}
+
+void TestCameraAndFirstGate()
+{
+    Stage s;
+    Run{}.Enter(s, -800);
+    assert(s.frames == 3600 && s.phase == Phase::Advance && !s.scroll);
+    s.Camera(-800, 0);
+    s.Camera(30, 0);
+    assert(s.scroll == 0);
+    s.Camera(300, 0);
+    assert(s.scroll == 90);
+    s.Camera(s.scroll + 300, 2000);
+    assert(s.scroll == 160);
+    s.scroll = 1535;
+    s.Tick(1535, 0, life, 0, {});
+    assert(!s.active && s.cursor == 0);
+    s.Tick(1566, 0, life, 0, {});
+    assert(s.scroll == 1540 && s.mode == 1 && s.wait == -1 && s.cursor == 3);
+    assert(s.active == 1 && s.spawned == 1 && s.actors[0].along == -800 + 1540 + 5000);
+
+    // An HP change earns points once. A KO earns time immediately, but the
+    // gate stays closed until the guest reports removal of the fallen actor.
+    s.Tick(5000, 0, life, 0, {HP(10)});
+    assert(s.scroll == 1540 && s.score == 50 && !s.spawned);
+    s.Tick(5000, 0, life, 0, {HP(10)});
+    assert(s.score == 50 && !s.defeated);
+    s.Tick(5000, 0, life, 0, {});
+    assert(s.score == 150 && s.defeated == 1 && s.active && s.wait == -1);
+    assert(s.frames == 61*60 + 59 && s.timeGain == 2);
+    s.Tick(5000, 0, life, 0, {});
+    assert(s.score == 150 && s.defeated == 1 && s.frames == 61*60 + 58);
+    s.Tick(5000, 0, life, 1, {});
+    assert(!s.active && !s.wait && !s.mode && s.cursor == 4 && s.scroll == 1540);
+
+    // Locked scroll. Published walk strides and attack lunges obey the
+    // same limits, including the wider foreground/background travel.
+    float x = 9000, z = 0;
+    s.Constrain(x,z);
+    assert(x == s.scroll + 2886);
+    x = -9000; z = -3000;
+    s.Constrain(x,z);
+    assert(z == -2200 && std::abs(x-(s.scroll-3468+.323f*2200)) < .01f);
+    x = 9000; z = 3200;
+    s.Constrain(x,z);
+    assert(z == 2300 && std::abs(x-(s.scroll+2886+.329f*2300)) < .01f);
+    s.SetMode(2);
+    s.Camera(1540 + 900, 0);
+    s.Camera(1540 - 1500, 0);
+    assert(s.scroll == 1540);
+    s.Camera(1540 + 1000, 0);
+    assert(s.scroll == 1565);
+    s.Camera(100000, 0);
+    assert(s.scroll == 1540 + 5000);
+    s.Camera(-100000, 0);
+    assert(s.scroll == 1540 - 5000);
+}
+
+void TestStreamAndClock()
+{
+    Run run;
+    run.chapter = 3;
+    Stage s;
+    run.Enter(s, 0);
+    assert(s.sequence == 33 && s.wait == 4 && s.active == 1);
+    s.Tick(300, 0, life, 0, {HP(20)});
+    assert(s.sequence == 34 && s.spawned == 8 && s.active == 9);
+    s.Tick(300, 0, life, 0, {HP(20), 0, 0, HP(20)});
+    assert(s.sequence == 34 && !s.spawned && s.wait == 4 && !s.scroll);
+    for (int i = 1; i <= 4; ++i)
+    {
+        s.Tick(300, 0, life, 1, {0, 0, 0, HP(20)});
+        assert(s.sequence == 34 + i && s.spawned == 1 && s.active == 9);
+        assert(s.wait == 4 - i && !s.scroll);
+    }
+    assert(!s.mode && s.defeated == 4 && s.score == 800);
+    s.scroll = 2048;
+    s.Tick(2048, 0, life, 9, {});
+    assert(s.sequence == -1 && !s.active && !s.spawned);
+
+    for (int rank = 0; rank < 4; ++rank)
+    {
+        s = {};
+        s.frames = 612;
+        s.Mob(5000, 0, rank, 0);
+        s.Tick(0, 0, life, 1, {});
+        assert(s.timeGain == 2u * (rank + 1));
+        assert(s.frames == 659 + 60 * s.timeGain);
+    }
+    s = {};
+    s.frames = 5939;
+    s.score = 99999980;
+    s.Mob(5000, 0, 3, 0);
+    s.Tick(0, 0, life, 1, {});
+    assert(s.frames == 5940 && s.score == 99999990);
+}
+
+void TestFood()
+{
+    Stage s;
+    s.food[0] = {1000, -1200, true};
+    assert(s.Collect(1000, -1200, 0, true) == 0);
+    assert(s.Collect(1000, -1200, HP(60), false) == HP(60));
+    assert(s.Collect(1501, -1200, HP(60), true) == HP(60));
+    assert(s.Collect(1000, -1701, HP(60), true) == HP(60));
+    assert(s.Collect(1500, -1700, HP(60), true) == HP(110));
+    assert(!s.food[0].live && s.eating == 60 && s.eatX == 1000 && s.eatZ == -1200);
+    assert(s.Collect(1000, -1200, HP(110), true) == HP(110));
+    for (int i = 0; i < 60; ++i) s.Tick(0, 0, life, 0, {});
+    assert(!s.eating);
+    s.food[0] = {0, 0, true};
+    s.food[1] = {6000, 0, true};
+    s.scroll = 5001;
+    assert(s.Collect(6000, 0, HP(110), true) == life);
+    assert(!s.food[0].live && !s.food[1].live);
+}
+
+void TestLossAndRetry()
+{
+    Stage s;
+    Run run;
+    run.Enter(s, 0);
+    for (int tick = 1; tick < 3600; ++tick) s.Tick(0, 0, life, 0, {});
+    assert(s.frames == 1 && !s.Finished());
+    s.Tick(0, 0, life, 0, {});
+    assert(s.phase == Phase::Lost && s.timedOut && !run.Reward(s));
+    s.Tick(5000, 0, life, 0, {});
+    assert(!s.frames && !s.scroll && !run.Advance(s, life));
+    run.Enter(s, 0);
+    assert(!s.timedOut && s.frames == 3600 && !s.Finished());
+    s.Tick(0, 0, 0, 0, {});
+    assert(s.phase == Phase::Lost && !s.timedOut);
+}
+
+// For a deterministic route, walk 300 units ahead of the camera and defeat
+// each group on the following tick. This gives every stream time to reach
+// its terminator and exercises the original order of same-position gates.
+void PlayChapter(Run& run, bool last)
+{
+    constexpr unsigned ranks[][4] = {
+        {51,5,0,0}, {71,11,4,0}, {48,16,4,2}, {63,17,6,4}, {0,0,0,0}
+    };
+    constexpr unsigned hp[][5] = {
+        {15,20,25,30,130}, {20,25,30,40,150}, {20,25,30,40,170},
+        {20,25,30,40,250}, {20,25,30,35,250}
+    };
+    constexpr int pickups[] = {5,5,5,6,0}, gates[] = {12,16,4,9,0};
+    constexpr int rear[] = {5,10,0,0,0}, cursors[] = {82,101,22,39,0};
+    constexpr unsigned targets[] = {2400,3000,3600,0,0};
+    const int c = run.chapter;
+    Stage s;
+    run.Enter(s, -100);
+    assert(s.chapter == c && s.arena == Stage::arenas[c]);
+    assert(s.score == run.entryScore && s.frames == run.entryFrames);
+    if (c == 4) assert(s.Boss() && s.frames == 3600 && s.actors[Stage::bossSlot].along == 1900);
+    else
+    {
+        // Lose after scoring and re-enter with the original chapter snapshot.
+        while (!s.active && !s.Finished()) s.Tick(s.scroll + 300, 0, life, 0, {});
+        s.Tick(s.scroll, 0, life, s.active, {});
+        assert(s.score > run.entryScore);
+        s.Tick(s.scroll, 0, 0, 0, {});
+        assert(!run.Advance(s, life) && !run.Reward(s));
+        run.Enter(s, -100);
+        assert(s.score == run.entryScore && s.frames == run.entryFrames && !s.defeated);
+    }
+
+    int meals = 0, stops = 0, behind = 0, lastStop = -1;
+    unsigned seen[4]{}, score = run.entryScore, defeated = 0;
+    for (int tick = 0; tick < 1024; ++tick)
+    {
+        assert(!s.Finished() && s.score == score && s.defeated == defeated);
+        for (auto& f : s.food) if (f.live)
+        {
+            assert(s.Collect(f.x, f.z, HP(20), true) == HP(70));
+            ++meals;
+        }
+        if (s.Boss()) break;
+        // The Fortress opening holds a single gate for four removals.
+        if (s.wait && s.cursor != lastStop)
+        {
+            ++stops;
+            lastStop = s.cursor;
+        }
+        assert((s.active & ~9u) == 0 && s.spawned == s.active);
+        for (unsigned i : {0u, 3u}) if (s.Active(i))
+        {
+            const auto& a = s.actors[i];
+            assert(a.rank >= 0 && a.rank < 4 && a.life == HP(hp[c][a.rank]));
+            assert(a.model == 0 || a.model == 1);
+            assert(std::abs(a.along - s.origin - s.scroll) == 5000);
+            if (a.along < s.origin + s.scroll) ++behind;
+            ++seen[a.rank];
+            ++defeated;
+            score += hp[c][a.rank]*10;
+        }
+        s.Tick(s.scroll + 300, 0, life, s.active, {});
+    }
+    for (unsigned i = 0; i < 4; ++i) assert(seen[i] == ranks[c][i]);
+    assert(meals == pickups[c]);
+    assert(stops == gates[c]);
+    assert(behind == rear[c]);
+    assert(s.cursor == cursors[c] && s.Boss() && s.active == boss);
+    if (c < 4) assert(s.scroll == 30720 && s.actors[Stage::bossSlot].along == s.origin + 30720 + 4096);
+    const auto& b = s.actors[Stage::bossSlot];
+    assert(b.rank == 4 && b.life == HP(hp[c][4]));
+    const unsigned before = s.frames;
+    for (int i = 0; i < 119; ++i) s.Tick(s.scroll, 0, life, 0, {0, b.life});
+    s.Tick(s.scroll, 0, life, 0, {});
+    score += hp[c][4]*10;
+    assert(s.score == score && s.defeated == defeated+1 && !s.Finished());
+    s.Tick(s.scroll, 0, HP(81), boss, {});
+    assert(s.phase == Phase::Clear && s.frames == before-120 && s.bossFrames == 120);
+    assert(!run.Advance(s, life) && !s.resultTicks);
+    const auto bonus = c < 3 ? targets[c]-120 : 0u;
+    const auto time = std::min(5940u, before-120+bonus);
+    for (int frame = 1; frame <= 121; ++frame)
+    {
+        s.Tick(s.scroll, 0, life, 0, {});
+        if (frame == 30 && c < 4) score += (c+1)*5000;
+        if (frame == 60) score += 8100;
+        assert(s.score == score && s.frames == (frame < 120 ? before-120 : time));
+        assert(s.CanContinue() == (frame >= 120 && !last));
+    }
+    assert(s.bonusTime == bonus && s.resultTicks == 120);
+    const bool earned = last && run.initialProgress < 4;
+    assert(run.Reward(s) == earned && !run.Reward(s));
+    assert(!run.Advance(s, 0));
+    assert(run.Advance(s, life) == !last);
+    if (!last)
+    {
+        assert(run.chapter == c+1 && run.entryScore == score);
+        assert(run.entryFrames == (c == 3 ? 3600 : time));
+    }
+}
+} // namespace
+
+int main()
+{
+    TestRoutes();
+    TestCameraAndFirstGate();
+    TestStreamAndClock();
+    TestFood();
+    TestLossAndRetry();
+    tekken_force::Run run;
+    for (unsigned progress = 0; progress <= 4; ++progress)
+    {
+        run.Restart();
+        assert(!run.chapter && !run.entryScore && run.entryFrames == 3600);
+        assert(run.initialProgress == progress);
+        const int last = progress == 3 ? 4 : 3;
+        for (int c = 0; c <= last; ++c) PlayChapter(run, c == last);
+        assert(run.progress == std::min(4u, progress+1));
+    }
+    std::puts("Classic Force campaign checks passed.");
+}

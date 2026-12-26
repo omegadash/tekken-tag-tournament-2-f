@@ -119,3 +119,23 @@ server/server.toml
 server/dist/
 server/*.exe
 server/ttt2-server
+
+# Classic Force source and tools. The local importer creates both headers.
+!/Build.ps1
+!/Import-Force.py
+!/Play-Classic-Force.cmd
+!/CLASSIC-FORCE.md
+!/PORT-NOTES.md
+!/VERIFICATION.md
+!/Notices/
+/Notices/*
+!/Notices/Expanded-LICENSE.txt
+!/Notices/Expanded-THIRD-PARTY-NOTICES.md
+!/QA/
+/QA/*
+!/QA/Smoke.ps1
+!/QA/Verify.py
+/port/src/runtime/kernel/classic_scripts.h
+/port/src/runtime/kernel/classic_cues.h
+/Build/
+/Play/

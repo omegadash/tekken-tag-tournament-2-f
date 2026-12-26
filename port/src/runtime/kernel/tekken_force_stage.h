@@ -1,6 +1,9 @@
 #pragma once
 #include "tekken_force_difficulty.h"
+#include "classic_scripts.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <string_view>
 
@@ -46,13 +49,6 @@ inline bool FreshContinue(bool& armed, uint16_t buttons)
     return pressed;
 }
 
-inline uint32_t PickupLife(uint32_t life, uint32_t full, float distance)
-{
-    if (!life || life >= full || !(distance <= 550.f)) return life;
-    constexpr uint32_t bonus = 30u << 16;
-    return full-life <= bonus ? full : life+bonus;
-}
-
 // The fifth actor can stall in its last hit reaction. Request the native
 // fall only once, then retire a stuck pose without restarting it each tick.
 struct ExtraDefeat
@@ -76,160 +72,254 @@ struct ExtraDefeat
     }
 };
 
+
+// Coordinates are local to the player's first floor position. The event cursor,
+// scroll and gate count belong to the simulation, never to a render pass.
 struct Stage
 {
-    static constexpr int tulip = 46, secondArena = 15;
-    int arena = tulip;
-    // Slots in gauge order: CPU lead, CPU reserve (boss), player reserve, extra.
+    static constexpr int arenas[] = {11, 5, 17, 15, 16};
+    static constexpr int firstArena = arenas[0];
     static constexpr unsigned bossSlot = 1;
-    static constexpr unsigned bossWave = 4;
-    // Slot masks separate timed entries from replacements earned by a KO.
-    struct WavePlan
-    {
-        unsigned opening, delayed, delayTicks, replacements;
-    };
-    static constexpr WavePlan tulipPair{0b0001, 0b1000, 72, 0};
-    static constexpr std::array<WavePlan,5> waves{{
-        {0b1001, 0, 0, 0}, {0b1100, 0b0001, 90, 0}, {0b1101, 0, 0, 1},
-        {0b1101, 0, 0, 1}, {0b0010, 0, 0, 0}
-    }};
-    struct Entry { float side, depth, extraDistance; };
-    static constexpr std::array<Entry,4> entries{{
-        {-1, 0, 0}, {1, 0, 0}, {1, 800, 1400}, {1, -650, 0}
-    }};
-    WavePlan Plan() const { return arena == tulip && wave == 0 ? tulipPair : waves[wave]; }
-    static constexpr unsigned replacementDelay = 42;
-    Entry EntryFor(unsigned i) const
-    {
-        // Rear is behind rightward GO travel, independent of aim or facing.
-        static constexpr std::array<Entry,4> flanks{{
-            {-1, -800, 0}, {1, 0, 0}, {1, 0, 1700}, {1, 800, 0}
-        }};
-        static constexpr std::array<Entry,4> rearPair{{
-            {-1, 700, 0}, {1, 0, 0}, {-1, -700, 1400}, {1, 0, 0}
-        }};
-        Entry e = wave == 2 ? flanks[i] : wave == 3 ? rearPair[i] : entries[i];
-        if (replacement & (1u << i))
-            e = {-e.side, e.depth == 0 ? -800.f : -e.depth, 1100};
-        return e;
-    }
-    static constexpr float travel = 4500.f;
-    unsigned wave = 0;
-    unsigned remaining = 0; // KO replacements only.
-    unsigned pending = 0, entryTicks = 0;
-    unsigned replacement = 0, replacementTicks = 0;
-    unsigned active = 0;
-    unsigned defeated = 0;
-    unsigned score = 0;
-    unsigned attacks = 0;
-    int dropSlot = -1;
-    Phase phase = Phase::Fight;
-    float gate = 0;
+    static constexpr unsigned maxFrames = 99*60, fullLife = 130u << 16;
+    static constexpr float length = 30720;
+    int chapter = 0, arena = firstArena;
+    Phase phase = Phase::Advance;
+    unsigned score = 0, defeated = 0, attacks = 0, wave = 0;
+    unsigned frames = 3600, bossFrames = 0, resultTicks = 0, bonusTime = 0, bonusLife = 0;
+    unsigned active = 0, spawned = 0;
+    int cursor = 0, mode = 0, wait = 0, sequence = -1, until = 0;
+    float origin = 0, scroll = 0, bossOrigin = 0, gate = 0;
+    bool extra = false, timedOut = false;
+    struct Entry { float along, depth; int rank, model; uint32_t life; };
+    std::array<Entry,4> actors{};
+    struct Food { float x, z; bool live; };
+    std::array<Food,2> food{};
+    unsigned eating = 0, timeFlash = 0, timeGain = 0;
+    float eatX = 0, eatZ = 0;
 
-    bool Boss() const { return wave == bossWave; }
-    bool CanContinue() const { return arena == tulip && phase == Phase::Clear; }
-    bool Finished() const { return phase == Phase::Lost || phase == Phase::Clear; }
+    bool Boss() const { return mode == 2; }
     bool Active(unsigned i) const { return (active & (1u << i)) != 0; }
-
-    void Begin()
+    bool Finished() const { return phase == Phase::Lost || phase == Phase::Clear; }
+    bool CanContinue() const { return phase == Phase::Clear && resultTicks >= 120 &&
+                                     (chapter < 3 || (chapter == 3 && extra)); }
+    void Points(unsigned points) { score = std::min(99999990u, score + points); }
+    void SetMode(int next)
     {
-        phase = Phase::Fight;
-        attacks = 0;
-        dropSlot = -1;
-        const auto plan = Plan();
-        active = plan.opening;
-        pending = plan.delayed;
-        entryTicks = plan.delayTicks;
-        remaining = plan.replacements;
-        replacement = replacementTicks = 0;
+        mode = next;
+        if (Boss()) bossOrigin = scroll;
     }
-
-    // Return slots to spawn. A KO counts only once its removal finishes.
-    unsigned Tick(float along, unsigned removed, bool playerKO)
+    // Expanded's 16:9 walls add 915 units at either side. Z points away
+    // from the viewer. Keep these limits in the script's coordinate space.
+    void Constrain(float& x, float& z) const
     {
-        if (Finished()) return 0;
-        if (playerKO)
+        const float nearZ = chapter == 4 ? -2285.f-.259f*(x-scroll) : -2200.f;
+        z = std::clamp(z,std::clamp(nearZ,-2300.f,2300.f),2300.f);
+        const float left = chapter == 4 ? -2445.f-.375f*z : -2553.f-.323f*z;
+        const float right = chapter == 4 ? 2175.f+.333f*z : 1971.f+.329f*z;
+        x = std::clamp(x,scroll+left-915.f,scroll+right+915.f);
+    }
+    void Camera(float x, float z)
+    {
+        // SLUS 800B4F78 projects the player to integer screen coordinates
+        // before applying a one-way scroll or the boss dead zone.
+        const int sx = int(500.f*(x-scroll)/(.9659258f*(z+7000.f)+.258819f*3500.f));
+        if (mode == 0 && sx > 1) scroll = std::min(length, scroll + 5.f*(sx-1));
+        if (Boss())
         {
-            phase = Phase::Lost;
-            return 0;
+            scroll += 5.f*(sx > 60 ? sx-60 : sx < -100 ? sx+100 : 0);
+            scroll = std::clamp(scroll, bossOrigin-5000, bossOrigin+5000);
         }
-        if (phase == Phase::Advance)
+    }
+    void Spawn(unsigned i, float dx, float z, int rank, int model)
+    {
+        actors[i] = {origin+scroll+dx, -z, rank, model, uint32_t(classic::hp[chapter][rank])<<16};
+        spawned |= 1u<<i;
+        active |= 1u<<i;
+    }
+    bool Mob(float dx, float z, int rank, int model)
+    {
+        // The native CPU lead and the alternate Combot have independent
+        // palettes. The CPU reserve stays hidden until its scripted duel.
+        for (unsigned i : {0u,3u}) if (!Active(i))
         {
-            if (along < gate) return 0;
-            ++wave;
-            Begin();
-            return active;
+            Spawn(i, dx, z, rank%5, model);
+            return true;
         }
-        // Start counting on the tick after removal. Keep the slot hidden
-        // until all old KO flags have been processed on its return tick.
-        unsigned spawn = replacementTicks && --replacementTicks == 0 ? replacement : 0;
-        for (unsigned i = 0; i < 4; ++i)
+        return false;
+    }
+    void Events()
+    {
+        if (chapter == 4)
         {
-            const unsigned bit = 1u << i;
-            if (!(removed & active & bit)) continue;
-            ++defeated;
-            score += Boss() ? 1000 : 100 * (wave + 1);
-            if (!Boss() && defeated % 3 == 0) dropSlot = int(i);
-            if (remaining)
+            if (!Boss()) { SetMode(2); Spawn(bossSlot, 2000, 0, 4, 0); }
+        }
+        else if (!Boss())
+        {
+            using namespace classic;
+            if (wait < 0 && !active) wait = 0;
+            while (!wait && cursor < counts[chapter])
             {
-                --remaining;
-                replacement = bit;
-                replacementTicks = replacementDelay;
+                const auto& e = scripts[chapter][cursor];
+                if (e.x > scroll) break;
+                ++cursor;
+                switch (e.type)
+                {
+                case 0: SetMode(e.arg); break;
+                case 1: Mob(float(e.dx),float(e.z),e.variant,e.arg); break;
+                case 2: sequence = e.arg; until = e.variant; break;
+                case 3: wait = e.arg; break;
+                case 4:
+                    for (auto& f : food) if (!f.live)
+                    {
+                        f = {scroll+e.dx,float(e.z),true};
+                        break;
+                    }
+                    break;
+                case 6: Spawn(bossSlot,4096,0,4,0); break;
+                }
+                if (e.type == 3 || e.type == 6 || e.type == 7) break;
             }
-            active &= ~bit;
+            if (sequence >= 0)
+            {
+                if (scroll >= until || Boss() || sequence >= int(std::size(spawns)) || spawns[sequence].model == 99)
+                    sequence = -1;
+                else if (Mob(5000,0,spawns[sequence].rank,spawns[sequence].model)) ++sequence;
+            }
+            gate = origin + (cursor < counts[chapter] ? float(scripts[chapter][cursor].x) : length);
         }
-        // Publish after removals so an inactive model's stale KO cannot
-        // count on the same tick it enters. A fast KO must not skip the pair.
-        if (pending && (!entryTicks || --entryTicks == 0))
+        if (spawned) { ++wave; attacks = 0; }
+        phase = active || wait || mode ? Phase::Fight : Phase::Advance;
+    }
+    uint32_t Collect(float x, float z, uint32_t life, bool available)
+    {
+        for (auto& f : food)
         {
-            spawn |= pending;
-            pending = 0;
+            if (f.x < scroll-5000) f.live = false;
+            if (!available || !f.live || !life || Finished() ||
+                std::abs(x-f.x)>500 || std::abs(z-f.z)>500) continue;
+            f.live = false;
+            eating = 60;
+            eatX = f.x;
+            eatZ = f.z;
+            life = std::min(fullLife, life+(50u<<16));
         }
-        active |= spawn;
-        if (!active && !pending && !replacementTicks)
+        return life;
+    }
+    void Results()
+    {
+        if (resultTicks >= 120) return;
+        ++resultTicks;
+        if (resultTicks == 30) Points(classic::stageBonus[chapter]);
+        if (resultTicks == 60) Points(bonusLife);
+        if (resultTicks == 120)
         {
-            phase = Boss() ? Phase::Clear : Phase::Advance;
-            gate = along + travel;
+            const unsigned target = classic::stageSeconds[chapter]*60;
+            bonusTime = target > bossFrames ? target-bossFrames : 0;
+            frames = std::min(maxFrames, frames+bonusTime);
         }
-        return spawn;
+    }
+    void Tick(float x, float z, uint32_t life, unsigned removed, const std::array<uint32_t,4>& hp)
+    {
+        spawned = 0;
+        if (phase == Phase::Clear) { Results(); return; }
+        if (Finished()) return;
+        if (!life) { phase = Phase::Lost; return; }
+        if (eating) --eating;
+        if (timeFlash) --timeFlash;
+        if (!Boss() || actors[bossSlot].life)
+        {
+            if (frames) --frames;
+            if (Boss()) ++bossFrames;
+        }
+        for (unsigned i=0;i<4;++i) if (Active(i))
+        {
+            auto& a = actors[i];
+            // Credit native HP loss once. Overkill is clamped by the TTT2
+            // guest, so it cannot inflate the score on a replacement.
+            if (hp[i] < a.life)
+            {
+                Points(10*((a.life>>16)-(hp[i]>>16)));
+                a.life = hp[i];
+                if (!a.life)
+                {
+                    ++defeated;
+                    if (!Boss())
+                    {
+                        timeGain = classic::koSeconds[a.rank];
+                        timeFlash = 45;
+                        frames = std::min(maxFrames, (frames/60+timeGain)*60+59);
+                    }
+                }
+            }
+            if ((removed & (1u<<i)) && !a.life)
+            {
+                active &= ~(1u<<i);
+                if (wait > 0) --wait;
+            }
+        }
+        if (!frames && (!Boss() || actors[bossSlot].life))
+        {
+            timedOut = true;
+            phase = Phase::Lost;
+            return;
+        }
+        if (Boss() && !active)
+        {
+            bonusLife = (life>>16)*100;
+            phase = Phase::Clear;
+            return;
+        }
+        Camera(x,z);
+        Events();
     }
 };
 
-// Only the stage-entry checkpoint survives Practice's position resets.
-// The native roster (including its boss draw) stays loaded on a retry.
+// Progress values 0..3 count keys. Four means the Underground duel was won.
+// Snapshot at entry so retrying the last stage cannot award duplicate keys.
 struct Run
 {
-    int arena = Stage::tulip;
-    unsigned entryScore = 0;
-    uint32_t carriedLife = 0;
+    int chapter = 0, arena = Stage::firstArena;
+    unsigned entryScore = 0, entryFrames = 3600, progress = 0, initialProgress = 0;
     Difficulty difficulty = Difficulty::Normal;
-
+    bool awarded = false, saveFailed = false;
     void Restart()
     {
-        arena = Stage::tulip;
-        entryScore = carriedLife = 0;
+        chapter = 0;
+        arena = Stage::firstArena;
+        entryScore = 0;
+        entryFrames = 3600;
+        initialProgress = progress;
+        awarded = false;
     }
-
+    bool Reward(const Stage& stage)
+    {
+        if (stage.chapter != chapter || awarded || stage.phase != Phase::Clear) return false;
+        if ((chapter == 3 && initialProgress < 3) || (chapter == 4 && initialProgress == 3))
+        {
+            progress = initialProgress+1;
+            awarded = true;
+            return true;
+        }
+        return false;
+    }
     bool Advance(const Stage& stage, uint32_t life)
     {
-        if (arena != Stage::tulip || !stage.CanContinue() || !life) return false;
-        arena = Stage::secondArena;
+        if (chapter != stage.chapter || !stage.CanContinue() || !life) return false;
+        arena = Stage::arenas[++chapter];
         entryScore = stage.score;
-        carriedLife = life;
+        entryFrames = chapter == 4 ? 3600u : stage.frames;
         return true;
     }
-
-    // Native life is 16.16 fixed point. Consume the bonus once, on spawn.
-    uint32_t Enter(Stage& stage, uint32_t full)
+    void Enter(Stage& stage, float origin) const
     {
         stage = {};
+        stage.origin = origin;
+        stage.chapter = chapter;
         stage.arena = arena;
         stage.score = entryScore;
-        stage.Begin();
-        const uint32_t life = carriedLife;
-        carriedLife = 0;
-        constexpr uint32_t bonus = 30u << 16;
-        return life && life < full && full - life > bonus ? life + bonus : full;
+        stage.frames = entryFrames;
+        stage.extra = initialProgress == 3;
+        stage.Events();
     }
 };
 }

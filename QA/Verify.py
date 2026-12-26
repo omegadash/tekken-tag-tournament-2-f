@@ -1,0 +1,119 @@
+"""Check live host traces against the supplied US Force tables. No game writes."""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from itertools import groupby
+
+def require(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+def read_trace(path):
+    with path.open('rb') as stream:
+        for line in stream:
+            if not line.endswith(b'\n'):
+                break
+            yield json.loads(line)
+
+def verify(directory, expected, strict):
+    log = (directory / 'game.log').read_text(errors='replace')
+    picks = [tuple(map(int, m)) for m in re.findall(
+        r'\[tf-select\] fighter=(\d+) stage=(\d+) boss=(\d+) costume=(\d+)', log)]
+    stats = []
+    # Independent expected values taken from the US overlay.
+    names = ['Backstreets', 'Badlands', 'Darkness', 'Mishima Fortress', 'Underground']
+    hp = [130, 150, 170, 250, 250]
+    events = [82, 101, 22, 39, 0]
+    gates = [{3, 33, 36, 39, 42, 45, 59, 62, 65, 68, 71, 79},
+             {6, 9, 12, 15, 18, 23, 26, 78, 81, 84, 86, 88, 90, 94, 97, 99},
+             {6, 9, 12, 19}, {3, 9, 12, 19, 22, 24, 29, 32, 37}, set()]
+    frames, score = 3600, 0
+    for chapter, group in groupby(read_trace(directory/'gameplay.jsonl'), lambda r: r['chapter']):
+        require(chapter == len(stats), 'Unexpected arena order or replay')
+        if chapter == expected:
+            break
+        name = names[chapter]
+        start_score = score
+        ticks = list(group)
+        entry, end = ticks[0], ticks[-1]
+        require(entry['arena'] == (11, 5, 17, 15, 16)[chapter], f'{name} arena')
+        require(entry['hp'] == 130, f'{name} initial HP')
+        require(entry['frames'] == (3600 if chapter == 4 else frames), f'{name} clock carry')
+        require(entry['score'] == score, f'{name} score carry')
+        require(picks[chapter][0] == picks[0][0] and picks[chapter][1] == chapter+1, 'Selection changed')
+        if picks[0][0] == 42:
+            require(picks[chapter][2] == (22, 14, 6, 13, 56)[chapter], f'{name} Jun route')
+        previous = None
+        seen = set()
+        peaks = heals = misses = 0
+        for r in ticks:
+            require(0 <= r['frames'] <= 5940 and r['hp'] <= 130, f'{name} clock/HP bounds')
+            require(score <= r['score'] <= 99999990, f'{name} score regressed')
+            score = r['score']
+            if r['wait']:
+                seen.add(r['event'])
+            live = [i for i,e in enumerate(r['enemies']) if e['live'] and e['hp']]
+            peaks = max(peaks,len(live))
+            allowed = {1} if r['boss'] else {0,3}
+            require(set(live) <= allowed, f'{name} slot mix at tick {r["tick"]}')
+            require(r['phase'] != 3, f'{name} defeat')
+            misses += not r['playerInFrame']
+            if previous:
+                require(r['event'] >= previous['event'], f'{name} script cursor went back')
+                if not r['boss'] and chapter < 4:
+                    require(r['scroll'] >= previous['scroll'], f'{name} camera reversed')
+                    if r['wait'] and previous['event'] == r['event'] and previous['wait']:
+                        require(r['scroll'] == previous['scroll'], f'{name} lock moved')
+                if r['hp'] > previous['hp']:
+                    require(r['hp'] == min(130,previous['hp']+50), f'{name} unexpected healing')
+                    heals += 1
+            previous = r
+        if strict:
+            require(not misses, f'{name} player outside the view on {misses} ticks')
+            require(end['tick']-entry['tick']+1 == len(ticks), f'{name} missing ticks')
+        require(end['phase'] == 2, f'{name} did not reach clear')
+        require(end['event'] == events[chapter], f'{name} did not finish script')
+        require(peaks == (1 if chapter == 4 else 2), f'{name} fighter count')
+        require(gates[chapter] <= seen, f'{name} missing waits {gates[chapter]-seen}')
+        boss = next(r for r in ticks if r['boss'])
+        require(boss['enemies'][1]['hp'] == hp[chapter], f'{name} boss HP')
+        clear = next(r for r in ticks if r['phase']==2)
+        if strict:
+            require(end['tick'] >= clear['tick']+120, f'{name} incomplete results')
+            target = (2400,3000,3600,0,0)[chapter]
+            # Clock freezes once the boss is down.
+            elapsed = boss['frames'] - clear['frames']
+            require(end['frames'] == min(5940, clear['frames'] + max(0,target-elapsed)), f'{name} time bonus')
+        if chapter < expected-1:
+            require(end['ready'] and end['tick'] >= clear['tick']+120, f'{name} premature transfer')
+        if end['tick'] >= clear['tick']+60:
+            require(score == clear['score'] + [5000,10000,15000,20000,0][chapter] + clear['hp']*100,
+                    f'{name} result awards')
+        frames = end['frames']
+        stats.append((name, end['arena'], picks[chapter][2], hp[chapter], len(ticks), start_score,
+                      score, clear['hp'], heals, misses))
+        print(f'{name} | {end["arena"]} | {picks[chapter][2]} | {hp[chapter]} | {len(ticks)} | '
+              f'{start_score} | {score} | {clear["hp"]} | {heals} | {misses}')
+    require(len(stats) == expected, f'Expected {expected} clears, found {len(stats)}')
+    if expected == 4 and strict:
+        require('[classic] progress=1 saved=1' in log, 'First key not recorded')
+        require('Progress=1' in (directory/'tekken-force.ini').read_text(), 'First key did not persist')
+    if expected == 5:
+        require('[classic] progress=4 saved=1' in log, 'Doctor flag missing from log')
+        require('Progress=4' in (directory/'tekken-force.ini').read_text(), 'Doctor flag did not persist')
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    parser.add_argument('--clears', type=int, choices=range(1,6), default=4)
+    parser.add_argument('--strict', action='store_true',
+                        help='Require continuous trace, framing, full result tally, time carry and key checks')
+    args = parser.parse_args()
+    print('Stage | Arena | Boss ID | Boss HP | Ticks | Starting score | Last score | Life | Heals | Outside view')
+    try:
+        verify(args.directory, args.clears, args.strict)
+    except (ValueError, OSError, IndexError, StopIteration) as exc:
+        sys.exit('FAIL ' + str(exc))
+    print('PASS', args.clears, 'live stage clears')

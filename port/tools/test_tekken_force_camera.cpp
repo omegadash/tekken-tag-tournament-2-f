@@ -18,7 +18,7 @@ static void TestDifficulty()
     assert(!menu.Sample(0) && !menu.Sample(8) && menu.selected == Difficulty::Normal);
     assert(!menu.Sample(0) && !menu.Sample(0x1008) && !menu.Sample(0x1000));
     assert(!menu.Sample(0) && menu.Sample(0x1000) && !menu.Sample(0x1000));
-    for (unsigned wave = 0; wave <= Stage::bossWave; ++wave)
+    for (unsigned wave = 0; wave <= 4; ++wave)
     {
         const auto n = Timing(Difficulty::Normal, wave);
         assert(n.approach == 14.f && n.opening == 45 && n.pause == 24-3*wave);
@@ -190,197 +190,39 @@ int main()
     marker.Track(3,2,-500,2050,0);
     assert(marker.x == -500 && marker.y == 2050);
     const auto firstLoad = StageHud::Loading({});
-    assert(firstLoad.loading && firstLoad.arena == Stage::tulip && !firstLoad.wave && !firstLoad.score);
+    assert(firstLoad.loading && firstLoad.arena == Stage::firstArena && !firstLoad.wave && !firstLoad.score);
     assert(!firstLoad.SameArtwork(StageHud{}));
-    const auto secondLoad = StageHud::Loading({Stage::secondArena, 4600, 1});
-    assert(secondLoad.loading && secondLoad.arena == Stage::secondArena && secondLoad.score == 4600);
-    assert(!firstLoad.SameArtwork(StageHud::Loading({Stage::secondArena, 0, 1})));
-    assert(!secondLoad.SameArtwork(StageHud::Loading({Stage::secondArena, 0, 1})));
+    tekken_force::Run loading;
+    loading.chapter = 1;
+    loading.arena = Stage::arenas[1];
+    loading.entryScore = 4600;
+    const auto secondLoad = StageHud::Loading(loading);
+    assert(secondLoad.loading && secondLoad.arena == Stage::arenas[1] && secondLoad.score == 4600);
+    assert(!firstLoad.SameArtwork(secondLoad));
+    loading.entryScore = 0;
+    assert(!secondLoad.SameArtwork(StageHud::Loading(loading)));
     StageHud moved;
     moved.marked = true;
     moved.markerX = .5f;
     assert(moved.SameArtwork(StageHud{}));
-    Stage stage;
-    stage.Begin();
-    assert(stage.active == 1 && stage.pending == 8 && stage.entryTicks == 72);
-    for (unsigned tick = 1; tick < 72; ++tick)
     {
-        assert(!stage.Tick(0, 8, false));
-        assert(stage.active == 1 && !stage.score && stage.entryTicks == 72-tick);
-    }
-    assert(stage.Tick(0, 8, false) == 8 && !stage.pending && !stage.entryTicks);
-    assert(stage.active == 9 && stage.defeated == 0);
-    assert(stage.Tick(0, 0, false) == 0);
-    // An early KO cannot open the gate, award twice, or suppress the timed slot.
-    Stage fast;
-    fast.Begin();
-    for (unsigned tick = 1; tick < 72; ++tick)
-    {
-        assert(!fast.Tick(8000, 15, false));
-        assert(!fast.active && fast.phase == Phase::Fight && fast.score == 100);
-    }
-    assert(fast.Tick(8000, 15, false) == 8 && fast.active == 8 && fast.defeated == 1);
-    fast.Tick(8000, 8, false);
-    assert(fast.phase == Phase::Advance && fast.score == 200 && fast.defeated == 2);
-    Stage loss;
-    loss.Begin();
-    for (unsigned i = 1; i < 72; ++i) loss.Tick(0,0,false);
-    assert(!loss.Tick(0,1,true) && loss.phase == Phase::Lost && !loss.score);
-    assert(!loss.Tick(0,0,false) && !loss.Active(3));
-    for (unsigned wave = 0; wave < 4; ++wave)
-    {
-        assert(stage.wave == wave && !stage.Active(Stage::bossSlot));
-        assert(stage.Tick(0, 2, false) == 0); // inactive boss cannot count
-        if (wave == 1)
-        {
-            assert(stage.active == 12 && stage.entryTicks == 89);
-            assert(stage.EntryFor(2).side > 0 && stage.EntryFor(3).side > 0);
-            for (int i = 1; i < 89; ++i) assert(!stage.Tick(0, 1, false));
-            assert(stage.Tick(0, 1, false) == 1 && stage.EntryFor(0).side < 0);
-        }
-        if (wave >= 2)
-        {
-            assert(stage.EntryFor(0).side < 0 && stage.EntryFor(3).side > 0);
-            assert((stage.EntryFor(2).side < 0) == (wave == 3));
-            for (unsigned slot : {0u, 2u, 3u})
-            {
-                Stage copy = stage;
-                unsigned bit = 1u << slot;
-                assert(!copy.Tick(0, bit, false) && !copy.Active(slot));
-                assert(copy.replacement == bit && copy.replacementTicks == 42);
-                for (int i = 1; i < 42; ++i) assert(!copy.Tick(0, bit, false));
-                assert(copy.Tick(0, bit, false) == bit && copy.Active(slot));
-                assert(copy.EntryFor(slot).side == -stage.EntryFor(slot).side);
-                assert(copy.defeated == stage.defeated + 1);
-            }
-            assert(!stage.Tick(0, 1, false));
-            for (int i = 1; i < 42; ++i) assert(!stage.Tick(0, 0, false));
-            assert(stage.Tick(0, 1, false) == 1);
-            assert(stage.remaining == 0 && stage.active == 13);
-        }
-        assert(stage.Tick(-1000, stage.active, false) == 0);
-        assert(stage.phase == Phase::Advance);
-        assert(StageHud::From(stage, -3000, "").progress == 0);
-        auto middle = StageHud::From(stage, 1250, "");
-        assert(middle.progress == 50);
-        middle.pickup = true;
-        assert(middle.SameArtwork(StageHud::From(stage, 4000, "")));
-        assert(StageHud::From(stage, 4000, "").progress == 100);
-        assert(stage.Tick(-3000, 15, false) == 0);
-        assert(stage.Tick(3499, 0, false) == 0);
-        assert(stage.Tick(3500, 0, false) == (wave == 3 ? 2u : wave == 0 ? 12u : 13u));
-    }
-    assert(stage.Boss() && stage.defeated == 13);
-    auto panel = StageHud::From(stage, 5000, "Eddy Gordo");
-    assert(panel.wave == 5 && !panel.progress && panel.boss == "Eddy Gordo");
-    assert(!panel.SameArtwork(StageHud::From(stage, 5000, "Nina Williams")));
-    Stage simultaneous = stage;
-    simultaneous.Tick(0, 2, true);
-    assert(simultaneous.phase == Phase::Lost);
-    assert(!panel.SameArtwork(StageHud::From(simultaneous, 5000, "Eddy Gordo")));
-    stage.Tick(0, 2, false);
-    assert(stage.phase == Phase::Clear && stage.defeated == 14 && stage.score == 4600);
-    assert(stage.Tick(5000, 15, true) == 0 && stage.phase == Phase::Clear);
-    {
-        constexpr uint32_t full = 180u << 16;
         bool armed = false;
         using tekken_force::FreshContinue;
         assert(!FreshContinue(armed,0x1000) && !FreshContinue(armed,0x1000));
         assert(!FreshContinue(armed,0) && !FreshContinue(armed,0x1020));
         assert(!FreshContinue(armed,0) && FreshContinue(armed,0x1000));
         assert(!FreshContinue(armed,0x1000));
-        using tekken_force::PickupLife;
-        assert(PickupLife(full,full,0)==full && !PickupLife(0,full,0));
-        assert(PickupLife(101u<<16,full,550.1f)==(101u<<16));
-        assert(PickupLife((101u<<16)+1,full,550)==(131u<<16)+1);
-        assert(PickupLife(160u<<16,full,0)==full);
-        tekken_force::Run run;
-        assert(run.difficulty == tekken_force::Difficulty::Normal);
-        run.difficulty = tekken_force::Difficulty::VeryHard;
-        Stage next;
-        assert(!run.Advance(next, full) && !run.Advance(simultaneous, full));
-        assert(!run.Advance(stage, 0));
-        assert(run.Enter(next, full) == full && next.arena == 46 && next.score == 0);
-        assert(stage.CanContinue() && run.Advance(stage, 97u << 16));
-        assert(!run.Advance(stage, full));
-        next = stage;
-        assert(run.Enter(next, full) == (127u << 16));
-        assert(next.arena == 15 && next.score == 4600 && next.wave == 0);
-        assert(next.active == 9 && !next.defeated && next.dropSlot == -1 && !next.Finished());
-        next.Tick(0, 1, false);
-        assert(next.score == 4700);
-        next.Tick(0, 0, true);
-        assert(next.phase == Phase::Lost && !next.CanContinue());
-        assert(run.Enter(next, full) == full && next.score == 4600 && next.active == 9);
-        for (int wave = 0; wave < 4; ++wave)
-        {
-            next.Tick(0, next.active, false);
-            for (int i = 0; i < 90 && next.phase == Phase::Fight; ++i)
-                next.Tick(0, 0, false);
-            next.Tick(0, next.active, false);
-            next.Tick(4500, 0, false);
-        }
-        next.Tick(0, 2, false);
-        assert(next.phase == Phase::Clear && next.score == 9200 && !next.CanContinue());
-        assert(!StageHud::From(stage, 0, "").SameArtwork(StageHud::From(next, 0, "")));
-        assert(run.Enter(next, full) == full && next.score == 4600 && next.defeated == 0);
-        assert(run.difficulty == tekken_force::Difficulty::VeryHard);
-        run.Restart();
-        assert(run.difficulty == tekken_force::Difficulty::VeryHard);
-        assert(run.Enter(next,full) == full && next.arena == Stage::tulip && next.wave == 0 &&
-               next.score == 0 && next.defeated == 0 && next.active == 1 && next.entryTicks == 72);
-        run = {};
-        assert(run.Advance(stage, 165u << 16));
-        assert(run.Enter(next, full) == full && next.score == 4600);
-        // Preserve fractional life up to the exact 30 HP recovery boundary.
-        constexpr uint32_t threshold = full - (30u << 16);
-        for (uint32_t life : {threshold - 1, threshold, threshold + 1, full})
-        {
-            run = {};
-            assert(run.Advance(stage, life));
-            assert(run.Enter(next, full) == (life < threshold ? full - 1 : full));
-            assert(!run.carriedLife && next.score == 4600);
-        }
-        run = {};
-        assert(run.Enter(next, full) == full && next.score == 0 && next.arena == Stage::tulip);
-        next.Tick(0, 1, false);
-        assert(next.score == 100);
-        next.Tick(0, 0, true);
-        assert(next.phase == Phase::Lost && !next.CanContinue());
-        assert(run.Enter(next, full) == full && next.arena == Stage::tulip);
-        assert(next.score == 0 && next.defeated == 0 && next.active == 1 && next.entryTicks == 72 && !next.Finished());
     }
-    stage = {};
-    stage.Begin();
-    assert(!stage.Finished() && stage.wave == 0 && !stage.defeated);
-    stage.Tick(0, 9, false);
-    stage.Tick(5000, 0, true);
-    assert(stage.phase == Phase::Lost && stage.wave == 0);
-    stage = {};
-    stage.wave = 2;
-    stage.Begin();
-    // Simultaneous removals only consume the one queued reinforcement.
-    assert(!stage.Tick(0, 13, false) && !stage.active && stage.phase == Phase::Fight);
-    Stage interrupted = stage;
-    assert(!interrupted.Tick(0, 0, true) && interrupted.phase == Phase::Lost);
-    interrupted.Begin();
-    assert(!interrupted.replacement && !interrupted.replacementTicks);
-    for (int i = 1; i < 42; ++i) assert(!stage.Tick(0, 13, false));
-    assert(stage.Tick(0, 13, false) == 1 && stage.active == 1);
-    assert(stage.defeated == 3 && stage.dropSlot == 3 && stage.score == 900);
-    assert(stage.Tick(0, 12, false) == 0 && stage.defeated == 3);
-    stage.Tick(0, 1, false);
-    assert(stage.phase == Phase::Advance && stage.defeated == 4);
-
+    // The Classic script interpreter has its own campaign suite.
     using tekken_force::HorizontalCameraFollow;
     for (float x : {-500.f,-2.f,0.f,2.f,500.f})
         assert(tekken_force::StepAxis(x,600,1,0).z > 0);
     std::array<tekken_force::SupportSpot,4> occupied{};
-    for (float edge : {-900.f,900.f})
+    for (float edge : {-tekken_force::kArenaHalfDepth,tekken_force::kArenaHalfDepth})
     {
         occupied = {};
         const auto first = tekken_force::ChooseSupport({1700,0},edge,-1,occupied);
-        assert(first.offset.x > 0 && std::abs(first.offset.z+edge) <= 900);
+        assert(first.offset.x > 0 && std::abs(first.offset.z+edge) <= tekken_force::kArenaHalfDepth);
         occupied[0] = first;
         const auto second = tekken_force::ChooseSupport({1700,0},edge,-1,occupied);
         assert(std::abs(second.offset.x-first.offset.x) >= 800);
@@ -416,11 +258,11 @@ int main()
         camera.Reset(0);
         float x = 0;
         unsigned tick = 0;
-        while (x < Stage::travel)
+        while (x < 4500.f)
         {
             camera.ObserveWalk(x,x+stride);
             x += stride;
-            camera.Update(++tick,0,{stride == 54, stride, Stage::travel-x});
+            camera.Update(++tick,0,{stride == 54, stride, 4500.f-x});
             assert(!camera.chasing && camera.velocity <= camera.kAdvanceStep);
         }
         const float stop = camera.center;
@@ -1015,10 +857,10 @@ int main()
     assert(!RecoveryFloor(3,true,false));
     assert(!RecoveryFloor(3,false,true));
     // shortLaunchRelease03 at GO. The last attack continues for
-    // seven ticks after KO. Its native matrix is beyond the depth band.
+    // seven ticks after KO. The wider Classic lane keeps this native pose.
     FloorPoint finisher{531,-1639};
     tekken_force::ClampArenaDepth(finisher.x,finisher.z,0,0,.99808f,-.06198f);
-    assert(std::hypot(finisher.x-602,finisher.z+939) < 40.f);
+    assert(finisher.x == 531 && finisher.z == -1639);
     // shortLaunchRelease02, tick 4597. A 1,256 mm gap appeared when
     // a blocking attacker leaned back during Jun's launch.
     const FloorPoint falling{9580.17f,-1244.03f}, landing{10291.48f,-208.67f};
@@ -1039,7 +881,7 @@ int main()
     // The old visible attack origin was 1,132 mm beyond the Tulip band.
     FloorPoint lungeAtEdge{-6186,-1652};
     tekken_force::ClampArenaDepth(lungeAtEdge.x,lungeAtEdge.z,0,0,.99808f,-.06198f);
-    assert(std::hypot(lungeAtEdge.x+6116,lungeAtEdge.z+522) < 2.f);
+    assert(lungeAtEdge.x == -6186 && lungeAtEdge.z == -1652);
     const auto edgeStep = tekken_force::RecoverPose({-6186,-1652},{-6116,-522},open);
     assert(std::abs(std::hypot(edgeStep.x+6186,edgeStep.z+1652)-120.f) < .01f);
     const FloorPoint begin{14355,-1616}, goal{13328,-937}, obstacle{14248,-905};
@@ -1162,11 +1004,11 @@ int main()
             tekken_force::ClampArenaDepth(p.x,p.z,0,0,1,0);
             return p;
         };
-        const std::array<FloorPoint,3> edgePos{{{0,900*side},{130,205*side},{0,0}}};
+        const std::array<FloorPoint,3> edgePos{{{0,tekken_force::kArenaHalfDepth*side},{130,(tekken_force::kArenaHalfDepth-695)*side},{0,0}}};
         const auto bounded = tekken_force::LimitAttackPose(edgePos,edgePos[0],pinnedActors,
             {true,true,false},band);
-        assert(bounded.z == 900*side && bounded.x < 0 && bounded.x >= -120.01f);
-        assert(std::hypot(bounded.x-130,bounded.z-205*side) >= 719.99f);
+        assert(bounded.z == tekken_force::kArenaHalfDepth*side && bounded.x < 0 && bounded.x >= -120.01f);
+        assert(std::hypot(bounded.x-130,bounded.z-(tekken_force::kArenaHalfDepth-695)*side) >= 719.99f);
     }
     // shortLaunchPrecision01, tick 5233. A counterhit pins Jun
     // between a rising enemy and the attacker at its correction cap.

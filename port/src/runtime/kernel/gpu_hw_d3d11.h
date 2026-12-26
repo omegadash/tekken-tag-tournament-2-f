@@ -3108,17 +3108,42 @@ private:
             cb.srcH = row/art::height;
             PostPass(backRtv_.Get(), vp, stagePs_.Get(), stageSrv_.Get(), cb);
         };
-        if (hud.marked) strip(hud.markerX*1280-27, hud.markerY*720-40, 54, 46, 6, 654);
-        if (hud.selectedGauge >= 0) strip(hud.selectedGauge-4, 697, 204, 12, 37, 453);
-        if (hud.wave && !hud.loading) strip(828, 65, 380, 72, 0);
-        if (hud.pickup) strip(hud.pickupX*1280-24, hud.pickupY*720-24, 48, 48, 8, 392);
-        if (hud.phase == Phase::Advance)
-        {
-            strip(990, 262, 212, 128, 80);
-            if (hud.progress) strip(1001, 342, hud.progress*1.8f, 4, 20, 456);
-        }
         if (hud.difficultyChoice >= 0 || hud.pauseChoice >= 0) strip(256, 216, 768, 288, 0);
         else if (hud.loading || hud.phase == Phase::Clear || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);
+        else
+        {
+            for (const auto& pickup : hud.pickups)
+                if (pickup.live) strip(pickup.x*1280-32, pickup.y*720-32, 64, 64, 0, 384);
+            if (hud.chicken.live)
+                strip(std::clamp(hud.chicken.x*1280-120, 12.f, 1028.f),
+                      std::clamp(hud.chicken.y*720-91, 208.f, 588.f), 240, 50, 88, 416);
+            if (hud.marked)
+            {
+                // A target at the far side of the floor can project behind
+                // the counters. Keep the tip in its lane, below the HUD.
+                const float x = hud.markerX*1280;
+                float top = x < 200 ? 182.f : x < 550 ? 130.f : 0.f;
+                if (hud.wave && x >= 800) top = hud.bossFight ? 140.f : 194.f;
+                if (hud.wave && x >= 550 && x < 750) top = hud.timeGain ? 160.f : 122.f;
+                strip(x-27, std::max(hud.markerY*720-40, top), 54, 46, 6, 654);
+            }
+            if (hud.selectedGauge >= 0) strip(hud.selectedGauge-4, 697, 204, 12, 37, 453);
+            if (hud.wave)
+            {
+                strip(828, 65, 380, 72, 0);
+                strip(550, 44, 180, 116, 80, 228);
+                if (hud.phase == Phase::Advance)
+                {
+                    strip(990, 262, 212, 128, 80);
+                    if (hud.progress) strip(1001, 342, hud.progress*1.8f, 4, 20, 456);
+                }
+                else if (!hud.bossFight)
+                {
+                    strip(858, 138, 320, 58, 144, 426);
+                    if (hud.progress) strip(928, 185, hud.progress*1.8f, 4, 20, 456);
+                }
+            }
+        }
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     }
     std::chrono::steady_clock::time_point fpsSince_{};

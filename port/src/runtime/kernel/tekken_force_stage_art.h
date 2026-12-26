@@ -71,6 +71,91 @@ inline void Label(Graphics& g, const wchar_t* text, float cx, float cy, float w,
     g.FillPath(&ink, &path);
 }
 
+// A single pickup sprite is shared by both positions. Keep its outline and
+// highlights readable against the bright outdoor stages and the dark fortress.
+inline void Drumstick(Graphics& g)
+{
+    Pen edge(Color(0xff2b1005), 5.f);
+    edge.SetLineJoin(LineJoinRound);
+    SolidBrush bone(Color(0xfffff3cc)), glint(Color(0xffffda74));
+    GraphicsPath stem;
+    stem.AddLine(413, 34, 401, 43);
+    stem.AddBezier(401,43, 393,40, 390,51, 398,52);
+    stem.AddBezier(398,52, 399,61, 410,57, 407,50);
+    stem.AddLine(407,50, 419,40);
+    stem.CloseFigure();
+    g.DrawPath(&edge, &stem);
+    g.FillPath(&bone, &stem);
+    GraphicsPath roast;
+    roast.AddBezier(405,39, 400,29, 411,8, 426,8);
+    roast.AddBezier(426,8, 443,8, 449,28, 435,39);
+    roast.AddBezier(435,39, 428,45, 411,50, 405,39);
+    roast.CloseFigure();
+    LinearGradientBrush glaze(Point(416,9),Point(432,42),Color(0xffffb938),Color(0xffb3360b));
+    g.DrawPath(&edge, &roast);
+    g.FillPath(&glaze, &roast);
+    Pen shine(Color(0xffffe492), 4.f);
+    g.DrawArc(&shine,411,14,30,34,195,70);
+    g.FillEllipse(&glint,412,32,4,4);
+    g.FillEllipse(&glint,428,17,5,4);
+}
+
+inline void Result(Graphics& g, const StageHud& hud)
+{
+    const bool won = hud.phase == Phase::Clear;
+    const bool ready = hud.resultStep == 3;
+    const auto accent = won ? gold : red;
+    const auto title = !won ? (hud.timedOut ? L"TIME OUT" : L"GAME OVER") :
+        hud.chapter == 4 ? L"UNDERGROUND CLEAR" : hud.chapter == 3 && !hud.next && ready ?
+        L"RUN CLEAR" : L"STAGE CLEAR";
+    Plate(g, 10, 87, 748, 139, accent);
+    Label(g, title, 384, 121, 650, 39, accent, true);
+    wchar_t value[64];
+    if (won)
+    {
+        if (hud.resultStep >= 1)
+        {
+            std::swprintf(value, 64, L"STAGE  +%d", classic::stageBonus[hud.chapter]);
+            Label(g, value, 149, 170, 200, 15, gold);
+        }
+        if (hud.resultStep >= 2)
+        {
+            std::swprintf(value, 64, L"LIFE  +%u", hud.lifeBonus);
+            Label(g, value, 384, 170, 200, 15, gold);
+        }
+        if (ready)
+        {
+            std::swprintf(value, 64, L"TIME  +%u SEC", hud.timeBonus);
+            Label(g, value, 619, 170, 197, 15, gold);
+        }
+    }
+    else
+    {
+        std::swprintf(value, 64, L"K.O.   %u        SCORE   %08u", hud.defeated, hud.score);
+        Label(g, value, 384, 170, 460, 17);
+    }
+    if (won)
+    {
+        std::swprintf(value, 64, L"SCORE   %08u", hud.score);
+        Label(g, value, 193, 204, 230, 14);
+        std::swprintf(value, 64, L"TIME   %02u", hud.seconds);
+        const auto note = hud.saveFailed ? L"PROGRESS COULD NOT BE SAVED" :
+            hud.chapter == 4 ? L"DR. BOSCONOVITCH DEFEATED" :
+            hud.chapter != 3 || !ready ? value :
+            hud.next ? L"THE UNDERGROUND IS OPEN" :
+            hud.keys == 3 ? L"3 KEYS   /   CLEAR AGAIN FOR UNDERGROUND" :
+            hud.keys == 2 ? L"SECOND KEY    /    2 OF 3" :
+            hud.keys == 1 ? L"FIRST KEY    /    1 OF 3" : value;
+        Label(g, note, 513, 204, 355, 13, hud.saveFailed ? red : ice);
+    }
+    else Label(g, L"RETRY FROM THE START OF THIS STAGE", 384, 204, 540, 13, ice);
+    Plate(g, 42, 234, 684, 42, silver);
+    if (hud.next) Label(g, L"A   NEXT STAGE", 166, 255, 191, 14, gold);
+    else if (won && !ready) Label(g, L"BONUS", 166, 255, 160, 14, gold);
+    Label(g, L"BACK + A   RETRY", hud.next || (won && !ready) ? 397.f : 259.f, 255, 202, 13);
+    Label(g, L"START   MENU", hud.next || (won && !ready) ? 612.f : 505.f, 255, 158, 13, ice);
+}
+
 inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
 {
     static GraphicsSession session;
@@ -81,7 +166,11 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     Graphics g(&bitmap);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.ScaleTransform(float(scale), float(scale));
-    wchar_t value[32];
+    wchar_t value[64];
+    const std::string_view stageName = classic::stageNames[hud.chapter];
+    const std::wstring stage(stageName.begin(), stageName.end());
+    const std::wstring number = hud.chapter == 4 ? L"EXTRA" : L"STAGE  " + std::to_wstring(hud.chapter + 1);
+    const std::wstring heading = number + L"   /   " + stage;
     if (hud.difficultyChoice >= 0)
     {
         constexpr const wchar_t* names[] = {L"EASY", L"NORMAL", L"HARD", L"VERY HARD"};
@@ -123,8 +212,11 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
         constexpr const wchar_t* levels[] = {L"EASY", L"NORMAL", L"HARD", L"VERY HARD"};
         Label(g,L"TEKKEN FORCE",173,44,275,17,gold);
         Label(g,L"PAUSED",173,94,278,43,ice,true);
-        Label(g,hud.arena == Stage::tulip ? L"STAGE 1 / 2" : L"STAGE 2 / 2",172,150,180,15);
+        Label(g,heading.c_str(),172,150,274,15);
         Label(g,levels[unsigned(hud.difficulty)],172,183,196,16,gold);
+        std::swprintf(value,64,L"KEYS   %u / 3",hud.keys);
+        Label(g, hud.saveFailed ? L"SAVE FAILED" : hud.keys >= 4 ? L"UNDERGROUND CLEAR" : value,
+              172,214,255,13,hud.saveFailed ? red : silver);
         for (int i=0; i<5; ++i)
         {
             const bool active = i == hud.pauseChoice;
@@ -146,47 +238,50 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     if (hud.loading)
     {
         Plate(g, 52, 97, 664, 115, ice);
-        Label(g, L"TEKKEN FORCE", 384, 124, 400, 18, gold);
-        Label(g, hud.arena == Stage::tulip ? L"STAGE  1 / 2" : L"STAGE  2 / 2",
-              384, 173, 540, 43, ice, true);
+        Label(g, number.c_str(), 384, 124, 400, 18, gold);
+        Label(g, stage.c_str(), 384, 173, 586, 43, ice, true);
         Plate(g, 151, 220, 466, 41, silver);
         Label(g, L"LOADING", 267, 240, 176, 15);
-        std::swprintf(value, 32, L"SCORE   %05u", hud.score);
-        Label(g, value, 492, 240, 192, 15, gold);
+        std::swprintf(value, 64, L"SCORE   %08u", hud.score);
+        Label(g, value, 492, 240, 210, 15, gold);
         return g.GetLastStatus() == Ok;
     }
-    const bool boss = hud.wave > Stage::bossWave;
-    Plate(g, 16, 37, 146, 27, ice);
-    Label(g, hud.arena == Stage::tulip ? L"STAGE 1 / 2" : L"STAGE 2 / 2", 89, 51, 122, 11, ice);
-    Plate(g, 174, 37, 188, 27, gold);
-    Label(g, L"SCORE", 225, 51, 72, 11, gold);
-    std::swprintf(value, 32, L"%05u", hud.score);
-    Label(g, value, 307, 51, 79, 13);
-    Plate(g, 6, 5, 366, 34, boss ? red : ice);
-    if (boss)
+    if (hud.phase == Phase::Clear || hud.phase == Phase::Lost)
+    {
+        Result(g, hud);
+        return g.GetLastStatus() == Ok;
+    }
+
+    // Right-hand score and stage panel. The boss row takes the place of the
+    // stage heading during a duel. Keep the score visible for the entire run.
+    Plate(g, 6, 5, 366, 34, hud.bossFight ? red : ice);
+    if (hud.bossFight)
     {
         Label(g, L"BOSS", 61, 22, 73, 16, red);
         const std::wstring name(hud.boss.begin(), hud.boss.end());
         Label(g, name.empty() ? L"CHALLENGER" : name.c_str(), 230, 22, 235, 16);
     }
-    else
+    else Label(g, heading.c_str(), 189, 22, 323, 15, ice);
+    Plate(g, 15, 37, 116, 29, ice);
+    std::swprintf(value, 64, L"K.O.  %02u", hud.defeated);
+    Label(g, value, 73, 52, 88, 13, ice);
+    Plate(g, 141, 37, 221, 29, gold);
+    Label(g, L"SCORE", 192, 52, 69, 11, gold);
+    std::swprintf(value, 64, L"%08u", hud.score);
+    Label(g, value, 288, 52, 109, 13);
+
+    // Timer and transient rewards use independent atlas regions. Their
+    // positions never affect the artwork cache.
+    std::swprintf(value, 64, L"%02u", hud.seconds);
+    Label(g, value, 318, 121, 136, 54, hud.seconds <= 10 ? red : gold, true);
+    if (hud.timeGain)
     {
-        Label(g, L"WAVE", 68, 22, 87, 15, ice);
-        std::swprintf(value, 32, L"%u / %u", hud.wave, Stage::bossWave);
-        Label(g, value, 156, 22, 69, 17);
-        Label(g, L"K.O.", 251, 22, 62, 15, ice);
-        std::swprintf(value, 32, L"%02u", hud.defeated);
-        Label(g, value, 318, 22, 52, 17);
+        std::swprintf(value, 64, L"+%u SEC", hud.timeGain);
+        Label(g, value, 318, 175, 144, 18, ice, true);
     }
-    // Pickup and progress fill occupy unused space beside the counter.
-    LinearGradientBrush emerald(Point(0,10), Point(0,54), Color(0xff5dffc5), Color(0xff006744));
-    Pen shadow(Color(0xff02120e), 5), rim(Color(0xffdcfff7), 2);
+    Drumstick(g);
+    Label(g,L"CHICKEN!",536,113,212,23,gold,true);
     SolidBrush white(Color(0xffffffff)), progress{Color(gold)};
-    g.DrawEllipse(&shadow, 396, 12, 40, 40);
-    g.FillEllipse(&emerald, 396, 12, 40, 40);
-    g.DrawEllipse(&rim, 396, 12, 40, 40);
-    g.FillRectangle(&white, 403, 28, 26, 8);
-    g.FillRectangle(&white, 412, 19, 8, 26);
     g.FillRectangle(&progress, 456, 20, 180, 4);
     // One atlas, like the score and GO plates. Moving a marker only
     // changes the destination viewport, never the uploaded texture.
@@ -223,30 +318,13 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
         Plate(g,25,174,154,26,gold);
         Label(g,L"RB + RIGHT   RUN",102,187,128,11,gold);
     }
-    if (hud.phase == Phase::Clear || hud.phase == Phase::Lost)
+    else if (!hud.bossFight)
     {
-        const bool won = hud.phase == Phase::Clear;
-        Plate(g, 12, 97, 744, 115, won ? gold : red);
-        const bool next = won && hud.arena == Stage::tulip;
-        Label(g, !won ? L"GAME OVER" : next ? L"STAGE CLEAR" : L"RUN CLEAR", 384, 153, 642, 56, won ? gold : red, true);
-        if (next)
-        {
-            Plate(g, 27, 220, 714, 41, silver);
-            Label(g, L"A   NEXT STAGE", 155, 240, 216, 15, gold);
-            Label(g, L"BACK + A   RETRY", 405, 240, 219, 13);
-            Label(g, L"START   MENU", 630, 240, 169, 13);
-            return g.GetLastStatus() == Ok;
-        }
-        Plate(g, 151, 220, 466, 41, silver);
-        Label(g, L"BACK  +", 225, 240, 91, 13);
-        LinearGradientBrush green(Point(0,225), Point(0,255), Color(0xffbaf657), Color(0xff107123));
-        Pen ring(Color(0xffcedac7), 1);
-        g.FillEllipse(&green, 278, 226, 28, 28);
-        g.DrawEllipse(&ring, 278, 226, 28, 28);
-        Label(g, L"A", 292, 240, 15, 14);
-        Label(g, L"RETRY", 359, 240, 85, 14);
-        Label(g, L"START", 470, 240, 75, 13, gold);
-        Label(g, L"MENU", 554, 240, 73, 14);
+        Plate(g, 438, 150, 296, 35, hud.movingFight ? gold : ice);
+        Label(g, hud.movingFight ? L"KEEP MOVING RIGHT  >>" : L"DEFEAT THE ENEMIES",
+              586, 167, 249, 14, hud.movingFight ? gold : ice);
+        SolidBrush track(Color(0xef07111a));
+        g.FillRectangle(&track,494,189,184,8);
     }
     return g.GetLastStatus() == Ok;
 }

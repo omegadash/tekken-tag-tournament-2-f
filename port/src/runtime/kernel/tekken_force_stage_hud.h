@@ -42,12 +42,17 @@ struct StageHud
     unsigned wave = 0, defeated = 0, score = 0, progress = 0;
     Phase phase = Phase::Fight;
     std::string boss;
-    int arena = Stage::tulip;
+    int chapter = 0, arena = Stage::firstArena;
+    bool bossFight = false, movingFight = false, timedOut = false;
+    unsigned seconds = 0, timeGain = 0;
+    unsigned keys = 0, lifeBonus = 0, timeBonus = 0, resultStep = 0;
+    bool saveFailed = false, next = false;
     bool loading = false;
     int difficultyChoice = -1, pauseChoice = -1;
     Difficulty difficulty = Difficulty::Normal;
-    bool pickup = false;
-    float pickupX = 0, pickupY = 0;
+    struct Marker { bool live = false; float x = 0, y = 0; };
+    std::array<Marker,2> pickups{};
+    Marker chicken{};
     bool marked = false;
     float markerX = 0, markerY = 0;
     float selectedGauge = -1;
@@ -55,7 +60,11 @@ struct StageHud
     // Movement only changes the destination rectangle or the progress crop.
     bool SameArtwork(const StageHud& other) const
     {
-        return wave == other.wave && defeated == other.defeated && score == other.score &&
+        return defeated == other.defeated && score == other.score &&
+               chapter == other.chapter && bossFight == other.bossFight && movingFight == other.movingFight &&
+               seconds == other.seconds && timeGain == other.timeGain && timedOut == other.timedOut &&
+               keys == other.keys && saveFailed == other.saveFailed && next == other.next &&
+               resultStep == other.resultStep && lifeBonus == other.lifeBonus && timeBonus == other.timeBonus &&
                phase == other.phase && boss == other.boss && arena == other.arena && loading == other.loading &&
                difficultyChoice == other.difficultyChoice && pauseChoice == other.pauseChoice &&
                difficulty == other.difficulty;
@@ -65,16 +74,40 @@ struct StageHud
     {
         StageHud hud;
         hud.loading = true;
+        hud.chapter = run.chapter;
         hud.arena = run.arena;
         hud.score = run.entryScore;
+        hud.keys = run.progress;
+        hud.saveFailed = run.saveFailed;
         return hud;
     }
 
-    static StageHud From(const Stage& stage, float along, const char* name)
+    static StageHud From(const Stage& stage, float /*along*/, const char* name,
+                         unsigned keys = 0, bool saveFailed = false)
     {
-        const float fraction = stage.phase == Phase::Advance
-            ? std::clamp(1.f - (stage.gate - along) / Stage::travel, 0.f, 1.f) : 0.f;
-        return {stage.wave + 1, stage.defeated, stage.score, unsigned(fraction * 100), stage.phase, name, stage.arena};
+        StageHud hud;
+        hud.chapter = stage.chapter;
+        hud.arena = stage.arena;
+        hud.phase = stage.phase;
+        hud.wave = stage.wave + 1;
+        hud.defeated = stage.defeated;
+        hud.score = stage.score;
+        hud.progress = unsigned(std::clamp(stage.scroll / Stage::length, 0.f, 1.f) * 100);
+        hud.bossFight = stage.Boss();
+        hud.boss = name;
+        hud.movingFight = !stage.mode && stage.phase == Phase::Fight;
+        hud.timedOut = stage.timedOut;
+        hud.seconds = (stage.frames + 59) / 60;
+        hud.timeGain = stage.timeFlash ? stage.timeGain : 0;
+        hud.keys = keys;
+        hud.saveFailed = saveFailed;
+        hud.next = stage.CanContinue();
+        hud.lifeBonus = stage.bonusLife;
+        hud.timeBonus = (stage.bonusTime + 59) / 60;
+        // Rebuild the result panel only as each award becomes visible.
+        hud.resultStep = stage.resultTicks >= 120 ? 3 : stage.resultTicks >= 60 ? 2 :
+                         stage.resultTicks >= 30 ? 1 : 0;
+        return hud;
     }
 };
 

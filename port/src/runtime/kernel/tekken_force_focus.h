@@ -38,6 +38,31 @@ struct Focus
     bool pinned = false;
     TargetAction pending = TargetAction::None;
 
+    // Manual pins win. Otherwise check for a closer fighter in the original
+    // engagement radius once the previous turn has settled.
+    unsigned cooldown = 0;
+    void AutoTurn(const Candidates& choices, int facing, bool safe)
+    {
+        if (cooldown) --cooldown;
+        if (cooldown || !safe || pinned || !selected.Valid(choices) || pending != TargetAction::None) return;
+        const auto& old = choices[selected.slot];
+        const float d = std::hypot(old.along,old.depth);
+        for (int i=0;i<int(choices.size());++i)
+        {
+            const auto& other = choices[i];
+            if (!other.generation || i == selected.slot) continue;
+            const float range = std::hypot(other.along,other.depth);
+            if (std::min(d,range) >= 2500) continue;
+            const bool ahead = old.along*facing < 0 && other.along*facing > 0;
+            if (d-range >= 400 || (std::abs(d-range)<400 && ahead))
+            {
+                selected = {i,other.generation};
+                cooldown = 120;
+                return;
+            }
+        }
+    }
+
     // Called once per battle tick. An intentional release belongs to the
     // controls. A temporary lack of candidates must not latch free movement.
     void Decide(const Candidates& choices, TargetAction action, bool free, bool safe,

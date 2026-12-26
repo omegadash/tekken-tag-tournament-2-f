@@ -1,0 +1,51 @@
+# Classic Force for Tekken Tag Tournament 2
+
+## Build a private copy
+
+This branch starts at M14.18. Use your own game files and the Windows Force toolchain. Python 3.9 or later reads the US disc and Expanded 1.6.0 files locally. The importer checks the input hashes and generates two ignored headers. Run it before compiling.
+
+```powershell
+python Import-Force.py "C:\Games\tekken3-expanded-1.6.0"
+.\Build.ps1 -Base "C:\Codex\M12-New-PC"
+.\Play-Classic-Force.cmd
+```
+
+The base folder supplies BuildTools, Dependencies and Game. The build reuses M1417-Build\tekken_ppc.lib when available. Pass `-RecompilePpc` to compile that library locally. The build seeds Play with runtime libraries and initial settings, preserving existing progress on rebuilds. The original M14 development instructions describe the parent branch. Use the commands here for Classic Force.
+
+## Start the game
+
+Double-click **[Play-Classic-Force.cmd](Play-Classic-Force.cmd)**. At the title screen press Start, confirm the local profile and select **TEKKEN FORCE** at the top of the main menu. Choose one fighter, then a difficulty. Normal is the default. The game loads the opponents and stage automatically.
+
+This is a separate offline Windows build. It uses the local TTT2 game files in `C:\Codex\M12-New-PC\Game`. If that folder is moved, set `TTT2_GAME_DIR` to the new Game directory. Use the launcher so the executable gets the correct offline mode, settings and private profile.
+
+## Playing
+
+| Action | Controller | Default keyboard |
+| --- | --- | --- |
+| Move, navigate | D-pad or left stick | Arrows |
+| Punches | X, Y | Z, X |
+| Kicks | A, B | A, S |
+| Run during GO | Hold RB + Right or double-tap and hold Right | W + Right or double-tap and hold Right |
+| Step around a target | Double-tap Up or Down, hold the second tap to keep moving | Same with arrows |
+| Cycle targets | Tap RB | Tap W |
+| Free movement, then target nearest | Hold RB for 0.3 seconds, release and tap to lock again | Hold W, release and tap W |
+| Confirm or continue after the tally | A | A |
+| Retry current stage | Back/View + A | Backspace + A |
+| Pause, restart run, change fighter or exit | Start | Enter |
+
+Press toward the right during scrolling fights. You can pass groups while other enemies enter. When **Defeat the enemies** appears, the camera holds until the required enemies fall. In combat, single presses and holds retain native move inputs. Watch for the gold target arrow.
+
+* Start with 60 seconds and 130 HP. Each ordinary KO gives 2, 4, 6 or 8 seconds depending on rank. The clock caps at 99 seconds. A knockout or an expired timer ends the attempt.
+* Walk over chicken to recover up to 50 HP. The pickup disappears even at full life.
+* Each stage restores full life. Points and remaining time carry over. The first three bosses award extra time for fast clears. Wait about two seconds for the tally, then release and press A.
+* Clear the four regular stages three times to earn the three keys. Start another run and clear the Fortress to open Underground. Defeat the Doctor to record completion. After that the normal route ends at the Fortress. This progression affects Classic Force alone.
+
+## Files and settings
+
+* `Play\ClassicForce.exe` is the dedicated game executable. `Play\classic.log` records the latest manual session.
+* `Play\tekken-force.ini` contains camera pullback and Classic progress. Progress values 0–3 count keys. Value 4 records the Doctor defeat. The supplied play profile starts at zero. A stage retry cannot issue a second key.
+* `Play\settings.ini` controls display and keyboard settings. The starting window is 1280 × 720. The 72% camera pullback accommodates the expanded combat lane.
+* `Play\profile` holds the private TTT2 profile and saves. QA uses separate profiles in `QA`.
+* [Port notes](PORT-NOTES.md) cover the original data, changes and differences. [Verification](VERIFICATION.md) covers the runs, captures, build and test commands.
+
+Keep this folder local. It contains generated data and effects from your game files. The original Expanded installation, the TTT2 source checkout, game folder and previous play profiles are separate.

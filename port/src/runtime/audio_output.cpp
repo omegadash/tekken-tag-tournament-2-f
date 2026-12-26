@@ -1,4 +1,5 @@
 #include "audio_output.h"
+#include "kernel/classic_sound.h"
 #define WIN32_LEAN_AND_MEAN
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
@@ -106,6 +107,7 @@ struct AudioOutputState
     uint64_t fallbackNextNs = 0;
     IXAudio2SourceVoice* voice = nullptr;       // worker only
     VoiceEvents events;
+    tekken_force::classic::sound::Mixer forceSounds;
     std::array<OutputFrame, AUDIO_OUTPUT_QUEUE_FRAMES> frames;
     std::deque<size_t> pending;
     AudioOutputStats stats;
@@ -534,8 +536,10 @@ void AudioOutputClient::Submit(const uint8_t* guest)
                                 [](const auto& frame) { return frame.phase == FramePhase::Free; });
         if (free == state_->frames.end()) { ++state_->stats.dropped; return; }
         const auto conversion = ConvertAudioPcm(guest, free->samples);
+        const bool cue = state_->forceSounds.Mix(state_->driver, free->samples.data(),
+                                                  AUDIO_PCM_SAMPLES, AUDIO_PCM_CHANNELS);
         if (state_->dump) std::fwrite(free->samples.data(), sizeof(float), free->samples.size(), state_->dump);
-        state_->stats.nonzero += conversion.nonzero;
+        state_->stats.nonzero += conversion.nonzero || cue;
         state_->stats.nonfinite += conversion.nonfinite;
         free->phase = FramePhase::Pending;
         state_->pending.push_back(size_t(free - state_->frames.begin()));

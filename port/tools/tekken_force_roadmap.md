@@ -1,5 +1,13 @@
 # Tekken Force development plan
 
+## Classic Force branch · 26 December 2026
+
+The independent `tekken-force-classic` branch starts from M14.18 at 0852db1. Its four stages and optional Underground fight use locally generated campaign tables. Read CLASSIC-FORCE.md, PORT-NOTES.md and VERIFICATION.md in the source root. Jun cleared Normal and earned one key. A separate earlier run with three initial keys completed Underground. Next, repeat Underground with the final camera and sound changes, then compare combat pacing, visibility and missing opponent substitutions with the local reference. Check more fighters and difficulties. Keep source control free of game data, profiles and captures.
+
+## Parent branch history
+
+The milestones and two-arena regression route below describe the original line of development.
+
 **21 December 2026 · M12 parked at Grip14, M13 implemented, M14.18 Jun secondary attack segments identified.** Keep one attack owner. The milestone numbers in the new plan were free after M11. The local handover remains the record of earlier checkpoints. See [BUILDING.md](../../BUILDING.md) for launch, inputs, trace switches and both host test targets.
 
 ## Preserved milestones and dependencies
