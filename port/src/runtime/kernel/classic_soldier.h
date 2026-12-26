@@ -69,6 +69,10 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
     // Approximate the observed next strikes within 45 neutral ticks of
     // the same Crow's previous attack. Ignore single-frame input redirects
     // and the running kick's continuation. Both slots consume one move draw.
+    // The partner can follow the mid-kick pair with a jab then a
+    // second kick. Retain alternatives and respect the string limit.
+    if (second && chain > 1 && previous == 300 && pick < 4) return 295;
+    if (second && chain > 2 && previous == 295 && pick >= 2 && pick < 6) return 300;
     if (second && rank >= 2 && previous == 295 && pick < 2) return 372;
     // A later Darkness lead can repeat a right kick before a crouching poke.
     if (!second && rank >= 2 && chain > 1)

@@ -1,5 +1,51 @@
 # Verification
 
+## Classic 6
+
+The separate Play executable has SHA-256 `B2FAED0698A2F586872114AB701AF8DBF5D2FFED546076FD8CED68CFBE2651FD`. Play progress stayed at zero. Nine CTest targets and 104 Python tests passed. The importer reproduced all three private headers from the local Expanded 1.6.0 and TU3 files. It matched 770 attack powers across 35 fighters and checked 18 soldier clips.
+
+### Campaign from a fresh save
+
+The following four Jun campaigns used controller input in isolated QA profiles. Each successful run supplied the next run's initial INI, verified byte for byte. Only the first run began with zero keys. The final run reached Underground through the normal stage transitions. None used an encounter shortcut or a seeded key. The difficulty change separated Normal play from the longer persistence check.
+
+| Start → saved progress | Difficulty | Build prefix | Stages cleared | Retries | Final points | HP |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 0 → 1 | Normal | `920D85AD` | 4 | 5 | 99,610 | 21 |
+| 1 → 2 | Easy | `8B78DCAB` | 4 | 0 | 117,710 | 49 |
+| 2 → 3 | Easy | `69FFB411` | 4 | 1 | 117,200 | 51 |
+| 3 → 4 | Easy | `B2FAED06` | 5 | 1 | 133,500 | 118 |
+
+The four builds share the same save format. The first three preceded the final knockdown and follow-through changes. The first also predates the upright Doctor damage adjustment. Earlier runs used the same stage scripts, clocks and reward rules. A separate three-key launch selected Normal when Easy was requested. The harness rejected it before the first fight. After a longer pause for the difficulty menu the fresh launch confirmed Easy. One full-route attempt then exhausted six retries in Darkness. The controller treated Jun's airborne 3+4 motion as a knockdown. The revised controller distinguishes airborne attacks from falls and tries to intercept a rush. The final replay allowed up to 18 retries. That change affects the QA inputs only. The failed attempt is excluded from the completed sequence.
+
+The first run needed five Fortress retries. The third needed one in Badlands. The final run needed one retry in Darkness. Each used Back+A after defeat. The verifier requires the original stage score, clock, scroll, script cursor and full life on retry. Failed attempts cannot award keys. The campaign check covers stage order, gate waits, boss identities and HP, continuity of simulation ticks during play, KO slot timing, soldier starts and hit entries, partner locks, health, score changes, time carry and the results tally. It checks the one successful reward against both the live log and saved INI. A render diagnostic shared a line with the first key's save message. The log reader now recognizes complete tags on those lines.
+
+Across the four linked runs, all 1,512 logged contacts matched the local Expanded damage calculation, including 61 guards, 142 counters and 67 airborne contacts. These categories can overlap. The 102,303 recorded simulation ticks included 5,780 protected ticks with no incoming contact or fresh attack. Two already committed follow-throughs played during falls on the final run. All 983 raw live-body framing flags were after KO and the independent torso projection stayed on screen throughout. The final route cleared Fortress at 119,430 points and 102 HP, entered Underground with 130 HP and 3,600 clock ticks, then saved completion at progress 4. The private Play profile was unchanged.
+
+### Matched observations
+
+See [Classic 6](CLASSIC-6.md) for timings, reactions and differences from Expanded. All nine sustained soldier observations used the final build. Across 7,744 shared comparison ticks the horizontal inputs and starting lead HP matched. The separate full logs include 8,966 simulation ticks and 110 direct soldier starts, 80 by the lead and 30 by the partner. Every start matched the selected TU3 entry, slot, turn, rank, chain limit and timing checks.
+
+The nine observations had 1,013 protected ticks, three marked missed continuations and zero fresh attacks or incoming contacts during protection. All 59 raw live-body framing flags occurred after KO. The independent projection check found zero misses. The local Expanded damage routine agreed with all 103 source contacts and 102 Classic contacts in these files. This checks the damage computed from each contact. It cannot establish equivalent collision geometry or attack selection.
+
+Four additional gate observations and the Doctor used the same final executable. They matched all 2,000 horizontal input samples, starting ranges and initial boss life against the Classic 2 Expanded recordings. All 18 Classic contact calculations matched the local reference routine. The full five logs contained 2,568 ticks, 420 protected ticks and no failed torso projections or contacts during protection.
+
+The six-move test ran on `0E4B016B`. It included a real native query on every measured clip, five guards and one sweep hit. The final build has the same six clip entries. An earlier test exposed that a jumping soldier could lose its attack before landing. The verifier now checks identity, ownership through startup, hit window, actual pose sequence and re-entry. The opt-in fixture selects moves and gets the player back up. It is isolated from the normal campaign and observation scripts.
+
+A Jun throw on `CD9B5100` used X+A and played 93 paired ticks. At tick 1,792 a timed 35 damage removed the victim's remaining 15 HP. The score increased by 700 exactly once. This verifies one throw and the score handling on overkill. The synthetic checks also reject an unrelated animation, invalid input and duplicate points.
+
+Three isolated Backstreets openings on `8B78DCAB` selected fighter 14 versus boss 15 on Easy, fighter 5 versus boss 9 on Hard and fighter 7 versus boss 2 on Very Hard. These checked roster navigation, difficulty and the opening encounter. Only Jun was tested over full campaigns. Two earlier diagnostic launches failed during concurrent graphics work and are excluded from the comparisons.
+
+### Repeat the tests
+
+```powershell
+python -B Import-Force.py "C:\Games\tekken3-expanded-1.6.0" --check
+.\Build.ps1 -TestsOnly
+python -B -m unittest discover -s port/tools -p "test_force_*.py"
+.\QA\Progression.ps1 -Difficulty Easy -RetryLimit 18
+```
+
+Use a built copy of Classic Force and the local game files. [Build and controls](CLASSIC-FORCE.md) and [comparison commands](CLASSIC-6.md) describe the required inputs. The QA folders and generated headers stay private.
+
 ## Classic 5
 
 The separate Play executable has SHA-256 `32BD5B8138111472441D1A26F4C3F26D15771B0594261AC68E1BDAC3C8F982E1`. The play profile stayed at progress 0. All nine CTest targets and 87 Python tests passed. The importer reproduced three private headers, verified 770 attack powers for 35 fighters and checked 18 distinct soldier clips. New tests cover local and shared animation banks, invalid frame counts, the two-part kick, move selection, turn decisions, range and recovery. The sustained report has tests for command edges, simultaneous inputs, partial windows, contacts and KO limits.

@@ -62,6 +62,56 @@ struct CameraTrack
     using Point = std::array<float,3>;
     struct Pose { Point eye, target, up; };
 
+    // Pitch follows the previous floor sample. A hit can put the torso at
+    // the foreground edge well before pitch catches up. Translate the view
+    // parallel to its image plane, preserving the lens, pitch and bank.
+    // Never feed this render offset back into scroll, walls or spawns.
+    struct Framing
+    {
+        float across = 0, vertical = 0;
+
+        // Start easing inside the border. A sudden displacement only needs
+        // an immediate correction for the portion beyond the hard limit.
+        static float Follow(float prior, float position, float lo, float hi)
+        {
+            const float target = position - std::clamp(position,lo+.04f,hi-.04f);
+            const float eased = prior + (target-prior)*.20f;
+            const float offset = std::clamp(eased,position-hi,position-lo);
+            return std::abs(offset) < .00001f ? 0.f : offset;
+        }
+
+        // Called once per tick on a fresh script pose, never at publication.
+        void Apply(Pose& pose, const Point& torso, float projectionX, float projectionY)
+        {
+            const auto& u = pose.up;
+            Point f{}, delta{};
+            for (unsigned i=0; i<3; ++i)
+            {
+                f[i] = pose.target[i]-pose.eye[i];
+                delta[i] = torso[i]-pose.eye[i];
+            }
+            const float length = std::hypot(f[0],f[1],f[2]);
+            if (!(length > 1 && projectionX > 0 && projectionY > 0)) return;
+            for (float& c : f) c /= length;
+            const Point right{f[1]*u[2]-f[2]*u[1],f[2]*u[0]-f[0]*u[2],f[0]*u[1]-f[1]*u[0]};
+            const auto dot = [&](const Point& axis) {
+                return delta[0]*axis[0]+delta[1]*axis[1]+delta[2]*axis[2];
+            };
+            const float depth = dot(f);
+            if (!(depth > 100)) return;
+            // Normalized device coordinates. Leave space below the HUD
+            // and above the bottom edge for the flattened knockdown pose.
+            across = Follow(across,dot(right)*projectionX/depth,-.94f,.94f);
+            vertical = Follow(vertical,dot(u)*projectionY/depth,-.79f,.73f);
+            for (unsigned i=0; i<3; ++i)
+            {
+                const float shift = depth*(across*right[i]/projectionX + vertical*u[i]/projectionY);
+                pose.eye[i] += shift;
+                pose.target[i] += shift;
+            }
+        }
+    };
+
     // The original vertical projection is (2500 / 3) pixels per unit
     // slope over a 240-pixel half screen. Match the floor at center depth
     // with TTT2's lens, leaving the tracked pitch and its timing untouched.

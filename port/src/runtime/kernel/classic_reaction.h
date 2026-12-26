@@ -5,6 +5,19 @@
 
 namespace tekken_force::classic {
 
+// Both Expanded Underground samples start with 3650 from 2617 on
+// release. This is a probe, before the Doctor reaches ordinary range.
+// Other entries and later attacks keep normal approach checks.
+constexpr bool DoctorProbe(unsigned chapter, unsigned attacks, unsigned age, float range)
+{
+    return chapter == 4 && !attacks && age <= 6 && range > 1856.f && range <= 2750.f;
+}
+
+constexpr float DoctorStep(unsigned age)
+{
+    return age && age <= 18 ? 535.f/18.f : 0.f;
+}
+
 // The first gate reopened 104 simulation ticks after the last finishing
 // contact in the standing jab, forward jab and running hit captures. TU3
 // retires the actor a tick before the stage consumes its removal. Keep a

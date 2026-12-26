@@ -1,5 +1,13 @@
 # Tekken Force development plan
 
+## Classic 6 · 26 December 2026
+
+Classic 6 follows 05c87b0 on `tekken-force-classic`. It covers the remaining Classic checks listed below. The original two-arena parent project is separate. See CLASSIC-6.md for the nine sustained comparisons, the Fortress pair, later Darkness, guarded approaches, falls, running kick and Doctor. VERIFICATION.md lists the actual builds, nine CTest targets, 104 Python tests, live throw, six selected clips, alternate fighters and difficulty checks.
+
+Jun earned all three keys from zero in linked QA saves. She cleared all four stages and Underground on the final build with 133,500 points and 118 HP. Run one used Normal and the next three used Easy. The play profile stayed at zero. The verification notes distinguish the builds and earlier attempts.
+
+The current limits are differences in late AI choices, attack spacing, standing guard, airborne follow-ups and native recovery. Exact frame parity across fighters is unproven. Keep generated headers, builds, game files, replays, logs, save profiles and private recovery archives out of Git.
+
 ## Classic 5 · 26 December 2026
 
 Classic 5 follows fa8b9c6 on `tekken-force-classic`. It imports animation lengths, separates guarded and missed jabs, adjusts movement when soldiers get in each other's way and checks jab, mid and retreating kick reach against physical and visible positions. Both soldiers have 18 checked TTT2 clips. The nine sustained comparisons in CLASSIC-5.md cover the four openings, three later pairs and two neutral-input guards. See VERIFICATION.md for build coverage and results from nine CTest targets and 87 Python tests.

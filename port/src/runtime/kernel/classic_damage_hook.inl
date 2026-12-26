@@ -53,8 +53,17 @@ PPC_FUNC(sub_822E63E8)
     const int action = ClassicAction(base, source);
     const int raw = int(GRead32(base, hit + 40));
     const int defendingPower = int(GRead32(base, victim + 444));
+    const auto nativeRegion = GRead32(base, hit + 36), flags = GRead32(base, hit + 60);
+    // The direct clip is cleared on the way back to idle. Keep the
+    // actual block result until the next strike or the decision expires.
+    if (action == 3812 && (flags & tekken_force::classic::Contact::guarded) &&
+        g_attackOwner >= 0 && Enemies(base)[g_attackOwner] == source)
+        g_enemies[g_attackOwner].guardedKick = true;
+    const auto region = (action == 3659 || action == 300) ? tekken_force::classic::DamageRegion(
+        nativeRegion,GRead32(base,source+(action == 300 ? 88 : 84)),action,
+        MoveName(base,GRead32(base,source+280)),raw,flags) : nativeRegion;
     const tekken_force::classic::Contact contact{
-        ClassicPower(base, source, action, raw), GRead32(base, hit + 36), GRead32(base, hit + 60),
+        ClassicPower(base, source, action, raw), region, flags,
         ClassicPower(base, victim, ClassicAction(base, victim), defendingPower),
         int(GRead32(base, victim + 212)),
         move ? int(GRead32(base, move + 100)) : 0,
@@ -70,11 +79,11 @@ PPC_FUNC(sub_822E63E8)
     if (std::getenv("TTT2_TF_DIAG"))
         std::fprintf(stderr, "[classic-hit] tick=%llu fromPlayer=%d raw=%d region=%u flags=%08X "
                      "rival=%d frame=%d startup=%d special=%d priorAir=%d native=%d classic=%d points=%u "
-                     "action=%d sourcePower=%d move=%.48s\n",
+                     "action=%d sourcePower=%d nativeRegion=%u move=%.48s\n",
                      (unsigned long long)g_cameraTick, int(fromPlayer), contact.power, contact.region,
                      contact.flags, contact.defendingPower, contact.defendingFrame, contact.defendingStartup,
                      int(contact.specialCounter), int(contact.priorAirHit), native, damage, points,
-                     action, raw, MoveName(base, GRead32(base, source + 280)));
+                     action, raw, nativeRegion, MoveName(base, GRead32(base, source + 280)));
 }
 
 // 822E75F0 accumulates the property groups returned by 822E60D0 in r20

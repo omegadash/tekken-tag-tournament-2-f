@@ -131,6 +131,7 @@ server/ttt2-server
 !/CLASSIC-3.md
 !/CLASSIC-4.md
 !/CLASSIC-5.md
+!/CLASSIC-6.md
 !/VERIFICATION.md
 !/Notices/
 /Notices/*
@@ -141,6 +142,10 @@ server/ttt2-server
 !/QA/Smoke.ps1
 !/QA/Verify.py
 !/QA/Compare.py
+!/QA/Smoke-Moves.ps1
+!/QA/VerifyMoves.py
+!/QA/VerifyThrow.py
+!/QA/Progression.ps1
 /port/src/runtime/kernel/classic_scripts.h
 /port/src/runtime/kernel/classic_cues.h
 /port/src/runtime/kernel/classic_ai_data.h

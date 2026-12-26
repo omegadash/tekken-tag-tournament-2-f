@@ -142,8 +142,10 @@ static void TestClassicCamera()
     // Project the same upright and knocked-down points as the live trace.
     // With the captured native lens and the default pullback both must
     // remain inside the safe view even at the Fortress foreground corners.
-    const auto screen = [&](float x, float z, float height) {
-        const auto p = arena.camera.View(arena.chapter, {}, 1, 0, 4800.f*1.72f, projectionY);
+    using Framing = classic::CameraTrack::Framing;
+    const auto screen = [&](float x, float z, float height, Framing* framing = nullptr) {
+        auto p = arena.camera.View(arena.chapter, {}, 1, 0, 4800.f*1.72f, projectionY);
+        if (framing) framing->Apply(p,{x,height,-z},projectionX,projectionY);
         const auto& up = p.up;
         float fx = p.target[0]-p.eye[0], fy = p.target[1]-p.eye[1], fz = p.target[2]-p.eye[2];
         const float length = std::hypot(fx,fy,fz);
@@ -160,6 +162,52 @@ static void TestClassicCamera()
     };
     arena = {};
     assert(std::abs(screen(0,0,0)[1] - .85712f) < .0001f);
+    Framing framing;
+    assert(screen(0,0,1100) == screen(0,0,1100,&framing));
+
+    // The pitch takes several ticks to settle after a sudden fall. These
+    // are the actual Badlands and Darkness positions relative to scroll.
+    arena.chapter = 1;
+    arena.camera.pitch = 13099;
+    assert(screen(-2711.29f,-2165.28f,450)[1] > .90f);
+    assert(screen(-2711.29f,-2165.28f,450,&framing)[1] < .90f);
+    arena.camera.pitch = 13190;
+    assert(screen(-2732.80f,-2200,450,&framing)[1] < .90f);
+    arena.chapter = 2;
+    framing = {};
+    for (int pitch = 11104; pitch <= 13015; pitch += 91)
+    {
+        arena.camera.pitch = pitch;
+        const auto xy = screen(-813.23f,-2064.19f,450,&framing);
+        assert(xy[1] > .13f && xy[1] < .90f && !framing.across);
+        assert(arena.camera.pitch == pitch);
+    }
+    const float low = framing.vertical;
+    assert(low < 0.f);
+    screen(0,0,1100,&framing);
+    assert(framing.vertical > low && framing.vertical < 0.f);
+    for (int tick=0; tick<60; ++tick) screen(0,0,1100,&framing);
+    assert(!framing.vertical);
+
+    // Before pitch settles, cover the bank, standard and secret stages
+    // as well as both sides of the arena. A camera correction cannot
+    // change a stage boundary or feed back into the scroll coordinate.
+    for (int chapter : {0,3,4})
+        for (int edge : {-1,1})
+        {
+            arena = {};
+            arena.chapter = chapter;
+            arena.SetMode(1);
+            float x = edge*4300.f, z = -2300.f;
+            arena.Constrain(x,z);
+            framing = {};
+            for (float height : {1100.f,450.f,2500.f,450.f})
+            {
+                const auto xy = screen(x,z,height,&framing);
+                assert(xy[0] > .025f && xy[0] < .975f && xy[1] > .13f && xy[1] < .90f);
+            }
+            assert(!arena.scroll && arena.camera.pitch == classic::CameraTrack::initialPitch);
+        }
     for (int chapter : {0,3,4})
         for (int edge : {-1,1})
             for (int depth = -2300; depth <= 2300; depth += 50)

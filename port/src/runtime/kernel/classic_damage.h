@@ -82,6 +82,24 @@ struct Contact
     }
 };
 
+// Expanded's 3659 hit the torso (region 4) in both Underground
+// recordings, including the counter. The standing TU3 substitute
+// can resolve that same dive against the head (8). Translate only
+// that proxy for damage. Keep the guest's actual contact and pose.
+constexpr unsigned DamageRegion(unsigned region, uint32_t fighter, int action,
+                                std::string_view animation, int power, uint32_t flags)
+{
+    // All seven unblocked 300 contacts in the paired recordings hit
+    // region 8. The guest kick can clip region 10 on its way there.
+    // Do not change lower hits, guards, counters or airborne contacts.
+    if (region == 10 && (fighter == 98 || fighter == 99) && action == 300 &&
+        animation == "Ak_lk00" && power == 25 &&
+        !(flags & (Contact::guarded | Contact::airborne | Contact::counter))) return 8;
+    if (region == 8 && fighter == 56 && action == 3659 && animation == "Bv_kamikaze" &&
+        power == 25 && !(flags & (Contact::guarded | Contact::airborne))) return 4;
+    return region;
+}
+
 // 800447D4..800448A8 credits base power even when the target blocks, or
 // has less life than the hit removes. Timed properties include throw damage.
 constexpr unsigned HitPoints(int power, int timed = 0)

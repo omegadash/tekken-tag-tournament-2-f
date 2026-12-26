@@ -18,7 +18,8 @@ namespace {
 struct Reg { uint32_t u32 = 0; };
 struct Call { Reg r3, r4, r5, r20, r24; uint32_t lr = 0; };
 struct Camera { bool ready = true; } g_camera;
-struct Controller { int classicAttack = 0; };
+struct Controller { int classicAttack = 0; bool guardedKick = false; };
+int g_attackOwner = -1;
 std::array<Controller, 4> g_enemies{};
 tekken_force::Stage g_stage;
 const char* MoveName(uint8_t*, uint32_t) { return ""; }
@@ -104,6 +105,22 @@ int main()
     assert(FighterPower(56, "Co_t_slk00B", 10, 336) == 12);
     assert(FighterPower(56, "Co_t_slk00B", 10, 3650) == 10);
     assert(FighterPower(56, "Bv_kamikaze", 25, 3659) == 25);
+    using tekken_force::classic::DamageRegion;
+    static_assert(DamageRegion(10,98,300,"Ak_lk00",25,0) == 8);
+    static_assert(DamageRegion(10,99,300,"Ak_lk00",25,0) == 8);
+    static_assert(DamageRegion(10,99,300,"Ak_lk00",25,Contact::counter) == 10);
+    static_assert(DamageRegion(10,99,300,"Ak_lk00",25,Contact::airborne) == 10);
+    static_assert(DamageRegion(10,99,300,"Ak_lk00",25,Contact::guarded) == 10);
+    static_assert(DamageRegion(10,7,300,"Ak_lk00",25,0) == 10);
+    static_assert(DamageRegion(4,98,300,"Ak_lk00",25,0) == 4);
+    constexpr auto dive = DamageRegion(8,56,3659,"Bv_kamikaze",25,0);
+    static_assert(dive == 4 && Contact{25,dive}.Damage(33) == 25);
+    static_assert(Contact{25,dive,Contact::counter}.Damage(33) == 30);
+    static_assert(DamageRegion(8,56,0,"Bv_kamikaze",25,0) == 8);
+    static_assert(DamageRegion(8,56,3659,"Bv_kamikaze",25,Contact::airborne) == 8);
+    static_assert(DamageRegion(8,56,3659,"Bv_kamikaze",25,Contact::guarded) == 8);
+    static_assert(DamageRegion(8,56,3659,"unrelated",25,0) == 8);
+    static_assert(DamageRegion(9,56,3659,"Bv_kamikaze",25,0) == 9);
     assert(SoldierPower(353, 13) == 10);
     assert(SoldierPower(3812, 25) == 15);
     assert(SoldierPower(353, 0x4000) == 0x4000);
@@ -163,6 +180,11 @@ int main()
     force = true;
     assert(Strike(enemy, second, 20, 24) == 24 && !g_stage.score);
     assert(Strike(enemy, player, 20, 24) == 18 && !g_stage.score);
+    g_enemies[0].classicAttack = 3812;
+    assert(!Strike(enemy, player, 25, 0, Contact::guarded) && !g_enemies[0].guardedKick);
+    g_attackOwner = 0;
+    assert(!Strike(enemy, player, 25, 0, Contact::guarded) && g_enemies[0].guardedKick);
+    g_attackOwner = -1;
     g_enemies[0].classicAttack = 296;
     assert(Strike(enemy, player, 20, 24) == 12 && !g_stage.score);
     assert(Strike(enemy, player, 0, 0) == 0 && !g_stage.score);

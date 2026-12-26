@@ -8,6 +8,12 @@ using namespace tekken_force::classic;
 
 int main()
 {
+    static_assert(LowRedirect(false,3,301,3,true,5));
+    static_assert(!LowRedirect(false,3,301,2,true,5));
+    static_assert(!LowRedirect(false,3,301,3,true,4));
+    static_assert(!LowRedirect(false,3,301,3,false,5));
+    static_assert(!LowRedirect(true,3,301,3,true,5));
+    static_assert(!LowRedirect(false,1,301,3,true,5));
     static_assert(Recovery(296,false).link == 47);
     static_assert(Recovery(296,true).link == 42);
     static_assert(Recovery(353,false).neutral == 48);
@@ -53,7 +59,15 @@ int main()
     assert(!ClearLane(-517,-488,1236,477,488,1500,false));
     assert(!ClearLane(500,900,1600,0,900,1500,false));
     assert(StrikeTravel(296,32,true,false,true,3) < 0);
+    SoldierSwing kick{123,2,240,305,9,Recovery(305,false)};
+    assert(kick.Matches(123,2,240,25) && !kick.Matches(123,2,240,13));
+    assert(!kick.Matches(124,2,240,25) && !kick.Matches(123,2,220,25));
+    assert(kick.Released(43,43,1) && kick.Matches(123,2,240,25));
+    assert(!kick.Released(9,9,1));
+    kick.action = 3811;
+    assert(kick.Matches(123,2,240,25) && !kick.Matches(123,3,240,25));
     SoldierSwing s{100,2,240,296,15,Recovery(296,false)};
+    assert(!s.Matches(100,2,240,25));
     assert(s.Matches(100,2,240,1));
     assert(!s.Matches(100,2,230,1) && !s.Matches(101,2,240,1));
     assert(!s.Matches(100,3,240,1) && !s.Matches(100,2,240,12));
@@ -65,6 +79,25 @@ int main()
     assert(!clock.CanStart(cpuRows[1][3],true,4095));
     clock.partnerHold = 1;
     assert(!PrepareFlank(clock,true));
+    SoldierSwing falling{};
+    falling.action = 300;
+    assert(FallingLink(falling,true,2,true) == 295);
+    assert(!FallingLink(falling,false,2,true) && !FallingLink(falling,true,2,false));
+    assert(!FallingLink(falling,true,1,true) && !FallingLink(falling,true,4,true));
+    falling.action = 305;
+    assert(FallingLink(falling,false,1,true) == 300);
+    assert(!FallingLink(falling,false,1,false));
+    falling.followThrough = true;
+    falling.action = 295;
+    assert(FallingLink(falling,true,3,false) == 300);
+    assert(!FallingLink(falling,true,4,false) && !FallingLink(falling,false,3,false));
+    falling.action = 300;
+    assert(!FallingLink(falling,true,2,true));
+    static_assert(ClosingPartner(3812,true,117,true,96));
+    static_assert(!ClosingPartner(3812,false,117,true,96));
+    static_assert(!ClosingPartner(3812,true,0,true,96));
+    static_assert(!ClosingPartner(3812,true,117,true,38));
+    static_assert(!ClosingPartner(296,true,117,true,96));
     assert(CloseFlank(870,-480,994) && !CloseFlank(200,-660,690));
     assert(RecoilLine(1,834,987,945));
     assert(!RecoilLine(-1,834,987,945) && !RecoilLine(1,834,987,600));

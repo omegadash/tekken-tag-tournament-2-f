@@ -58,10 +58,16 @@ struct SoldierSwing
     unsigned activeEnd = 0;
     RecoveryWindow window{};
     bool evaluated = false, link = false, contact = false;
+    bool followThrough = false;
+    int pendingMiss = 0;
 
     bool Matches(uint32_t current, unsigned gen, uint32_t hp, unsigned posture) const
     {
-        return move && move == current && gen == generation && life && hp == life && posture < 12;
+        // Posture 25 is also the airborne portion of both running attacks.
+        // A launch by the player still changes the animation or health.
+        const bool jumpingKick = posture == 25 && (action == 305 || action == 3811);
+        return move && move == current && gen == generation && life && hp == life &&
+               (posture < 12 || jumpingKick);
     }
 
     bool Released(uint64_t age, unsigned frame, unsigned shapes) const
@@ -79,6 +85,19 @@ struct SoldierSwing
         return !playerDown && (action != 3812 || age <= 35);
     }
 };
+
+// A connected kick can leave a string in flight as the victim falls.
+// Fortress 3-1 continues 300 with 295, 300. Darkness 2-1 continues
+// 305 with 300. None of those three attacks hits the recovering player.
+// Only the original attacker can finish. No new approach or target.
+constexpr int FallingLink(const SoldierSwing& swing, bool second, unsigned chain, bool landed)
+{
+    if (swing.followThrough)
+        return second && swing.action == 295 && chain == 3 ? 300 : 0;
+    if (!landed) return 0;
+    if (swing.action == 305 && chain == 1) return 300;
+    return second && swing.action == 300 && chain == 2 ? 295 : 0;
+}
 
 // The two later Fortress leads brake before their opening long
 // kick. Measured command distances were 2057 and 2083 floor units.
@@ -108,6 +127,17 @@ inline bool RecoilLine(float side, float depth, float range, float projection)
 {
     return side > 0 && range > 0 && range <= 1160.f && std::abs(depth) <= 900.f &&
            projection >= 0.8660254f * range;
+}
+
+// In the later Darkness pair, a connected repeated right kick
+// can redirect into the crouching poke (C090) while the original
+// timer is still running. Check the pending move draw without
+// consuming it. A missed or guarded kick gets no such redirect.
+constexpr bool LowRedirect(bool second, int rank, int action, unsigned chain,
+                           bool landed, unsigned nextMove)
+{
+    return !second && rank >= 2 && action == 301 && chain >= 3 &&
+           landed && (nextMove & 1);
 }
 
 // A partner may take over during recovery only if it can already
@@ -155,6 +185,15 @@ inline float ClearLane(float x, float z, float leadX, float leadZ, float floorDe
     float sign = std::abs(offset) < 50.f ? (second ? 1.f : -1.f) : std::copysign(1.f,offset);
     if (std::abs(floorDepth + sign*leadX/distance*420.f) > limit) sign = -sign;
     return sign/distance;
+}
+
+// After a blocked long kick the native idle transition can shove
+// the approaching partner back outside the pursuit band. Give a
+// running partner the approach while the lead is cooling down.
+// This changes pursuit distance only. Strike reach stays unchanged.
+constexpr bool ClosingPartner(int previous, bool guarded, unsigned delay, bool walking, float speed)
+{
+    return previous == 3812 && guarded && delay && walking && speed >= 70.f;
 }
 
 // The second soldier closes during the last part of the shared lock.

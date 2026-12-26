@@ -162,7 +162,14 @@ int main()
     assert(CanTakeLead(second,late,true,1610));
     assert(!CanTakeLead(second,pace,false,910));
     assert(!CanTakeLead(second,late,true,1856));
+    assert(CanTakeLead(second,late,true,2074,true));
+    assert(!CanTakeLead(second,late,true,2432,true));
+    assert(!CanTakeLead(second,pace,false,2074,true));
+    second.partnerDelay = 0;
+    assert(!CanTakeLead(second,late,true,2074,true));
+    second.partnerDelay = -1;
     second.Tick(true,103,900,false,false,false);
+    assert(!CanTakeLead(second,late,true,2074,true));
     assert(!CanTakeLead(second,late,true,900));
     assert(CanRealign(0,1214,5,1) && CanRealign(5,807,-225,1));
     assert(!CanRealign(6,1214,5,1) && !CanRealign(1,1214,5,-1));
@@ -186,6 +193,14 @@ int main()
         for (unsigned buttons : {BossCommand(9,1,draw),NativeCommand(DoctorMove(4,draw))})
             assert((buttons & 0xf000) && !(buttons & ~0xf00fu));
 
+    CpuRandom candidates;
+    candidates.Start(2);
+    for (unsigned n=0; n<32; ++n)
+    {
+        const auto move = candidates.NextMove();
+        assert(candidates.NextMove() == move);
+        assert(candidates.MoveDraw() == move);
+    }
     CpuRandom mainA, mainB;
     mainA.Start(3);
     mainB.Start(3);

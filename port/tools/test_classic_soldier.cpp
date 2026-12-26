@@ -64,6 +64,8 @@ int main()
     static_assert(SoldierMove(1220,4,2,3,false,false,false,3,301) == 301);
     pressure(2, {300,295});
     pressure(3, {296,295,353,353,295});
+    static_assert(SoldierMove(1230,0,3,0,true,false,false,3,300) == 295);
+    static_assert(SoldierMove(1230,4,3,0,true,false,false,4,295) == 300);
     for (const auto& clip : soldierClips)
     {
         if (!clip.index) continue; // Optional local TU3 data.
@@ -71,6 +73,7 @@ int main()
         assert(SoldierPower(clip.action, 1) > 1 && SoldierCommand(clip.action));
         for (const auto& other : soldierClips)
             if (&clip != &other) assert(other.index != clip.index && other.action != clip.action);
+        if (clip.action == 305) assert(clip.first == 9 && clip.last == 9);
         constexpr unsigned actor = 1024, bank = 4096, moves = 8192, hits = 500000;
         const auto row = moves + clip.index * 112, hit = hits + clip.hit * 12;
         std::map<unsigned,unsigned> data{

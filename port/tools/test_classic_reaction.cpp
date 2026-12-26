@@ -8,6 +8,11 @@
 
 using namespace tekken_force::classic;
 
+static_assert(DoctorProbe(4,0,1,2617.f) && !DoctorProbe(3,0,1,2617.f));
+static_assert(!DoctorProbe(4,1,1,2617.f) && !DoctorProbe(4,0,7,2617.f));
+static_assert(!DoctorProbe(4,0,1,1500.f) && !DoctorProbe(4,0,1,3250.f));
+static_assert(DoctorStep(18) > 29.f && !DoctorStep(19));
+
 namespace {
 // Host doubles for the same post-contact and end-of-tick path as the game.
 struct PPCContext {};

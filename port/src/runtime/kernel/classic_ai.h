@@ -36,9 +36,11 @@ struct CpuRandom
 
     // Native attack candidates are a different set from the PS1 records.
     // A separate stream keeps move choice independent of partner lock rolls.
+    constexpr unsigned NextMove() const { return moveState >> 29; }
+
     constexpr unsigned MoveDraw()
     {
-        const auto choice = moveState >> 29;
+        const auto choice = NextMove();
         moveState = moveState * 1664525u + 1013904223u;
         return choice;
     }
@@ -235,11 +237,13 @@ constexpr float EntryLane(float along, float otherAlong, float depth, float othe
 
 // Avoid making the ready CPU wait behind a distant or cooling attacker.
 // Only an idle approach can be handed off, never windup or recovery.
-constexpr bool CanTakeLead(const CpuClock& candidate, const CpuPace& pace, bool focused, float range)
+constexpr bool CanTakeLead(const CpuClock& candidate, const CpuPace& pace, bool focused, float range,
+                           bool enteringRun = false)
 {
     // Let the new lead align itself. The supporting position is outside
     // the strike lane by design. The command still requires legal reach.
-    return range < crowRanges[1] && candidate.decision && !candidate.delay && candidate.partnerDelay < 0 &&
+    return range < crowRanges[enteringRun ? 2 : 1] && candidate.decision && !candidate.delay &&
+           candidate.partnerDelay < 0 &&
            (focused || pace.offTarget < 4096);
 }
 
