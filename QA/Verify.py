@@ -50,6 +50,9 @@ def combat_award(event):
 
 def combat_awards(log):
     awards = Counter()
+    for event in events(log, 'classic-friendly'):
+        require(int(event['fromPlayer']) == 0 and int(event['points']) == 0,
+                f"Friendly hit credited to player at {event['tick']}")
     for tag in ('classic-hit', 'classic-timed'):
         for event in events(log, tag):
             awards[int(event['tick'])] += combat_award(event)

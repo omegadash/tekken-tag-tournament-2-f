@@ -3,7 +3,8 @@
 Use a private Expanded binary observation and one or more Classic gameplay
 traces. Optional pressure details include CPU commands and animation timings.
 Use --sustained for both soldiers over the longest shared interval through
-the first player KO. Add --ticks to compare a shorter opening window.
+the first player KO. Add --spacing for floor positions throughout play
+or --ticks to compare a shorter opening window.
 No game memory is written.
 """
 
@@ -27,6 +28,11 @@ class Fighter:
     active: bool
     action: int
     separation: float | None = None
+    # Relative to the player in Expanded floor coordinates. A missing
+    # position denotes an absent actor. The CPU attack flag is independent.
+    position: tuple[float, float] | None = None
+    # HP after an observed loss. Zero marks a KO.
+    hp_after_loss: int | None = None
 
 
 @dataclass
@@ -53,6 +59,7 @@ def reference(folder, chapter=0, boss=False, pressure=False):
     # relative to those slices. Ignore the intro and align on positive HP.
     with (folder / "samples.bin").open("rb") as stream:
         previous_buttons = None
+        previous_hp = [0, 0]
         while raw := stream.read(32772):
             if len(raw) != 32772:
                 raise ValueError("Incomplete Expanded frame")
@@ -69,7 +76,10 @@ def reference(folder, chapter=0, boss=False, pressure=False):
                 raise ValueError(f"Wrong reference chapter in {folder}")
             if read(0x18, "h") != 7:
                 raise ValueError(f"Expected Xiaoyu in {folder}")
-            if read(actor + 0x3F4) <= 0 or (read(script + 0x6D0) == 2) != boss:
+            # A partner can KO the lead and hit P1 on the same tick.
+            # Retain that last contact, never the following death pose.
+            ending = read(actor + 0x3F4) <= 0
+            if (ending and not (pressure and previous_hp[0])) or (read(script + 0x6D0) == 2) != boss:
                 if previous_buttons is not None:
                     break
                 continue
@@ -93,18 +103,29 @@ def reference(folder, chapter=0, boss=False, pressure=False):
                 fighters = []
                 for i in range(1 if boss else 2):
                     c, a = cpu + i * 0x330, actor * (i + 1)
-                    live = read(a + 0x3F4) > 0
+                    life = read(a + 0x3F4)
+                    live = life > 0
                     action = read(a + 160, "h")
-                    gap = math.hypot(read(a + 0xF68) - tick.x, read(a + 0xF70) - tick.z)
+                    offset = (read(a + 0xF68) - tick.x, read(a + 0xF70) - tick.z)
+                    # HP also changes when a slot is cleared or reused.
+                    # Require a damage record on the victim this tick.
+                    loss = (life < previous_hp[i] and read(a + 0xCE, "B") and
+                            any(read(a+j+33, "B") and read(a+j+30, "h") > 0 for j in (0x13C, 0x168)))
+                    previous_hp[i] = max(0, life)
                     fighters.append(Fighter(read(c + 4, "H") if live else 0, action,
                                             read(a + 88, "h"), live and bool(read(c + 80, "h")),
-                                            action, gap if live else None))
+                                            action, math.hypot(*offset) if live else None,
+                                            offset if live else None, max(0, life >> 16) if loss else None))
                 tick.fighters = tuple(fighters)
                 if read(0xCE, "B"):
                     tick.contacts = tuple(
                         (read(j + 32, "B"), "guard" if read(j + 34, "B") else "hit", read(j + 30, "h"))
                         for j in (0x13C, 0x168) if read(j + 33, "B"))
+            if ending and tick.fighters[0].hp_after_loss != 0:
+                break
             yield tick
+            if ending:
+                break
 
 
 def logged_contacts(log):
@@ -121,6 +142,7 @@ def logged_contacts(log):
 
 def classic(folder, chapter=0, boss=False, contacts=None):
     previous_tick = None
+    previous_enemies = None
     first = None
     with (folder / "gameplay.jsonl").open("rb") as stream:
         for line in stream:
@@ -136,7 +158,8 @@ def classic(folder, chapter=0, boss=False, contacts=None):
                 if not enemy["live"]:
                     continue
                 first = enemy["gen"]
-            if not enemy["live"] or enemy["gen"] != first:
+            ending = not enemy["live"]
+            if enemy["gen"] != first or (ending and contacts is None):
                 break
             if previous_tick is not None and row["tick"] != previous_tick+1:
                 raise ValueError(f"Skipped simulation tick after {previous_tick}")
@@ -150,9 +173,19 @@ def classic(folder, chapter=0, boss=False, contacts=None):
                     e = row["enemies"][slot]
                     # The native command stays latched through recovery.
                     sent = e["live"] and (e["strike"] or e["sent"])
+                    # TraceGameplay writes enemy offsets relative to P1.
+                    # Its FloorDepth axis is reversed from Expanded +F70.
+                    position = ((e["along"], -e["depth"]) if e["live"] and
+                                "along" in e and "depth" in e else None)
+                    prior = previous_enemies[slot] if previous_enemies else None
+                    loss = (prior and prior["live"] and e.get("onStage") and e.get("id")
+                            and prior.get("id") == e["id"] and "gen" in e and prior.get("gen") == e["gen"]
+                            and e["hp"] < prior["hp"])
                     fighters.append(Fighter(e["command"] if sent else 0, e["move"], e["frame"],
                                             bool(e["live"]), e.get("classicAttack", 0),
-                                            e.get("range") if e["live"] else None))
+                                            e.get("range") if e["live"] else None, position,
+                                            e["hp"] if loss else None))
+                previous_enemies = row["enemies"]
                 tick.fighters = tuple(fighters)
                 events = []
                 for action, kind, damage in contacts.get(row["tick"], ()):
@@ -162,7 +195,11 @@ def classic(folder, chapter=0, boss=False, contacts=None):
                     source = 1 if boss else candidates[0] if len(candidates) == 1 else 0
                     events.append((source, kind, damage))
                 tick.contacts = tuple(events)
+            if ending and tick.fighters[0].hp_after_loss != 0:
+                break
             yield tick
+            if ending:
+                break
 
 
 def report(label, rows):
@@ -311,6 +348,47 @@ def sustained(samples, count):
             print(f"{cpu or 'All'} | " + " | ".join(cells))
 
 
+def spacing(samples, count):
+    """Use identical live ticks for each slot across runs, including idle frames."""
+    live = [t for t in range(count) if all(rows[t].life > 0 for _, rows in samples)]
+    slots = len(samples[0][1][0].fighters)
+    shared = []
+    print("Floor gaps use actor roots in simulation units. Positions require the player and "
+          "indicated CPUs alive in every run. Offscreen approaches count. HP drops include "
+          "KOs anywhere in the shared window, independent of other runs' slot occupancy.")
+    print("Run | CPU | Ticks | Median range | Median along gap | Median depth gap | "
+          "Ticks <900 | Ticks <1536 | HP drops | KOs")
+    for slot in range(slots):
+        times = [t for t in live if all(rows[t].fighters[slot].separation is not None
+                                       for _, rows in samples)]
+        shared.append(times)
+        for label, rows in samples:
+            hp = [row.fighters[slot].hp_after_loss for row in rows[:count]]
+            losses = f"{sum(v is not None for v in hp)} | {hp.count(0)}"
+            if not times:
+                print(f"{label} | {slot+1} | 0 | - | - | - | - | - | {losses}")
+                continue
+            actors = [rows[t].fighters[slot] for t in times]
+            if any(f.position is None for f in actors):
+                raise ValueError(f"Missing floor offsets in {label} for CPU {slot+1}")
+            gaps = [f.separation for f in actors]
+            along, depth = zip(*(f.position for f in actors))
+            print(f"{label} | {slot+1} | {len(times)} | {median(gaps):.0f} | "
+                  f"{median(map(abs, along)):.0f} | {median(map(abs, depth)):.0f} | "
+                  f"{sum(d < 900 for d in gaps)} | {sum(d < 1536 for d in gaps)} | {losses}")
+    if slots != 2:
+        return
+    both = set(shared[0]).intersection(shared[1])
+    if both:
+        print("Run | Pair ticks | Median soldier gap | Opposite sides along stage | Both <1536")
+        for label, rows in samples:
+            pairs = [rows[t].fighters for t in both]
+            gap = median(math.dist(a.position, b.position) for a, b in pairs)
+            opposite = sum(a.position[0] * b.position[0] < 0 for a, b in pairs)
+            close = sum(max(a.separation, b.separation) < 1536 for a, b in pairs)
+            print(f"{label} | {len(both)} | {gap:.0f} | {opposite} | {close}")
+
+
 def aligned_count(samples, limit=None, through_ko=False):
     count = min(len(rows) for _, rows in samples)
     if limit is not None:
@@ -360,8 +438,10 @@ def main():
     parser.add_argument("--travel", action="store_true", help="compare uninterrupted horizontal movement")
     parser.add_argument("--pressure", action="store_true", help="compare both CPU commands, clip timing and contacts")
     parser.add_argument("--sustained", action="store_true", help="summarize both CPU slots through the first KO")
+    parser.add_argument("--spacing", action="store_true", help="include matched floor gaps and pair positions (implies --sustained)")
     args = parser.parse_args()
     boss = args.gate_boss or args.chapter == 4
+    args.sustained = args.sustained or args.spacing
     details = args.pressure or args.sustained
     samples = [("Expanded", list(reference(args.reference, args.chapter, boss, details)))]
     for folder in args.runs:
@@ -381,6 +461,8 @@ def main():
     if args.sustained:
         print(f"Chapter {args.chapter}, {'boss' if boss else 'soldier'}, {samples[0][1][0].actor_hp} HP.")
         sustained(samples, count)
+        if args.spacing:
+            spacing(samples, count)
         if not args.pressure:
             return
     print(f"Chapter {args.chapter}, {'boss' if boss else 'soldier'}, {samples[0][1][0].actor_hp} HP. "

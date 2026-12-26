@@ -125,6 +125,34 @@ struct Recoil
         }
     }
 
+    // Clean native low punches can pull the target back in on
+    // the first step too. The standing right kick can slide sideways
+    // by 25 per frame. Only remove these verified animation offsets.
+    float ImpulseLength(unsigned frame, float length, float projection) const
+    {
+        if (kind != Reaction::Stationary) return length;
+        if (soldierAction == 301 && length <= 25.05f) return 0;
+        if (projection < 0.f)
+        {
+            if (soldierAction == 353 && length <= (frame == 1 ? 45.f : 200.f)) return 0;
+            if (frame > 1 && reverseSlide && std::abs(length-10.f) < 0.05f) return 0;
+        }
+        return length;
+    }
+
+    // On these two standing reactions the native skeleton starts a
+    // second full impulse after the last measured floor step. Keep the
+    // accepted root only for the same uninterrupted, confirmed stagger.
+    bool Settled(uint64_t now, uint32_t hp, uint32_t motion, unsigned frame) const
+    {
+        // Model publication may already have read the next animation
+        // frame before the following simulation tick advances the clock.
+        const auto age = now - tick;
+        return kind == Reaction::Stationary && (soldierAction == 296 || soldierAction == 301) &&
+               applied == Duration() && frame > applied && frame <= 38 && (frame == age || frame == age+1) &&
+               hp && hp == life && motion && motion == move;
+    }
+
     bool NativeStep(unsigned frame, float length)
     {
         // Validate the TU3 push before applying each correction. The two
@@ -183,6 +211,8 @@ struct Recoil
         {
             constexpr float mid[] = {391,185,91,94,43,34,14,13};
             constexpr float low[] = {108,78,92,98,52,44,25,27};
+            constexpr float right[] = {421,196,94,95,44,34,13,13};
+            if (soldierAction == 301) return right[frame-1];
             if (soldierAction == 296) return mid[frame-1];
             if (soldierAction == 353) return low[frame-1];
         }

@@ -8,6 +8,27 @@ using namespace tekken_force::classic;
 
 int main()
 {
+    assert(WalkFraction(1039,30) == .5f);
+    assert(!WalkFraction(920,30) && WalkFraction(910,-30) == 1.f);
+    assert(WalkFraction(1170,30) == 1.f && WalkFraction(900,0) == 1.f);
+    static_assert(GuardStep(353,13,1060,79) == -20.f);
+    static_assert(GuardStep(301,15,820,46) == -42.f);
+    static_assert(GuardStep(353,14,810,0) == 0.f && GuardStep(300,1,800,46) == 46.f);
+    static_assert(GuardStep(301,15,1400,46) == 46.f);
+    static_assert(PartnerMid(true,3,296,1,true,2));
+    static_assert(!PartnerMid(true,3,296,1,false,2) && !PartnerMid(true,1,296,1,true,2));
+    static_assert(!PartnerMid(false,3,296,1,true,2) && !PartnerMid(true,3,296,2,true,2));
+    static_assert(!PartnerMid(true,3,296,1,true,4) && !PartnerMid(true,3,295,1,true,2));
+    static_assert(PursueString(3,0,2,0,false,2630) && !PursueString(3,0,1,0,false,2630));
+    static_assert(!PursueString(3,0,2,0,true,2630) && !PursueString(3,0,3,8,false,2630));
+    static_assert(!PursueString(2,0,2,0,false,2630) && !PursueString(3,2,2,0,false,2630));
+    static_assert(!PursueString(3,0,3,0,false,1410) && !PursueString(3,0,3,0,false,3500));
+    assert(CrossingTurn(true,2,0,100,-1020,1025));
+    assert(!CrossingTurn(true,2,1,100,-1020,1025) && !CrossingTurn(true,2,0,0,-1020,1020));
+    assert(!CrossingTurn(true,1,0,100,-1020,1025) && !CrossingTurn(false,3,0,100,-1020,1025));
+    assert(CrossingPartner(340,700,353) && CrossingPartner(680,-420,296));
+    assert(!CrossingPartner(1200,300,296) && !CrossingPartner(600,-800,295));
+    assert(CrossingPartner(-800,100,3812) && !CrossingPartner(-800,100,300));
     static_assert(LowRedirect(false,3,301,3,true,5));
     static_assert(!LowRedirect(false,3,301,2,true,5));
     static_assert(!LowRedirect(false,3,301,3,true,4));

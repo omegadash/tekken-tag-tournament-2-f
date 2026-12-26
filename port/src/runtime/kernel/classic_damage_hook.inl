@@ -40,7 +40,13 @@ static void ClassicCredit(uint8_t* base, uint32_t victim, unsigned points)
 PPC_FUNC(sub_822E63E8)
 {
     const uint32_t victim = ctx.r3.u32, source = ctx.r4.u32, hit = ctx.r5.u32;
-    if (!EncounterPair(base, victim, source) || g_stage.Finished() ||
+    const bool pair = EncounterPair(base, victim, source);
+    const int partner = 3-g_attackOwner;
+    const bool friendly = !pair && (g_attackOwner == 0 || g_attackOwner == 3) &&
+        !g_stage.Boss() && g_stage.Active(0) && g_stage.Active(3) && source != victim &&
+        EncounterPair(base,PlayerFighter(base),source) && Enemies(base)[g_attackOwner] == source &&
+        Enemies(base)[partner] == victim && victim;
+    if ((!pair && !friendly) || g_stage.Finished() ||
         (hit != victim + 2652 && hit != victim + 2716) || Defeated(base, victim))
     {
         __imp__sub_822E63E8(ctx, base);
@@ -56,7 +62,7 @@ PPC_FUNC(sub_822E63E8)
     const auto nativeRegion = GRead32(base, hit + 36), flags = GRead32(base, hit + 60);
     // The direct clip is cleared on the way back to idle. Keep the
     // actual block result until the next strike or the decision expires.
-    if (action == 3812 && (flags & tekken_force::classic::Contact::guarded) &&
+    if (!friendly && action == 3812 && (flags & tekken_force::classic::Contact::guarded) &&
         g_attackOwner >= 0 && Enemies(base)[g_attackOwner] == source)
         g_enemies[g_attackOwner].guardedKick = true;
     const auto region = (action == 3659 || action == 300) ? tekken_force::classic::DamageRegion(
@@ -71,15 +77,19 @@ PPC_FUNC(sub_822E63E8)
         GRead32(base, victim + 460) != 0
     };
     const int damage = contact.Damage(native);
-    ClassicBeginReaction(base, victim, source, action, contact, damage);
+    // Friendly damage can remove a soldier, but must not trigger the
+    // stage's fallback award for an unaccounted change in enemy life.
+    if (friendly && damage > 0) g_stage.actors[partner].credited = true;
+    if (!friendly) ClassicBeginReaction(base, victim, source, action, contact, damage);
     if (damage != native) GWrite32(base, hit + 44, prior + uint32_t(damage));
     const bool fromPlayer = source == PlayerFighter(base);
     const unsigned points = fromPlayer ? tekken_force::classic::HitPoints(contact.power) : 0;
     ClassicCredit(base, victim, points);
     if (std::getenv("TTT2_TF_DIAG"))
-        std::fprintf(stderr, "[classic-hit] tick=%llu fromPlayer=%d raw=%d region=%u flags=%08X "
+        std::fprintf(stderr, "[%s] tick=%llu fromPlayer=%d raw=%d region=%u flags=%08X "
                      "rival=%d frame=%d startup=%d special=%d priorAir=%d native=%d classic=%d points=%u "
                      "action=%d sourcePower=%d nativeRegion=%u move=%.48s\n",
+                     friendly ? "classic-friendly" : "classic-hit",
                      (unsigned long long)g_cameraTick, int(fromPlayer), contact.power, contact.region,
                      contact.flags, contact.defendingPower, contact.defendingFrame, contact.defendingStartup,
                      int(contact.specialCounter), int(contact.priorAirHit), native, damage, points,

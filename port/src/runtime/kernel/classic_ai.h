@@ -56,6 +56,14 @@ struct CpuRandom
         return value;
     }
 
+    // Consecutive low-bit rolls 8, 43 and 218 all fail a 1024
+    // off-target check. Disperse that order without changing any
+    // odds, the private clock draws, or the number of rolls.
+    constexpr unsigned FocusRoll()
+    {
+        return (Draw(4095) * 0x9e3779b9u) & 4095u;
+    }
+
     constexpr unsigned Draw(unsigned mask)
     {
         const auto value = state & mask;

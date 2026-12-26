@@ -44,6 +44,7 @@ FloorPoint ClipBodyTravel(uint8_t*, const Body&, FloorPoint from, FloorPoint to)
     return blocked ? from : to;
 }
 void SetFloorPosition(PPCContext&, uint8_t*, uint32_t, float x, float z) { root = {x,z}; }
+static std::array<tekken_force::classic::Recoil, kMaxEnemies + 1> g_classicRecoil;
 #include "../src/runtime/kernel/classic_reaction_hook.inl"
 
 void Begin()
@@ -133,6 +134,35 @@ int main()
     recoil = {100, soldier, 15};
     assert(!recoil.Advance(101, soldier, 10, 42, 1, std::numeric_limits<float>::quiet_NaN()));
 
+    // Only the verified stationary clips can discard incidental motion.
+    // Keep outward low-punch travel and larger native impulses intact.
+    Recoil offset{};
+    offset.kind = Reaction::Stationary;
+    offset.soldierAction = 353;
+    assert(offset.ImpulseLength(1,45,-45) == 0);
+    assert(offset.ImpulseLength(1,46,-46) == 46);
+    assert(offset.ImpulseLength(1,45,45) == 45);
+    assert(offset.ImpulseLength(2,200,-200) == 0);
+    assert(offset.ImpulseLength(2,201,-201) == 201);
+    offset.soldierAction = 301;
+    assert(offset.ImpulseLength(1,25,0) == 0);
+    assert(offset.ImpulseLength(3,25.05f,25) == 0);
+    assert(offset.ImpulseLength(3,25.1f,-25) == 25.1f);
+    Recoil settled{100,0,103,42,Reaction::Stationary,8};
+    settled.soldierAction = 301;
+    assert(settled.Settled(109,103,42,9) && settled.Settled(132,103,42,32));
+    assert(!settled.Settled(109,102,42,9) && !settled.Settled(109,103,43,9));
+    assert(settled.Settled(109,103,42,10) && !settled.Settled(109,103,42,11));
+    assert(!settled.Settled(139,103,42,39));
+    settled.soldierAction = 353;
+    assert(!settled.Settled(109,103,42,9));
+    settled.soldierAction = 296;
+    assert(settled.Settled(109,103,42,9));
+    settled.applied = 7;
+    assert(!settled.Settled(109,103,42,9));
+    offset.kind = Reaction::Standing;
+    assert(offset.ImpulseLength(2,25,0) == 25);
+
     // Doctor 3659 in Underground. Verify every horizontal step through
     // landing while leaving TU3's move, posture and fall frames untouched.
     PPCContext ctx;
@@ -172,7 +202,8 @@ int main()
     // falls whose roots initially travel toward the attacking boss.
     auto replay = [&](int chapter, int actor, const char* name, int action, int power,
                       unsigned posture, std::initializer_list<float> native,
-                      unsigned count, float afterEight, float finish, bool wall = false)
+                      unsigned count, float afterEight, float finish, bool wall = false,
+                      uint32_t flags = 0x80400000)
     {
         g_cameraTick += 100;
         playerVictim = true;
@@ -183,7 +214,7 @@ int main()
         memory[player + 84] = 42;
         memory[player + kPosture] = 3;
         memory[soldier + 84] = actor;
-        ClassicBeginReaction(nullptr, player, soldier, action, Contact{power, 8, 0x80400000}, power);
+        ClassicBeginReaction(nullptr, player, soldier, action, Contact{power, 8, flags}, power);
         assert(g_classicRecoil[0].fighter == player);
         memory[player + kLife] -= power << 16;
         memory[player + kPosture] = posture;
@@ -201,9 +232,15 @@ int main()
         }
         assert(std::abs(root.x + finish) < 0.01f && !g_classicRecoil[0].fighter);
     };
+    // Action 301 has a distinct eight-frame recoil only for Aa's clean
+    // standing kick. The legacy clip and a counter retain generic travel.
+    replay(0, 0, "Aa_rk00F", 301, 16, 1, {25,-25,25,0,25,-25,25,25}, 8, 910, 910);
+    replay(0, 0, "Aa_rk00F", 301, 16, 1, {25}, 8, 421, 421, true);
+    replay(0, 0, "Aa_rk00F", 301, 16, 1, {0}, 8, 722, 722, false, 0x80600000);
     replay(0, 0, "La_t_srkF", 301, 16, 1, {0,0,0,0,3,0,1,3}, 8, 722, 722);
     replay(0, 0, "Va_t_srpF", 296, 14, 1, {0.5f}, 8, 865, 865);
     replay(0, 0, "Va_t_srpF", 296, 14, 1, {0,-16.7f}, 8, 865, 865);
+    replay(0, 0, "Pl_t_slpF", 353, 10, 1, {45,200}, 8, 524, 524);
     replay(0, 0, "Pl_t_slpF", 353, 10, 1, {5.5f}, 8, 524, 524);
     replay(0, 0, "Pl_t_slpF", 353, 10, 1, {11.8f}, 8, 524, 524);
     replay(0, 0, "Pl_t_slpF", 353, 10, 1, {11.8f,151}, 8, 524, 524);

@@ -1,5 +1,13 @@
 # Tekken Force development plan
 
+## Classic 7 · 26 December 2026
+
+The separate build on `tekken-force-classic` follows Classic 6 at 9963970. It changes locked walking distance, pressure decisions, the approach to a standing guard, the timing of linked attacks and how later Fortress pairs move around the player. Validated soldier swings can catch a nearby partner without crediting the player. See CLASSIC-7.md for all nine Normal Xiaoyu comparisons and VERIFICATION.md for actual test coverage.
+
+Use QA/Compare.py --spacing --pressure --ticks 1100 to measure median floor gaps, depth, opposite sides, time in close range, HP losses and attack timing. Compare the same input and slot occupancy across runs. All nine native test targets and 109 Python tests passed. Jun cleared Backstreets on Normal without retries, finishing with 86 HP, one heal and 20,700 points after the tally. Strict verification passed over 4,478 stage ticks with no framing misses. The linked campaign results below belong to Classic 6.
+
+Next measure how the partner repositions after contact, particularly the three partner KOs in Expanded's neutral Fortress run. Check the later Darkness kick hit region, guard count and timing of subsequent handoffs before changing move selection again. Keep comparisons separate from the Play profile and preserve the wake and scoring checks.
+
 ## Classic 6 · 26 December 2026
 
 Classic 6 follows 05c87b0 on `tekken-force-classic`. It covers the remaining Classic checks listed below. The original two-arena parent project is separate. See CLASSIC-6.md for the nine sustained comparisons, the Fortress pair, later Darkness, guarded approaches, falls, running kick and Doctor. VERIFICATION.md lists the actual builds, nine CTest targets, 104 Python tests, live throw, six selected clips, alternate fighters and difficulty checks.

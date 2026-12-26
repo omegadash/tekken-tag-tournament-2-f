@@ -193,6 +193,34 @@ int main()
         for (unsigned buttons : {BossCommand(9,1,draw),NativeCommand(DoctorMove(4,draw))})
             assert((buttons & 0xf000) && !(buttons & ~0xf00fu));
 
+    // Every 12-bit result occurs exactly once. Scrambling the off-target
+    // test must preserve both the threshold odds and all subsequent draws.
+    CpuRandom focus, plain;
+    focus.Start(3);
+    plain.Start(3);
+    bool seen[4096]{};
+    CpuClock ready;
+    ready.decision = true;
+    unsigned allowed = 0;
+    for (unsigned i=0; i<4096; ++i)
+    {
+        const auto roll = focus.FocusRoll();
+        plain.Draw(4095);
+        assert(roll < 4096 && !seen[roll]);
+        seen[roll] = true;
+        allowed += ready.CanStart(late,false,roll);
+        assert(focus.state == plain.state && focus.moveState == plain.moveState &&
+               focus.partnerState == plain.partnerState);
+    }
+    assert(allowed == 4096 - late.offTarget);
+    // Fortress starts at 1, then 8, 43, 218. Previously all three
+    // consecutive off-target attempts failed the 1024 threshold.
+    focus.Start(3);
+    focus.Draw(3);
+    assert(ready.CanStart(late,false,focus.FocusRoll()));
+    assert(!ready.CanStart(late,false,focus.FocusRoll()));
+    assert(ready.CanStart(late,false,focus.FocusRoll()));
+
     CpuRandom candidates;
     candidates.Start(2);
     for (unsigned n=0; n<32; ++n)

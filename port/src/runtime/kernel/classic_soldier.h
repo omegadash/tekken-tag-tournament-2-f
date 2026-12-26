@@ -16,6 +16,7 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
     if (opening && !second)
     {
         if (chapter == 3 && rank >= 2) return 3812;
+        if (chapter == 2 && rank == 1 && stationary) return 353;
         if (chapter == 2 && rank == 3) return 296;
         return CrowMove(range, draw, chapter, true);
     }
@@ -33,6 +34,10 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
     // Rising and crouching variants have their own recovery and reach.
     // The second right kick is only available through the first kick.
     if (previous == 376 && chain > 1) return 3805;
+    // The first Darkness soldier probes an upright guard twice
+    // before the mid. Each link still needs its own block and roll.
+    if (stationary && guarded && !second && chapter == 2 && rank == 1 && previous == 353 && chain > 1)
+        return chain == 2 ? 353 : 296;
     // The idle Fortress defender blocks the first mid. The lead then
     // gives ground with a long kick instead of driving into a jab.
     if (stationary && guarded && previous == 296 && chain > 1 && pick < 4) return 3812;

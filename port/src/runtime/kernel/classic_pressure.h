@@ -99,6 +99,35 @@ constexpr int FallingLink(const SoldierSwing& swing, bool second, unsigned chain
     return second && swing.action == 300 && chain == 2 ? 295 : 0;
 }
 
+// The reference walk settles around 1000-1060 against an upright
+// soldier in neutral. Consume only the inward part of the stride at
+// that limit. Never push the player back or block a step away.
+inline constexpr float standingGap = 1024.f;
+
+inline float WalkFraction(float range, float closing)
+{
+    if (!(closing > 0.f)) return 1.f;
+    return std::clamp((range-standingGap)/closing,0.f,1.f);
+}
+
+// On a committed standing attack leave space for a neutral guard.
+// Do not steer toward a moving victim or change a capsule or hit flag.
+constexpr float GuardStep(int action, unsigned age, float reach, float step)
+{
+    const unsigned start = action == 301 ? 16 : (action == 353 || action == 354) ? 14 : 0;
+    if (!start || !age || age >= start || reach <= 0.f) return step;
+    const float gap = 1080.f;
+    return std::min(step,std::max(-42.f,(reach-gap)/float(start-age)));
+}
+
+// Repeated high-rank partner mids have a second branch after the
+// first contact. The ordinary link, timer and heading checks still apply.
+constexpr bool PartnerMid(bool second, int rank, int action, unsigned chain,
+                          bool hit, unsigned nextMove)
+{
+    return second && rank >= 2 && action == 296 && chain == 1 && hit && nextMove < 4;
+}
+
 // The two later Fortress leads brake before their opening long
 // kick. Measured command distances were 2057 and 2083 floor units.
 constexpr bool LongProbe(unsigned chapter, unsigned slot, int rank, unsigned attacks)
@@ -171,6 +200,14 @@ inline bool MissedLine(int action, StrikeLine root, StrikeLine swept)
     return root.Outside(action) && swept.Outside(action);
 }
 
+// In Expanded either soldier can catch the other's strike. Limit
+// the extra native query to a close partner crossing the attack line.
+inline bool CrossingPartner(float along, float side, int action)
+{
+    return (along > 0.f || action == 3812) && std::abs(side) <= 780.f &&
+           along*along+side*side <= 1200.f*1200.f;
+}
+
 // A waiting body between the attacker and player should sidestep,
 // not continually push into its partner. Test against the segment in
 // floor coordinates so the same rule works from the back of the lane.
@@ -196,6 +233,16 @@ constexpr bool ClosingPartner(int previous, bool guarded, unsigned delay, bool w
     return previous == 3812 && guarded && delay && walking && speed >= 70.f;
 }
 
+// The opening Fortress partner is already moving up beside the
+// jab string. A second dash pause here leaves it outside the lane
+// for an entire turn. Direction holds and attack locks still apply.
+constexpr bool PursueString(unsigned chapter, int rank, unsigned chain, unsigned delay,
+                             bool idle, float range)
+{
+    return chapter == 3 && !rank && chain >= 2 && !delay && !idle &&
+           range >= crowRanges[0] && range < 3400.f;
+}
+
 // The second soldier closes during the last part of the shared lock.
 // It must still wait for its decision tick and an expired partner timer.
 constexpr bool PrepareFlank(const CpuClock& clock, bool canAttack)
@@ -208,6 +255,15 @@ inline bool CloseFlank(float along, float depth, float range)
     // A fresh attack can turn towards a close flank. During a
     // committed string use the stricter projection along the last blow.
     return range <= 1160.f && std::abs(depth) <= 1020.f && std::abs(along) >= .45f*range;
+}
+
+// The second soldier in a later Fortress pair can turn almost
+// sideways at the end of its crossing run. Only the first attack
+// gets this angle. Linked moves still require the committed line.
+inline bool CrossingTurn(bool partner, int rank, unsigned attacks, float x, float z, float range)
+{
+    return partner && rank >= 2 && !attacks && range <= 1160.f && std::abs(z) <= 1090.f &&
+           std::abs(x) >= .08f*range;
 }
 
 // Short long-kick starts separate the bodies to about 1100 by
@@ -226,7 +282,7 @@ constexpr float KickClearance(float start)
 constexpr float SoloBackstep(int action, float start, unsigned age)
 {
     if (action != 3812 || !age || age > 29 || start <= 0.f) return 0.f;
-    return std::clamp((1100.f-start)/10.f,0.f,30.5f);
+    return std::clamp((1100.f-start)/3.f,0.f,30.5f);
 }
 
 // A low poke from the outside lane leaves a gap. The second
@@ -257,6 +313,9 @@ constexpr float StrikeTravel(int action, unsigned age, bool landed, bool running
     }
     if (action == 301 && rank >= 2 && linked && age <= 14) return 68.f;
     if (action == 353 && linked && age <= 11) return 79.f;
+    // Badlands and Fortress open a further 500-600 units of space
+    // after the initial stagger. Leave the player's controls untouched.
+    if (action == 353 && landed && age >= 19 && age <= 43) return -21.f;
     if (action == 295 && linked && age <= 8) return 65.f;
     if ((action == 300 || action == 301) && linked && age <= 13) return 46.f;
     return 0;

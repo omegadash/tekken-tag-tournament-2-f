@@ -1,5 +1,17 @@
 # Verification
 
+## Classic 7
+
+The standalone Play executable has SHA-256 `6D463CD1CD9E40DBF6D17EA9A91D30B8E57A20CF9EDF01D69ED8B6759A21D137`. Two earlier Classic 7 builds used `EF9C9D1B67DFE09B1332137C1EF2584B21CEC4906BDE64365AB851394F1C322D` and `E43791D170200891CFCF6F7E5E1EA4D6E17F15951152D3CAFA1FF7412D8A64DC`. All three passed all nine CTest targets. All 109 Python tests passed. Import-Force.py --check reproduced the three private headers and verified 770 attack powers across 35 fighters against the local files.
+
+[Classic 7](CLASSIC-7.md) compares nine Normal Xiaoyu observations with Expanded 1.6.0 and Classic 6 at 9963970. The final adjustment allows an entering rank-zero Fortress partner to keep closing while the lead is in a string against a moving player. The final build also stops a held sidestep from carrying that partner into the wall and skips the orbit calculation at exactly zero separation. Both opening Fortress observations used the final executable. Badlands and the Jun run used the EF9C9D1B build. Backstreets, the three Darkness observations and the two higher-ranked Fortress pairs used E43791D1. The last movement changes target the opening Fortress pair.
+
+The nine common windows cover 7,327 ticks. Each comparison reported zero horizontal input mismatches, zero unassigned player contacts and zero unexplained player HP losses. Across the complete Classic 7 traces, 108 soldier commands used verified native clips, 74 by the lead and 34 by the partner. Three were committed missed follow-ups. No new attack started and no player damage was recorded during 630 wake-protected ticks. No turn, chain limit, partner lock or clip checks failed. The player torso projected into the frame on all 9,234 trace ticks. Projection alone cannot detect occlusion.
+
+The local damage routine agreed with all 103 contacts checked in Expanded, all 95 in the nine Classic 7 traces and all 52 in the separate Jun clear. This checks calculation given the contact inputs. A different hit region or guard result can still change damage. The Classic 7 observations included three soldier-on-soldier contacts and no player attacks. The score audit found no discrepancy over 8,880 active observation ticks and 4,342 active Jun ticks.
+
+Jun cleared Backstreets on Normal without retries, finishing with 86 HP, one heal and 20,700 points after the tally. Strict verification passed over 4,478 stage ticks with no framing misses. The separate Play profile still shows zero progress. The linked campaign, Doctor, alternate fighters and difficulty checks under Classic 6 are historical results. They were not all repeated for Classic 7.
+
 ## Classic 6
 
 The separate Play executable has SHA-256 `B2FAED0698A2F586872114AB701AF8DBF5D2FFED546076FD8CED68CFBE2651FD`. Play progress stayed at zero. Nine CTest targets and 104 Python tests passed. The importer reproduced all three private headers from the local Expanded 1.6.0 and TU3 files. It matched 770 attack powers across 35 fighters and checked 18 soldier clips.

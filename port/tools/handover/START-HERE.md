@@ -1,23 +1,22 @@
-# Classic 6
+# Classic 7
 
-Continue on `tekken-force-classic` after Classic 5 at 05c87b0. This is the standalone offline port. Read CLASSIC-FORCE.md for the launcher, CLASSIC-6.md for the Expanded comparisons and VERIFICATION.md for exact build coverage. The history below the parent branch heading in port/tools/tekken_force_roadmap.md describes the earlier project.
+Continue on `tekken-force-classic` after Classic 6 at 9963970. This is the standalone offline port. Start with CLASSIC-FORCE.md for the launcher, CLASSIC-7.md for measured results and VERIFICATION.md for the tested builds. The older parent branch history in port/tools/tekken_force_roadmap.md belongs to the two-arena project.
 
 ## Build and play
 
-Use your own Expanded 1.6.0 installation, supported US disc and TTT2 TU3 files. Run Import-Force.py with the Expanded folder, then repeat with --check. Use --tag-game to specify a nondefault Game folder. Run Build.ps1 and open Play-Classic-Force.cmd. Pick TEKKEN FORCE. Rebuilding preserves Play settings and keys. No generated table, disc data or executable is distributed.
+Use your own Expanded 1.6.0 installation, supported US disc and TTT2 TU3 files. Run Import-Force.py with the Expanded folder, then repeat with --check. Use --tag-game for a nondefault Game folder. Run Build.ps1 and open Play-Classic-Force.cmd. Pick TEKKEN FORCE. Rebuilding preserves Play settings and keys. The source distribution excludes game data, generated headers and executables.
 
-## Results and repeatable checks
+## Current checks
 
-All nine CTest targets and 104 Python tests passed. The importer checked 770 attack powers across 35 fighters and 18 soldier clips. The running kick and linked standing kick knock down the target. The same soldier can finish a missed jab and kick over a fall. Camera projection is measured independently after KO. The Doctor now probes before the opening dive.
+All nine CTest targets and 109 Python tests passed. The importer verified three private headers and 770 attack powers across 35 fighters. Use PowerShell 7.4 and Python on PATH.
 
-Jun earned all three keys from zero in linked QA saves. She cleared all four stages and Underground on the final build with 133,500 points and 118 HP. Run one used Normal and the next three used Easy. The play profile stayed at zero. The verification notes distinguish the builds and earlier attempts.
+- Compare an Expanded recording and private Classic traces with QA/Compare.py --chapter 3 --spacing --pressure --ticks 1100. Get a new trace with QA/Smoke.ps1 -Goal Observe -Xiaoyu -WithKeys -Sustained -Chapter 3 -TimeoutSec 240. Add -ObserveInput NEUTRAL for guard or -RankPair 3 for a late pair. Check matching input and starting HP. CLASSIC-7.md covers all nine samples.
+- The late Darkness opening matched the first four commands and contact ticks. The Fortress guard matched one hit, 13 blocks and 118 HP. The rank-three Fortress pair stood on opposite sides for 394 of 838 shared ticks, up from zero in Classic 6. Expanded recorded 655.
+- Confirm actual enemy interceptions in the classic-friendly events. They can produce a soldier KO and time gain but must award zero score. Never count them as incoming player hits. The neutral Fortress reference includes three partner KOs that were absent in Classic 7.
+- Jun cleared Backstreets on Normal without retries, finishing with 86 HP, one heal and 20,700 points after the tally. Strict verification passed over 4,478 stage ticks with no framing misses. The separate Play profile stayed at zero. The complete linked three-key and Doctor clear was on Classic 6. QA/Progression.ps1 -Difficulty Easy runs the longer campaign sequence. Supply the previous QA folders in order with -Completed to resume or check them. QA/Smoke-Moves.ps1 checks selected motions. For a live throw use QA/Smoke.ps1 -Goal Throw -TimeoutSec 240 and QA/VerifyThrow.py.
 
-Use PowerShell 7.4 with Python on PATH. QA/Progression.ps1 -Difficulty Easy runs the four campaigns. A prior set of QA folders in order can be supplied with -Completed. Verify.py checks retries, clock and score carry, gate and KO timing, direct entries, pitch, framing, tally, saved state and rewards. QA/Smoke-Moves.ps1 tests six selected motions. For a live throw run QA/Smoke.ps1 -Goal Throw -TimeoutSec 240 and pass its output folder to QA/VerifyThrow.py.
+## Remaining work
 
-For the Normal Fortress opening run QA/Smoke.ps1 -Goal Observe -Xiaoyu -WithKeys -Sustained -Chapter 3 -TimeoutSec 240. Add -ObserveInput NEUTRAL to check standing guard. Compare an Expanded recording and the new QA folder with QA/Compare.py --chapter 3 --sustained --ticks 1100 --pressure. Check matching inputs and initial HP.
+Look at the later partner sequences and the depth and timing of the approach. The first right kick in late Darkness hit a different body region. The standing Darkness replay had nine blocks against twelve in Expanded. Native animation, hit shapes and turn decisions can diverge even when the first inputs match. A torso projection check does not detect occlusion.
 
-## Limits
-
-The port retains native movement, collision and animation differences. Later choices, distance, guard rates, some airborne attacks, wake timing and the Doctor's later attacks differ from Expanded. Only Jun cleared the full route in this set. Other fighters and difficulties were tested in openings. Torso projection does not check occlusion.
-
-Keep game files, generated headers, builds, logs, profiles, recordings and Git recovery archives private. Preserve previous handovers. Include a fresh public documentation-only handover ZIP in each commit and verify the private recovery archive. Do not push or merge without authorization.
+Keep game files, generated headers, builds, logs, profiles, recordings and Git recovery archives private. Preserve previous handovers. Include a fresh documentation-only handover ZIP in each commit and verify the private recovery archive. Do not push or merge without authorization.

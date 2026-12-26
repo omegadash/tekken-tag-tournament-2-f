@@ -10,6 +10,10 @@ using namespace tekken_force::classic;
 
 int main()
 {
+    static_assert(SoldierMove(1200,0,2,1,false,true,false,1,0,false,true) == 353);
+    static_assert(SoldierMove(1200,0,2,0,false,true) == 300);
+    static_assert(SoldierMove(1050,2,2,1,false,false,false,2,353,false,true,true) == 353);
+    static_assert(SoldierMove(1050,2,2,1,false,false,false,3,353,false,true,true) == 296);
     static_assert(SoldierMove(1200,0,1,0,false,true) == 353);
     static_assert(SoldierMove(1200,0,1,0,true,true) == 300);
     static_assert(SoldierMove(1200,0,3,2,false,true) == 3812);

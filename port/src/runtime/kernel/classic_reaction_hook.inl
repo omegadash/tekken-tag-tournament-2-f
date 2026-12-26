@@ -1,7 +1,5 @@
 // Included by tekken_force.cpp before the damage hook. A multi-target jab
 // can have a different native reaction and travel limit on each victim.
-static std::array<tekken_force::classic::Recoil, kMaxEnemies + 1> g_classicRecoil;
-
 static void ClassicBeginReaction(uint8_t* base, uint32_t victim, uint32_t source, int action,
                                  const tekken_force::classic::Contact& contact, int damage)
 {
@@ -21,7 +19,8 @@ static void ClassicBeginReaction(uint8_t* base, uint32_t victim, uint32_t source
         if (kind == tekken_force::classic::Reaction::None) return;
         recoil = {g_cameraTick, victim, GRead32(base, victim + kLife), 0, kind};
         recoil.reverseSlide = action == 301 && GRead32(base, victim + 84) == 42;
-        if (kind == tekken_force::classic::Reaction::Stationary && contact.flags == 0x80400000)
+        if (kind == tekken_force::classic::Reaction::Stationary && contact.flags == 0x80400000 &&
+            (action != 301 || move == "Aa_rk00F"))
             recoil.soldierAction = action;
         if (recoil.AwayFromSource())
         {
@@ -54,19 +53,7 @@ static void ClassicApplyReaction(PPCContext& ctx, uint8_t* base, uint32_t fighte
     const auto start = FloorPosition(base, fighter);
     const float x = start.x - prior.x, z = start.z - prior.z;
     const unsigned frame = GRead32(base, fighter + 212);
-    float length = std::hypot(x, z);
-    // After a stationary first step, Jun's 301 stagger can slide exactly
-    // ten units per tick toward the attacker. Ignore just that reversed
-    // animation offset. All outward travel still gets a collision sweep.
-    if (recoil.kind == tekken_force::classic::Reaction::Stationary &&
-        frame > 1 && x * recoil.axisX + z * recoil.axisZ < 0)
-    {
-        // A clean low poke can also re-centre toward the attacking
-        // soldier after frame one creates space (151 on the second step
-        // in Badlands). Never allow that offset to undo the recoil.
-        const bool low = recoil.soldierAction == 353 && length <= 200.f;
-        if (low || (recoil.reverseSlide && std::abs(length - 10.f) < 0.05f)) length = 0;
-    }
+    const float length = recoil.ImpulseLength(frame,std::hypot(x,z),x*recoil.axisX+z*recoil.axisZ);
     if (!recoil.Advance(g_cameraTick, fighter, GRead32(base, fighter + kLife),
                         GRead32(base, fighter + 280), frame, length)) return;
     const bool away = recoil.AwayFromSource();

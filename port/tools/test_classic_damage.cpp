@@ -179,6 +179,25 @@ int main()
     assert(Strike(player, enemy, 20, 24) == 24 && !g_stage.score);
     force = true;
     assert(Strike(enemy, second, 20, 24) == 24 && !g_stage.score);
+    // A soldier can clip the waiting partner. Use the normal Force
+    // power without awarding the player contact or fallback points.
+    const auto saved = g_stage;
+    g_attackOwner = 0;
+    g_enemies[0].classicAttack = 296;
+    assert(Strike(enemy, second, 20, 24) == 12 && g_stage.actors[3].credited);
+    assert(Strike(second, enemy, 20, 24) == 24 && !g_stage.actors[0].credited);
+    g_stage.Tick(0,0,life,0,{hpA,0,0,hpB-(12u<<16)});
+    assert(!g_stage.score && !g_stage.actors[3].credited);
+    g_attackOwner = 3;
+    g_enemies[3].classicAttack = 3812;
+    assert(!Strike(second,enemy,25,0,Contact::guarded) && !g_enemies[3].guardedKick);
+    assert(!g_stage.actors[0].credited);
+    assert(Strike(second,enemy,25,35) > 0 && g_stage.actors[0].credited);
+    g_stage.Tick(0,0,life,0,{0,0,0,hpB-(12u<<16)});
+    assert(!g_stage.score && g_stage.defeated == 1 && g_stage.timeGain);
+    g_stage = saved;
+    g_attackOwner = -1;
+    g_enemies = {};
     assert(Strike(enemy, player, 20, 24) == 18 && !g_stage.score);
     g_enemies[0].classicAttack = 3812;
     assert(!Strike(enemy, player, 25, 0, Contact::guarded) && !g_enemies[0].guardedKick);
