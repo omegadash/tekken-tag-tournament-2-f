@@ -83,6 +83,9 @@ struct Stage
     static constexpr unsigned bossSlot = 1;
     static constexpr unsigned maxFrames = 99*60, fullLife = 130u << 16;
     static constexpr float length = 30720;
+    // The underground duel starts centred on the two fighters. The other
+    // four courses begin at the player's X before any introductory pan.
+    static constexpr float StartX(int chapter) { return chapter == 4 ? -1000.f : 0.f; }
     int chapter = 0, arena = firstArena;
     Phase phase = Phase::Advance;
     unsigned score = 0, defeated = 0, attacks = 0, wave = 0;
@@ -157,7 +160,9 @@ struct Stage
     {
         if (chapter == 4)
         {
-            if (!Boss()) { SetMode(2); Spawn(bossSlot, 2000, 0, 4, 0); }
+            // The Doctor moves during his entrance. Start at the release
+            // pose measured at the first playable Expanded tick.
+            if (!Boss()) { SetMode(2); Spawn(bossSlot, 1617, 36, 4, 0); }
         }
         else if (!Boss())
         {
@@ -320,7 +325,11 @@ struct Run
     void Enter(Stage& stage, float origin) const
     {
         stage = {};
-        stage.origin = origin;
+        stage.origin = origin - Stage::StartX(chapter);
+        // Fortress pans during the entrance, then locks at the first wave.
+        // Applying the offset after Events would strand both initial spawns.
+        stage.scroll = chapter == 3 ? 680.f : 0.f;
+        stage.camera.pitchGoal = classic::CameraTrack::initialPitch - 728;
         stage.chapter = chapter;
         stage.arena = arena;
         stage.score = entryScore;

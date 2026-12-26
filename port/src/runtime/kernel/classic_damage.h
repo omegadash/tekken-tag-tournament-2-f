@@ -6,31 +6,33 @@
 
 namespace tekken_force::classic {
 
-// The five recurring soldier attacks observed in Backstreets. Associate
-// power with the requested action, independent of the Combot's palette.
-// A zero-power move (e.g. the grab that starts a throw) must stay harmless.
+// The requested action identifies Crow's move independently of the Combot
+// palette. A zero-power move (e.g. the start of a throw) stays harmless.
 constexpr int SoldierPower(int action, int power)
 {
-    if (power <= 0) return power;
-    switch (action)
-    {
-    case 295: return 8;
-    case 296: return 14;
-    case 300: return 18;
-    case 301: return 16;
-    case 305: return 20;
-    default: return power;
-    }
+    if (power <= 0 || power >= 0x4000) return power;
+    for (auto& attack : crowAttacks)
+        if (attack.action == action) return attack.power;
+    return power;
 }
 
-// Only exact fighter / animation pairs observed in input replays qualify.
-// Guest move names can be shared by unrelated characters and by Combots.
-constexpr int FighterPower(uint32_t fighter, std::string_view name, int power)
+// Only the specific CPU commands for the Doctor's crouching strikes use
+// proxies. His player's own inputs and unrelated attacks remain native.
+constexpr int FighterPower(uint32_t fighter, std::string_view name, int power, int action = 0)
 {
-    if (power <= 0) return power;
-    if (fighter == 7 && name == "Fu_lp00" && xiaoyuJab[0]) return xiaoyuJab[0];
-    if (fighter == 7 && name == "Fu_lp00F" && xiaoyuJab[1]) return xiaoyuJab[1];
-    if (fighter == 42 && name == "Ju_lp00" && junJab[0]) return junJab[0];
+    if (power <= 0 || power >= 0x4000) return power;
+    if (fighter == 56 && ((action == 3650 && name == "Co_t_slp00" && power == 5) ||
+                          (action == 336 && name == "Co_t_slk00B" && power == 10)))
+        for (auto& attack : doctorAttacks)
+            if (attack.action == action) return attack.power;
+    // Imported by command path. Gate on the live fighter, animation AND
+    // native power in case a costume or move variant shares the name.
+    for (auto& attack : fighterAttacks)
+    {
+        if (attack.fighter > fighter) break;
+        if (attack.fighter == fighter && attack.native == power && attack.name == name)
+            return attack.power;
+    }
     return power;
 }
 

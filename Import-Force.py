@@ -13,6 +13,8 @@ import struct
 
 
 DEFAULT_ROOT = Path(r"C:\Games\tekken3-expanded-1.6.0")
+DEFAULT_GAME = Path(r"C:\Codex\M12-New-PC\Game")
+TAG_MOVES_SHA256 = "620c148813b8642538e2455287c423ad516575794f12daedc8cb71709fee81d9"
 HEADER = Path(__file__).resolve().parent / "port/src/runtime/kernel/classic_scripts.h"
 CUES = HEADER.with_name("classic_cues.h")
 AI = HEADER.with_name("classic_ai_data.h")
@@ -37,7 +39,7 @@ def payload(track, sector, offset, size):
     return result
 
 
-def read_tables(root):
+def read_tables(root, exe):
     with (root / "disc/Tekken 3 (USA) (Track 1).bin").open("rb") as track:
         digest = hashlib.sha1()
         for chunk in iter(lambda: track.read(1024 * 1024), b""):
@@ -59,7 +61,7 @@ def read_tables(root):
             if rows[-2][:2] != (30720, 6) or rows[-1][:2] != (32768, 7):
                 raise ValueError(f"Missing Force stage terminator in sector {sector}")
             scripts.append(rows)
-    return overlay, scripts
+        return overlay, scripts, move_blocks(track, exe)
 
 
 def expanded_routes(root):
@@ -95,35 +97,251 @@ def braces(values):
     return "{" + ", ".join(map(str, values)) + "}"
 
 
-def jab_powers(root, fighter):
-    """Read neutral LP and forward LP from the installed Expanded JMV v4 graph."""
+def u32(data, off):
+    return struct.unpack_from("<I", data, off)[0]
+
+
+def move_blocks(track, exe):
+    """US TEKKEN3.BNS entries 279 (shared) and 280 + key, including Crow."""
+    blocks = {}
+    for key in range(-1, 21):
+        sector, size = struct.unpack_from("<II", exe, 0x14C00 + (280 + key) * 8)
+        if size:
+            blocks[key] = payload(track, 250156 + sector, 0, size)
+    return blocks
+
+
+def native_move(blocks, key, alias):
+    # 8002BFE8 relocates move aliases. Read the original index directly.
+    data = blocks[key]
+    index = u32(data, u32(data, 12) + alias * 4)
+    if index & 0x40000000:
+        data, index = blocks[-1], index - 0x40000000
+    return data, u32(data, 8) + index * 56
+
+
+def native_attack(blocks, key, alias):
+    data, row = native_move(blocks, key, alias)
+    power = u32(data, row + 20) & 0x3FFF
+    first, last = data[row + 45:row + 47]
+    start = u32(data, 4) + u32(data, row + 12) * 12
+    for off in range(start, start + 256 * 12, 12):
+        if struct.unpack_from("<H", data, off)[0] == 0xC000:
+            return alias, power, first, last, data[off + 9]
+    raise ValueError(f"Missing recovery for move {key}/{alias}")
+
+
+def guest_pack(root, fighter):
     path = root / "build-release/mods/ttt1" / f"{fighter}-TTT1-combat.jmv"
     if not path.is_file():
-        return (0, 0)  # Optional pack. Retain native power.
+        return None
     if path.stat().st_size > 16 * 1024 * 1024:
         raise ValueError(f"Oversized combat pack for {fighter}")
     data = path.read_bytes()
-    # See load_combat() in Expanded src/tekken3_ttt1_combat.c. Each
-    # 16-byte directory entry ends with its count of 12-byte cancels.
     magic, version, size, count, neutral, _, _, records = struct.unpack_from("<8I", data)
     if (magic != 0x314D554A or version != 4 or size != len(data) or neutral >= count
             or records != 32 + count * 16 or records + count * 56 > size):
         raise ValueError(f"Unexpected combat pack for {fighter}")
-    size = struct.unpack_from("<I", data, 32 + neutral * 16 + 12)[0]
-    first = struct.unpack_from("<I", data, records + neutral * 56 + 12)[0]
-    if size > 4096 or first + size * 12 > len(data):
-        raise ValueError(f"Bad neutral cancel list for {fighter}")
-    powers = {0x0201: set(), 0x0401: set()}
-    for offset in range(first, first + size * 12, 12):
-        command, condition, _, dest = struct.unpack_from("<4H", data, offset)
-        if not condition and command in powers and 8192 <= dest < 8192 + count:
-            row = records + (dest - 8192) * 56
-            power = struct.unpack_from("<H", data, row + 20)[0] & 0x3FFF
-            powers[command].add(power)
-    return tuple(next(iter(values)) if len(values) == 1 else 0 for values in powers.values())
+    return data, count, neutral, records
 
 
-def generate(root, overlay, scripts, exe):
+def expanded_graph(blocks, exe, key, pack):
+    """Unconditional 12-byte cancels. See Expanded tools/t5/t3_moveset.py
+    and load_combat in src/tekken3_ttt1_combat.c. JMV aliases start at 8192.
+    """
+    def read(alias):
+        if pack:
+            data, count, _, records = pack
+            index = alias - 8192
+            row = records + index * 56
+            start = u32(data, row + 12)
+            length = u32(data, 32 + index * 16 + 12)
+            if length > 4096 or start + length * 12 > len(data):
+                raise ValueError(f"Invalid cancels for guest move {alias}")
+        else:
+            data, row = native_move(blocks, key, alias)
+            start = u32(data, 4) + u32(data, row + 12) * 12
+            length = 256
+
+        def rows():
+            for off in range(start, start + length * 12, 12):
+                rule = struct.unpack_from("<4H4B", data, off)
+                if rule[0] == 0xC000:
+                    break
+                if rule[0] == 0xC00C and not pack:
+                    group = 0x80017C78 - 0x8000F800 + rule[3] * 12
+                    for pos in range(group, group + rule[7] * 12, 12):
+                        shared = struct.unpack_from("<4H4B", exe, pos)
+                        if shared[0] == 0xC00D:
+                            break
+                        yield shared
+                else:
+                    yield rule
+
+        edges = {}
+        for cmd, cond, _, dest, *_ in rows():
+            if pack:
+                if cond or not 8192 <= dest < 8192 + count:
+                    continue
+            elif cond not in (0, key + 1, 0x6B) or dest >= 0xFB7:
+                continue
+            edges.setdefault(cmd, set()).add(dest)
+        return (u32(data, row + 20) & 0xFFFF, u32(data, row + 8) & 0xFFFF,
+                data[row + 45], edges)
+
+    return (8192 + pack[2] if pack else 3), read
+
+
+def tag_graph(data, base):
+    """TU3 COM block. Main cancels and shared groups use 32-byte rows.
+    Normalize buttons and direction bits to the PS1 command encoding.
+    """
+    def word(at):
+        return struct.unpack_from(">I", data, at)[0]
+
+    def half(at):
+        return struct.unpack_from(">H", data, at)[0]
+
+    def table(offset):
+        return base + 0x20C + word(base + offset), word(base + offset + 4)
+
+    moves, count = table(416)
+    hits, hit_count = table(336)
+    cancels, rules = table(368)
+    shared, groups = table(376)
+
+    def rows(index):
+        for off in range(cancels + 32 * index, cancels + 32 * rules, 32):
+            if word(off) == 0x8000:
+                break
+            if word(off) == 0x800B:
+                start = half(off + 28)
+                end = min(start + word(off + 24), groups)
+                for pos in range(shared + 32 * start, shared + 32 * end, 32):
+                    if word(pos) == 0x800C:
+                        break
+                    yield pos
+            else:
+                yield off
+
+    def read(index):
+        row = moves + index * 112
+        edges = {}
+        for off in rows(word(row + 20)):
+            direction, buttons, condition = struct.unpack_from(">3I", data, off)
+            dest = half(off + 28)
+            if condition or dest >= count or direction > 0x3FE:
+                continue
+            if direction == buttons == 0:
+                cmd = 0x10  # automatic follow-through
+            elif 0x40000001 <= buttons <= 0x4000000F:
+                cmd = direction << 4 | (buttons & 15)
+            else:
+                continue
+            edges.setdefault(cmd, set()).add(dest)
+        hit = word(row + 56)
+        # Strike throws (e.g. the airborne catch from d/f+3+4) can
+        # branch into victim-specific timed damage. Keep them native.
+        direct = hit < hit_count and not (word(row + 16) & 0x400000)
+        power = word(hits + hit * 12 + 4) if direct else 0
+        at = base + 0x20C + word(row)
+        name = data[at:data.index(b"\0", at)].decode("ascii")
+        return power, half(row + 18), word(row + 100), edges, name
+
+    return half(base + 138), read
+
+
+# Game roster id -> (COM block ordinal, SLUS move key or Expanded pack).
+# Ordinals differ from roster ids after Panda and in the DLC roster.
+FIGHTERS = {
+    0: (0, 0), 2: (2, 2), 3: (3, 3), 4: (4, 4), 5: (5, 5), 6: (6, 6),
+    7: (7, 7), 9: (9, 9), 10: (10, 10), 11: (11, 11), 12: (12, 12),
+    13: (13, 13), 14: (14, "Kazuya"), 15: (15, "Lee"), 19: (18, 16),
+    20: (19, "Roger"), 21: (20, 17), 22: (21, "Wang"), 23: (22, "Ganryu"),
+    25: (24, "Bruce"), 26: (25, "Baek"), 27: (26, "DevilJin"),
+    30: (29, "Armorking"), 33: (33, 8), 41: (41, 14), 42: (42, "Jun"),
+    43: (32, 11), 45: (44, "Kunimitsu"), 47: (46, 1), 50: (48, "Angel"),
+    51: (49, "Michelle"), 52: (50, "Pjack"), 53: (51, "Alex"),
+    54: (52, 14), 56: (54, 18), 58: (56, 8),
+}
+
+
+def matched_attacks(original, tag):
+    """Require one destination per command, matching hit height and
+    comparable startup. Drop conflicting paths to the same guest animation.
+    """
+    old_start, old_read = original
+    new_start, new_read = tag
+    found = {}
+    high = {0x412, 0x512}
+    buttons = (1, 2, 4, 8, 3, 12)
+    openers = [direction | b for direction in (0x200, 0x400, 0x100, 0x40, 0x80, 0x20)
+               for b in buttons]
+
+    def follows(edges, read):
+        return any(0 < read(i)[0] < 0x4000 and read(i)[2]
+                   for i in edges.get(0x10, ()))
+
+    def walk(old_edges, new_edges, depth):
+        # Up to three inputs plus the final automatic follow-through.
+        commands = openers if depth == 0 else (*buttons, 0x10) if depth < 3 else (0x10,)
+        for cmd in commands:
+            old, new = old_edges.get(cmd, ()), new_edges.get(cmd, ())
+            if len(old) != 1 or len(new) != 1:
+                continue
+            power, height, first, a = old_read(next(iter(old)))
+            native, level, start, b, name = new_read(next(iter(new)))
+            if not (0 < power < 0x4000 and 0 < native < 0x4000 and first and start):
+                continue
+            if height != level and not (height in high and level in high):
+                continue
+            if abs(first - start) > 4:
+                continue
+            # Avoid mapping a single strike onto the first of two, or vice versa.
+            if len(a.get(0x10, ())) > 1 or len(b.get(0x10, ())) > 1:
+                continue
+            if follows(a, old_read) != follows(b, new_read):
+                continue
+            found.setdefault((name, native), set()).add(power)
+            if depth < 3:
+                walk(a, b, depth + 1)
+
+    walk(old_read(old_start)[3], new_read(new_start)[3], 0)
+    for (name, native), values in sorted(found.items()):
+        if len(values) == 1:
+            yield json.dumps(name), native, next(iter(values))
+
+
+def fighter_attacks(root, game, blocks, exe):
+    path = game / "data006.bin"
+    if not path.is_file():
+        print("No data006.bin. Using the three replay-verified jab mappings only.")
+        for fighter, key, cmd, name in ((7, 7, 0x201, "Fu_lp00"), (7, 7, 0x401, "Fu_lp00F"),
+                                        (42, "Jun", 0x201, "Ju_lp00")):
+            pack = guest_pack(root, key) if isinstance(key, str) else None
+            if fighter == 42 and not pack:
+                continue
+            stance, read = expanded_graph(blocks, exe, key, pack)
+            targets = read(stance)[3].get(cmd, ())
+            if len(targets) == 1:
+                yield fighter, json.dumps(name), 7, read(next(iter(targets)))[0]
+        return
+    if path.stat().st_size != 77284880:
+        raise ValueError("Unexpected TTT2 data006.bin size")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != TAG_MOVES_SHA256:
+        raise ValueError("Unexpected TTT2 data006.bin checksum")
+    starts = [m.start() - 4 for m in re.finditer(b"COM\0\0\0\0\0", data)]
+    for fighter, (index, key) in FIGHTERS.items():
+        pack = guest_pack(root, key) if isinstance(key, str) else None
+        if isinstance(key, str) and not pack:
+            continue
+        original = expanded_graph(blocks, exe, key, pack)
+        for row in matched_attacks(original, tag_graph(data, starts[index])):
+            yield fighter, *row
+
+
+def generate(root, overlay, scripts, exe, blocks, game):
 
     def read(address, fmt):
         return struct.unpack_from("<" + fmt, overlay, address - OVERLAY_BASE)
@@ -157,8 +375,15 @@ def generate(root, overlay, scripts, exe):
     array("int hp[5][5]", ([n >> 16 for n in read(0x800B0684 + i * 20, "5I")] for i in range(5)))
     ints("koSeconds", (read(0x800B0672 + i * 4, "H")[0] for i in range(5)))
     ints("hurtPercent", struct.unpack_from("<14h", exe, 0x8001DEEC - 0x8000F800))
-    ints("xiaoyuJab", jab_powers(root, "Xiaoyu"))
-    ints("junJab", jab_powers(root, "Jun"))
+    out.append("struct Attack { int action, power, first, last, recovery; };")
+    array("Attack crowAttacks[]", (native_attack(blocks, 20, move) for move in
+                                  (295, 296, 300, 301, 305, 353, 354, 355, 356, 364,
+                                   372, 376, 3805, 3807, 3809, 3812)))
+    array("Attack doctorAttacks[]", (native_attack(blocks, 18, move) for move in (336, 3650, 3659)))
+    out.append("struct FighterAttack { unsigned fighter; const char* name; int native, power; };")
+    attacks = list(fighter_attacks(root, game, blocks, exe))
+    array("FighterAttack fighterAttacks[]", attacks)
+    print("Matched", len(attacks), "attack powers for", len({row[0] for row in attacks}), "fighters")
     out.append("// Boss time targets for carry-over. The run clock is separate.")
     ints("stageSeconds", (n // 60 for n in read(0x800B06F4, "5I")))
     ints("stageBonus", read(0x800B0708, "5I"))
@@ -220,7 +445,7 @@ def generate_ai(overlay, exe):
     out = [
         "// Generated locally from SLUS-00402 by Import-Force.py.",
         "#pragma once", "", "namespace tekken_force::classic {",
-        "struct CpuPace { unsigned index, base, delay[4], partnerDelay, partnerHold, offTarget; };",
+        "struct CpuPace { unsigned index, base, delay[4], partnerDelay, partnerHold, offTarget, chainLimit, chainRoll[2]; };",
         "inline constexpr CpuPace cpuRows[3][5] = {",
     ]
     for level in range(3):
@@ -228,12 +453,18 @@ def generate_ai(overlay, exe):
         for index in indices:
             # 80061488 copies a 110-byte row to AI state +568. 80058958
             # takes the signed halfword at +572 and one of +574..580.
-            base, *delay = cpu(0x800231AC + (level * 10 + index) * 110 + 4, "5h")
+            row = 0x800231AC + (level * 10 + index) * 110
+            base, *delay = cpu(row + 4, "5h")
+            # 80061768 takes the larger of +618 and +622. The adjacent
+            # continuation thresholds are read at 8005DB84 and 8005DDB0.
+            a, roll_a, b, roll_b = cpu(row + 50, "4h")
             # 8006178C caps only the independent partner table at row 3.
             locks = cpu(0x80022FA4 + 30 * level + min(index, 3) * 6, "3h")
-            if min([base, *delay, *locks]) < 0 or locks[2] > 4096:
+            if (min([base, *delay, *locks, roll_a, roll_b]) < 0 or min(a, b) < 1 or
+                    max(locks[2], roll_a, roll_b) > 4096):
                 raise ValueError("Invalid Force CPU row")
-            out.append("        " + braces([index, base, braces(delay), *locks]) + ",")
+            out.append("        " + braces([index, base, braces(delay), *locks, max(a, b),
+                                           braces([roll_a, roll_b])]) + ",")
         out.append("    },")
     # 800616C4 copies the actor's range record. 80059EF0 subtracts
     # 128 from separation before the first comparison.
@@ -287,14 +518,15 @@ def generate_cues(exe):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, nargs="?", default=DEFAULT_ROOT)
+    parser.add_argument("--tag-game", type=Path, default=DEFAULT_GAME, help="TTT2 Game directory with data006.bin")
     parser.add_argument("--check", action="store_true", help="verify all generated headers without writing")
     args = parser.parse_args()
     try:
         exe = (args.root / "disc/SLUS_004.02").read_bytes()
         if hashlib.sha256(exe).hexdigest() != EXE_SHA256:
             raise ValueError("Expected the SLUS-00402 executable listed in tools/bns_tool.py")
-        overlay, scripts = read_tables(args.root)
-        for path, data in ((HEADER, generate(args.root, overlay, scripts, exe)),
+        overlay, scripts, blocks = read_tables(args.root, exe)
+        for path, data in ((HEADER, generate(args.root, overlay, scripts, exe, blocks, args.tag_game)),
                            (CUES, generate_cues(exe)), (AI, generate_ai(overlay, exe))):
             if not path.exists() or path.read_bytes() != data:
                 if args.check:

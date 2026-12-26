@@ -8,9 +8,16 @@ param(
     [switch]$WithKeys,
     [switch]$CameraTrace,
     [switch]$Xiaoyu,
+    [switch]$GateBoss,
+    [ValidateRange(0,4)] [int]$Chapter = 0,
     [switch]$Capture
 )
 $ErrorActionPreference = 'Stop'
+if ($GateBoss -and ($Chapter -eq 4 -or $Goal -ne 'Observe')) { throw 'GateBoss needs Observe on 0 to 3' }
+if (($Chapter -or $GateBoss) -and (!$Xiaoyu -or $Goal -notin 'Observe','ForwardJab','Jab')) {
+    throw 'Chapter selection is limited to isolated Xiaoyu opening replays'
+}
+if ($Chapter -eq 4 -and !$WithKeys) { throw 'The Doctor replay needs -WithKeys' }
 if ($WithKeys -and $Goal -eq 'Run') { $Stages = 5 }
 if (!$WithKeys -and $Stages -eq 5) { throw 'Underground needs -WithKeys in the test profile' }
 $play = (Resolve-Path "$PSScriptRoot\..\Play").Path
@@ -92,6 +99,8 @@ $settings = @{
     TTT2_AUTO_SIGNIN = '0'
     TTT2_TF_AUTOUSER = '0'
     TTT2_TF_SELDIAG = '1'
+    TTT2_TF_QA_CHAPTER = [string]$Chapter
+    TTT2_TF_QA_GATE = [string][int]$GateBoss.IsPresent
     TTT2_TF_DIAG = '1'
     TTT2_TF_GAMEPLAY_TRACE = $trace
     TTT2_INPUT_SCRIPT_ONLY = '1'
@@ -114,6 +123,7 @@ try {
     $attacks = 0
     $sawGo = $false
     $observeStart = $null
+    $holdingRight = $false
     while ($clock.Elapsed.TotalSeconds -lt $TimeoutSec) {
         Start-Sleep -Milliseconds 75
         if ($game.HasExited) { throw "Guest exited with code $($game.ExitCode). See $log" }
@@ -129,6 +139,12 @@ try {
             }
         }
         if ((Test-Path -LiteralPath $pad) -and $null -eq $observeStart) { continue }
+        # Queue the long hold during the stage load. Immediate waves and
+        # the Doctor should see the same input on their first tick as Expanded.
+        if ($Goal -eq 'Observe' -and $selection -eq 6 -and !$holdingRight) {
+            Send-GamePad 'RIGHT 60000 0'
+            $holdingRight = $true
+        }
         if (!(Test-Path -LiteralPath $trace)) {
             if ($clock.ElapsedMilliseconds -ge $nextMenuPress) {
                 if ($selection -eq 0) { Send-GamePad @('START 150 1200','A 140 900','A 140 600') }
@@ -169,10 +185,12 @@ try {
                     Send-GamePad (@('RIGHT 900 0') + @('RIGHT+X 65 0','RIGHT 135 0') * 65)
                 } elseif ($Goal -eq 'Jab') {
                     Send-GamePad (@('RIGHT 920 0') + @('X 65 180') * 60)
-                } else { Send-GamePad 'RIGHT 30000 0' }
+                } elseif (!$holdingRight) { Send-GamePad 'RIGHT 30000 0' }
             }
             if ($r.phase -eq 3 -or $r.tick - $observeStart -ge 505) {
-                if ($r.wave -lt 2) { throw 'Did not reach the first soldier' }
+                if ($GateBoss -and !$r.boss) { throw 'Expected a gate boss' }
+                if ($r.chapter -ne $Chapter) { throw 'Wrong replay chapter' }
+                if ($r.wave -lt 2) { throw 'Did not reach the first encounter' }
                 if ($Goal -in 'Jab','ForwardJab' -and !$r.score) { throw 'No jab contact' }
                 if ($r.phase -eq 3) { throw 'Defeat in opening observation' }
                 $passed = $true
@@ -233,7 +251,12 @@ try {
         } else {
             $attacks++
             if ($attacks -eq 1) { Save-GameFrame 'contact' }
-            if ($attacks % 3 -eq 1) {
+            # Jun's neutral 3+4 covers two close opponents. Avoid feeding
+            # a forward transition into it during an incoming string.
+            if ($Goal -eq 'Run' -and !$Xiaoyu -and $enemy.range -lt 1575 -and $attacks % 5) {
+                Send-GamePad @('A+B 100 110','A+B 100 110')
+                Start-Sleep -Milliseconds 395
+            } elseif ($attacks % 3 -eq 1) {
                 Send-GamePad @("$toward 105 15",'A+B 120 310')
                 Start-Sleep -Milliseconds 520
             } else {

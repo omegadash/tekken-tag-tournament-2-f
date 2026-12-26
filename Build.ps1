@@ -21,9 +21,9 @@ if(!(Test-Path "$port\src\runtime\kernel_stubs.gen.cpp")){ Copy-Item "$deps/kern
 $lib = if (!$RecompilePpc -and (Test-Path "$Base\M1417-Build\tekken_ppc.lib")) { "$Base\M1417-Build\tekken_ppc.lib" } else { "" }
 cmake -S $port -B Build -G Ninja "-DTTT2_EXISTING_PPC:FILEPATH=$lib" -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_BUILD_TYPE= -DTTT2_PPC_OPT_LEVEL=1 -DTTT2_LOCAL_SAVES=ON "-DPPC_DIR=$deps/ppc" "-DXENON_UTILS=$deps/XenonUtils" "-DSIMDE_DIR=$deps/simde" "-DFFMPEG_SRC=$deps/FFmpeg-n7.1" "-DFFMPEG_BUILD=$deps/FFmpeg-config"
 if($LASTEXITCODE){exit $LASTEXITCODE}
-cmake --build Build --target tekken_force_controls_test tekken_force_camera_test tekken_force_classic_test tekken_force_sound_test tekken_force_ai_test tekken_force_damage_test --parallel $Jobs
+cmake --build Build --target tekken_force_controls_test tekken_force_camera_test tekken_force_classic_test tekken_force_sound_test tekken_force_ai_test tekken_force_damage_test tekken_force_reaction_test --parallel $Jobs
 if($LASTEXITCODE){exit $LASTEXITCODE}
-ctest --test-dir Build -R '^tekken_force_(controls|camera|classic|sound|ai|damage)$' --output-on-failure
+ctest --test-dir Build -R '^tekken_force_(controls|camera|classic|sound|ai|damage|reaction)$' --output-on-failure
 if($LASTEXITCODE -or $TestsOnly){exit $LASTEXITCODE}
 cmake --build Build --target tekken_recomp --parallel $Jobs
 if($LASTEXITCODE){exit $LASTEXITCODE}

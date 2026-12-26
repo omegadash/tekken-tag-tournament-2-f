@@ -30,6 +30,7 @@ std::array<uint32_t, 16384 / 4> words{};
 uint32_t GRead32(uint8_t*, uint32_t address) { return words.at(address / 4); }
 void GWrite32(uint8_t*, uint32_t address, uint32_t value) { words.at(address / 4) = value; }
 bool InPractice(uint8_t*) { return force; }
+void ClassicBeginReaction(uint8_t*, uint32_t, uint32_t, int, const Contact&, int) {}
 uint32_t PlayerFighter(uint8_t*) { return player; }
 std::array<uint32_t, 4> Enemies(uint8_t*) { return {enemy, 0, 0, second}; }
 bool IsEnemy(uint8_t*, uint32_t id) { return id == enemy || id == second; }
@@ -75,13 +76,37 @@ int main()
     // interrupted its jab, the third finished it with 1 HP of overkill.
     assert(FighterPower(42, "Fu_lp00", 7) == 7);
     assert(FighterPower(7, "Fu_lp01", 7) == 7);
-    constexpr int neutral = tekken_force::classic::xiaoyuJab[0];
-    assert(FighterPower(7, "Fu_lp00", 7) == (neutral ? neutral : 7));
-    constexpr int forward = tekken_force::classic::xiaoyuJab[1];
-    assert(FighterPower(7, "Fu_lp00F", 7) == (forward ? forward : 7));
+    assert(FighterPower(7, "Fu_lp00", 7) == 4);
+    assert(FighterPower(7, "Fu_lp00F", 7) == 5);
     assert(FighterPower(7, "Fu_lp00F", 0) == 0);
-    constexpr int jun = tekken_force::classic::junJab[0];
-    assert(FighterPower(42, "Ju_lp00", 7) == (jun ? jun : 7));
+    assert(FighterPower(7, "Fu_lp00F", 9) == 9);
+    using namespace tekken_force::classic;
+    for (const auto& attack : fighterAttacks)
+    {
+        assert(attack.power > 0 && attack.power < 0x4000);
+        assert(FighterPower(attack.fighter, attack.name, attack.native) == attack.power);
+        assert(FighterPower(attack.fighter, attack.name, 0) == 0);
+    }
+    if (std::size(fighterAttacks) > 3)
+    {
+        assert(FighterPower(13, "He_rp00", 10) == 12);
+        assert(FighterPower(13, "He_lp00", 7) == 5);
+        if (FighterPower(42, "Ju_lp00", 7) == 4)
+        {
+            assert(FighterPower(42, "Ju_mc03st", 5) == 15);
+            assert(FighterPower(42, "Ju_mc03st2_2", 21) == 21);
+            assert(FighterPower(42, "Ju_lplk", 12) == 7);
+            assert(FighterPower(42, "Ju_lp00F", 17) == 17); // changed from high to mid
+        }
+    }
+    assert(FighterPower(56, "Co_t_slp00", 5, 3650) == 3);
+    assert(FighterPower(56, "Co_t_slp00", 5) == 5);
+    assert(FighterPower(56, "Co_t_slk00B", 10, 336) == 12);
+    assert(FighterPower(56, "Co_t_slk00B", 10, 3650) == 10);
+    assert(FighterPower(56, "Bv_kamikaze", 25, 3659) == 25);
+    assert(SoldierPower(353, 13) == 10);
+    assert(SoldierPower(3812, 25) == 15);
+    assert(SoldierPower(353, 0x4000) == 0x4000);
     assert(FighterPower(42, "Ju_mc01", 15) == 15);
     assert(FighterPower(7, "Ju_lp00", 7) == 7);
     Contact forwardJab{5, 8};

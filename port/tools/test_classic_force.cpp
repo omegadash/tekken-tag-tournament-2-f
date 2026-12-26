@@ -4,6 +4,7 @@
 #endif
 #include "../src/runtime/kernel/classic_boss.h"
 #include <cassert>
+#include "../src/runtime/kernel/classic_stride.h"
 using tekken_force::classic::RouteBoss;
 static_assert(RouteBoss(9,0).fighter == 0 && RouteBoss(9,1).fighter == 5);
 static_assert(RouteBoss(9,2).fighter == 6 && RouteBoss(9,3).fighter == 13);
@@ -33,6 +34,31 @@ void TestRoutes()
             }
     assert(RouteBoss(47,0).fighter == RouteBoss(1,0).fighter);
     assert(RouteBoss(9,5).fighter == -1);
+}
+
+void TestStride()
+{
+    for (bool doubleTap : {false,true})
+    {
+        classic::AdvanceStride pace;
+        Stage stage;
+        float along = 0;
+        unsigned tick = 0;
+        while (!stage.active && tick < 70)
+        {
+            stage.Tick(along,0,life,0,{});
+            ++tick;
+            if (stage.active) break;
+            if (!doubleTap || tick <= 6 || tick > 11)
+                along += pace.Step(tick, doubleTap && tick > 11);
+            if (!doubleTap && tick == 10) assert(std::abs(along - 391) < 3);
+            if (!doubleTap && tick == 20) assert(std::abs(along - 657) < 3);
+        }
+        assert(tick == (doubleTap ? 31 : 52));
+        assert(std::abs(stage.scroll - (doubleTap ? 1620 : 1555)) <= 10);
+        assert(pace.Step(tick + 2, false) == 5);
+        assert(pace.Step(tick + 3, true) == 20);
+    }
 }
 
 void TestCameraAndFirstGate()
@@ -98,15 +124,23 @@ void TestStreamAndClock()
     Stage s;
     run.Enter(s, 0);
     assert(s.sequence == 33 && s.wait == 4 && s.active == 1);
+    assert(s.scroll == 680 && s.actors[0].along == 5680 && s.mode == 1);
+    Stage doctor;
+    Run underground;
+    underground.chapter = 4;
+    underground.Enter(doctor, -1000);
+    assert(doctor.origin == 0 && !doctor.scroll && doctor.Boss());
+    const auto& opponent = doctor.actors[Stage::bossSlot];
+    assert(opponent.along == 1617 && opponent.depth == -36 && opponent.life == HP(250));
     s.Tick(300, 0, life, 0, {HP(20)});
     assert(s.sequence == 34 && s.spawned == 8 && s.active == 9);
     s.Tick(300, 0, life, 0, {HP(20), 0, 0, HP(20)});
-    assert(s.sequence == 34 && !s.spawned && s.wait == 4 && !s.scroll);
+    assert(s.sequence == 34 && !s.spawned && s.wait == 4 && s.scroll == 680);
     for (int i = 1; i <= 4; ++i)
     {
         s.Tick(300, 0, life, 1, {0, 0, 0, HP(20)});
         assert(s.sequence == 34 + i && s.spawned == 1 && s.active == 9);
-        assert(s.wait == 4 - i && !s.scroll);
+        assert(s.wait == 4 - i && s.scroll == 680);
     }
     assert(!s.mode && s.defeated == 4 && s.score == 800);
     s.scroll = 2048;
@@ -187,7 +221,7 @@ void PlayChapter(Run& run, bool last)
     run.Enter(s, -100);
     assert(s.chapter == c && s.arena == Stage::arenas[c]);
     assert(s.score == run.entryScore && s.frames == run.entryFrames);
-    if (c == 4) assert(s.Boss() && s.frames == 3600 && s.actors[Stage::bossSlot].along == 1900);
+    if (c == 4) assert(s.Boss() && s.frames == 3600 && s.actors[Stage::bossSlot].along == 2517);
     else
     {
         // Lose after scoring and re-enter with the original chapter snapshot.
@@ -238,8 +272,8 @@ void PlayChapter(Run& run, bool last)
     assert(behind == rear[c]);
     assert(s.cursor == cursors[c] && s.Boss() && s.active == boss);
     // A 90-unit stride crosses the final trigger at 30,780. Badlands
-    // lacks the preceding camera lock and advances on the wait tick too.
-    if (c < 4) assert(s.scroll == (c == 1 ? 30870 : 30780) &&
+    // lacks the preceding camera lock. Fortress starts 680 units ahead.
+    if (c < 4) assert(s.scroll == (c == 1 ? 30870 : c == 3 ? 30740 : 30780) &&
                       s.actors[Stage::bossSlot].along == s.origin + s.scroll + 4096);
     const auto& b = s.actors[Stage::bossSlot];
     assert(b.rank == 4 && b.life == HP(hp[c][4]));
@@ -277,6 +311,7 @@ void PlayChapter(Run& run, bool last)
 int main()
 {
     TestRoutes();
+    TestStride();
     TestCameraAndFirstGate();
     TestStreamAndClock();
     TestFood();

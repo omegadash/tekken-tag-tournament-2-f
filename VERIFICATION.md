@@ -1,6 +1,24 @@
 # Verification
 
-## Gameplay parity build
+## Classic 2
+
+[The Classic 2 comparison](CLASSIC-2.md) covers the openings and gate fights. The launcher uses the build with SHA-256 `8D6ACDF9DAFEF92DDA128EF05ED2C7C40A7789E56B88A004F738FF2CA1A93683`. All seven CTest targets and 77 Python tests passed. The importer reproduced all three private headers. The play profile remained at progress 0.
+
+Jun completed Normal in a separate QA profile starting with three keys. The first attempt lost in Badlands. The revised controller replay uses Jun's neutral 3+4 more often against close groups. It cleared all five stages in one run, earned progress 4 and left the play profile untouched.
+
+| Stage | Boss | Score after tally | HP | Ticks | Heals |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Backstreets | Wang | 18,220 | 81 | 4,033 | 1 |
+| Badlands | Kazuya | 41,330 | 27 | 5,989 | 1 |
+| Darkness | Hwoarang | 74,300 | 77 | 3,888 | 0 |
+| Mishima Fortress | Heihachi | 115,470 | 109 | 4,398 | 0 |
+| Underground | Dr. Bosconovitch | 129,580 | 118 | 1,152 | 0 |
+
+The strict verifier passed all five stages in `QA/20261226-123442-CF089c0fd9`. Across 19,460 simulation ticks it found no missing samples within stages or player torso outside the safe view. It checked attack ownership, chain limits, held CPU inputs, slot reuse, camera pitch, life, score, clock carry, result bonuses and the saved completion flag. All 270 contacts matched the local SLUS calculation using the observed powers, regions and flags. Combat scoring matched on all 18,685 active ticks. This arithmetic check cannot detect a wrongly selected move or power.
+
+**Build scope.** The complete run and five Xiaoyu opening observations used build `24316F9F` (hash prefix). The subsequent build `CB428145` kept a committed attack's power through an airborne target transition. The two-stage Jun run `QA/20261226-124043-CF4f0664b1` passed strict verification on that build, with 129 contacts and 9,898 scoring ticks checked. Build `50009A43` adjusted the bear, Jin and Heihachi gate choices and the Fortress boss approach. The affected gate fights were retested separately. The last change affected only Heihachi's close movement. In `QA/20261226-124944-CF58388fc1`, his second attack input arrived at tick 210 instead of 444 and the trace showed no stalled turn. All three hits in that replay passed the independent damage check. A full campaign on the last executable, earning all three keys from zero, all difficulties and every roster pairing remain unverified.
+
+## Earlier gameplay parity build at 8acaad7
 
 The [comparison with Expanded](PARITY.md) covers the live controller inputs, AI timings and remaining differences. The branch launcher and the completed run in QA/20261226-111705-CFe9abd2e7 both used executable SHA-256 `C5D15BFF11A01D06E3025F00A22EF10524EC8B7FEAC4A223DD70E9952E8626D8`. Only test and documentation files changed after that runtime build.
 

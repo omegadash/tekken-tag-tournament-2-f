@@ -17,6 +17,7 @@ void TekkenForceBlankScreen(bool on, bool loading = false);          // tekken_f
 void TekkenForcePublishOverlay(uint8_t* base); // tekken_force.cpp
 int TekkenForceContinue(uint8_t* base);
 void TekkenForceNewRun(int arena);
+void TekkenForceReplayChapter(int chapter, bool gate);
 void TekkenForceSetDifficulty(tekken_force::Difficulty level);
 uint16_t TekkenForceMenuButtons();
 bool TekkenForceInBattle(uint8_t* base);
@@ -469,6 +470,16 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
         if (g_menu.Sample(TekkenForceMenuButtons()))
         {
             TekkenForceSetDifficulty(g_menu.selected);
+            // Isolated controller replays only. Keep regular selection, retries,
+            // the roster writer and actual campaign transfers on their usual path.
+            if (Diag() && std::getenv("TTT2_INPUT_SCRIPT_ONLY") && std::getenv("TTT2_TF_QA_XIAOYU") &&
+                std::getenv("TTT2_TF_GAMEPLAY_TRACE"))
+            {
+                const char* chapter = std::getenv("TTT2_TF_QA_CHAPTER");
+                const char* gate = std::getenv("TTT2_TF_QA_GATE");
+                if (chapter && *chapter >= '0' && *chapter <= '4' && !chapter[1])
+                    TekkenForceReplayChapter(*chapter - '0', gate && *gate == '1');
+            }
             if (Diag()) std::fprintf(stderr, "[tf-select] difficulty=%u\n", unsigned(g_menu.selected));
             SetPhase(kRoster);
         }
@@ -479,9 +490,8 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
         break;
     case kStage:
     {
-        const bool transfer = g_transfer == Transfer::Pick;
         const uint32_t phase = GRead32(base, c + kStagePhase);
-        const int arena = transfer ? TekkenForceArena() : kFirstArena;
+        const int arena = TekkenForceArena();
         // sub_8227B2F0 commits the arena to the battle settings and plays
         // cue 8256. Commit the same result without a menu sound or pad event.
         if (phase != 1 || GRead32(base, s0 + kState) != kStagePicking) break;

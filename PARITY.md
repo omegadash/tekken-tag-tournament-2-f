@@ -1,4 +1,6 @@
-# Gameplay comparison with Tekken 3 Expanded 1.6.0
+# Initial gameplay comparison with Tekken 3 Expanded 1.6.0
+
+This page records the earlier Backstreets build. See [Classic 2](CLASSIC-2.md) for the current comparisons across all four chapters and the Doctor encounter.
 
 The tests use the US SLUS-00402 disc and the local Expanded build. The reference harness recompiled the frontend with a controller replay and a sampler at vertical blank, then linked the installed game objects. It ran headless with separate settings and memory cards disabled. No game logic, fighter stats or health were edited. The TTT2 replay uses the same fighter and difficulty for the opening comparison and records gameplay ticks in an isolated offline session.
 

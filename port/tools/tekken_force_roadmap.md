@@ -1,6 +1,12 @@
 # Tekken Force development plan
 
-## Classic Force branch · 26 December 2026
+## Classic 2 · 26 December 2026
+
+This update follows 8acaad7 on `tekken-force-classic`. See CLASSIC-2.md for direct Expanded comparisons of all stage openings, the Doctor and four isolated boss fights. The private importer paired 770 attack powers across 35 fighters on the measurement PC. The runtime tracks attack strings, slot holds, walk and sprint acceleration, standing jab recoil, the Doctor launch and KO slot timing. Seven CTest targets and 77 Python tests passed. Jun completed the three-key route on Normal at 129,580 points and 118 HP. The post-run power and boss adjustments used targeted replays. See VERIFICATION.md for exact scope.
+
+Next, complete the full campaign on the final executable and earn all three keys from a fresh profile. Check the second soldier's command set, late strings, throws, landing time, alternate routes and other difficulties. Keep private data, builds and replays outside Git.
+
+## Initial Classic Force branch · 26 December 2026
 
 The independent `tekken-force-classic` branch starts from M14.18 at 0852db1. Its four stages and optional Underground fight use locally generated campaign tables. Read CLASSIC-FORCE.md, PORT-NOTES.md and VERIFICATION.md in the source root. Jun cleared Normal and earned one key. A separate earlier run with three initial keys completed Underground. The gameplay update imports the CPU, damage and camera rules using the local reference. See PARITY.md for the direct comparisons. The five-stage Jun replay passed with 135,590 points and 115 HP. Next, sample more fighters and difficulties, check native knockback and wake-up timing, validate timed damage on a live throw, and earn the keys in sequence on the updated build. Keep source control free of game data, profiles and captures.
 

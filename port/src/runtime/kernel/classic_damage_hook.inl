@@ -4,7 +4,7 @@ extern "C" PPC_FUNC(__imp__sub_824D09B0);
 
 static int ClassicAction(uint8_t* base, uint32_t actor)
 {
-    if (g_stage.Boss() || actor == PlayerFighter(base)) return 0;
+    if (actor == PlayerFighter(base) || (g_stage.Boss() && g_stage.chapter != 4)) return 0;
     const auto enemies = Enemies(base);
     for (unsigned i = 0; i < enemies.size(); ++i)
         if (enemies[i] == actor && g_stage.Active(i))
@@ -16,7 +16,7 @@ static int ClassicPower(uint8_t* base, uint32_t actor, int action, int power)
 {
     if (actor == PlayerFighter(base) || g_stage.Boss())
         return tekken_force::classic::FighterPower(GRead32(base, actor + 84),
-            MoveName(base, GRead32(base, actor + 280)), power);
+            MoveName(base, GRead32(base, actor + 280)), power, action);
     return tekken_force::classic::SoldierPower(action, power);
 }
 
@@ -62,6 +62,7 @@ PPC_FUNC(sub_822E63E8)
         GRead32(base, victim + 460) != 0
     };
     const int damage = contact.Damage(native);
+    ClassicBeginReaction(base, victim, source, action, contact, damage);
     if (damage != native) GWrite32(base, hit + 44, prior + uint32_t(damage));
     const bool fromPlayer = source == PlayerFighter(base);
     const unsigned points = fromPlayer ? tekken_force::classic::HitPoints(contact.power) : 0;

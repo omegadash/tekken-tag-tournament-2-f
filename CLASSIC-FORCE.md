@@ -18,7 +18,9 @@ Double-click **[Play-Classic-Force.cmd](Play-Classic-Force.cmd)**. At the title 
 
 This is a separate offline Windows build. It uses the local TTT2 game files in `C:\Codex\M12-New-PC\Game`. If that folder is moved, set `TTT2_GAME_DIR` to the new Game directory. Use the launcher so the executable gets the correct offline mode, settings and private profile.
 
-[Gameplay comparison](PARITY.md) covers the measured enemy behavior, movement, camera and hit damage.
+[Classic 2](CLASSIC-2.md) covers the measured enemy behavior, movement, camera and hit damage across the four stages and Underground. [The first comparison](PARITY.md) documents the previous build.
+
+For the broader power mapping, the importer also reads the supported TU3 Game directory. Set `--tag-game` to that directory if it differs from the default base. Without `data006.bin`, it falls back to the two verified Xiaoyu jabs and, if installed, Jun's standing jab. Missing guest combat packs omit the corresponding guest mappings. Rerun the importer and build after installing packs.
 
 ## Playing
 

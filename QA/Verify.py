@@ -48,6 +48,12 @@ def verify(directory, expected, strict):
         previous = None
         seen = set()
         peaks = heals = misses = 0
+        fallen = {}
+        if strict and 'chainLimit' in entry['enemies'][0]:
+            if chapter == 3:
+                require(entry['scroll'] == 680 and entry['wait'] == 4, 'Fortress entrance')
+            if chapter == 4:
+                require(entry['boss'] and abs(entry['along'] + 1000) < 5, 'Underground entrance')
         for r in ticks:
             require(0 <= r['frames'] <= 5940 and r['hp'] <= 130, f'{name} clock/HP bounds')
             require(score <= r['score'] <= 99999990, f'{name} score regressed')
@@ -70,6 +76,24 @@ def verify(directory, expected, strict):
                     expected_pitch = max(10922, min(65536, old+int((goal-old)/8)))
                     require(r['pitch'] == expected_pitch, f"{name} pitch mismatch on {r['tick']}")
                 require(10922 <= r['pitch'] <= 65536, f'{name} pitch out of bounds')
+                for i, enemy in enumerate(r['enemies']):
+                    if 'chainLimit' not in enemy:
+                        continue
+                    if enemy['strike'] or enemy['sent']:
+                        require(i in live and r['owner'] == i, f"{name} unowned strike on {r['tick']}")
+                        require(0 < enemy['chain'] <= enemy['chainLimit'],
+                                f"{name} string length on {r['tick']}")
+                        require(enemy['decision'] and enemy['partnerDelay'] < 0,
+                                f"{name} held CPU input on {r['tick']}")
+                    # A hidden body may still reserve its slot. Count from
+                    # the first KO sample, including an immediate respawn.
+                    if i in fallen:
+                        generation, tick = fallen[i]
+                        if generation != enemy['gen'] or r['phase'] == 2:
+                            require(r['tick'] - tick >= 104, f"{name} early slot reuse on {r['tick']}")
+                            del fallen[i]
+                    if previous and previous['enemies'][i]['live'] and not enemy['hp']:
+                        fallen[i] = (enemy['gen'], r['tick'])
                 for i in live:
                     enemy = r['enemies'][i]
                     require(0 <= enemy['cpuDelay'] <= 250, f'{name} CPU delay out of bounds')

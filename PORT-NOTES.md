@@ -1,5 +1,7 @@
 # How the port works
 
+See [Classic 2](CLASSIC-2.md) for the latest CPU, movement, power matching and reaction changes. The original design and first gameplay pass are recorded below.
+
 The local Expanded 1.6.0 tree includes the US disc, generated executable code and optional guest additions. The Force encounter interpreter and event scripts load from Track 1. The host project already supplies TTT2 combat and camera hooks. This build combines the original campaign data with those hooks.
 
 The branch starts from `0852db1eaec3ec63ea5663e75be55b2c44a58c81`. It uses the installed build tools, dependencies, existing generated PPC library and local game data. The new launcher starts the Force branch of the offline Practice loader. Its save paths, settings, logs and controller test files are private to this build.
