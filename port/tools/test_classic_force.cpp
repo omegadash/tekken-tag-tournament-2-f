@@ -75,10 +75,10 @@ void TestCameraAndFirstGate()
     assert(x == s.scroll + 2886);
     x = -9000; z = -3000;
     s.Constrain(x,z);
-    assert(z == -2200 && std::abs(x-(s.scroll-3468+.323f*2200)) < .01f);
+    assert(z == -2200 && x == s.scroll - 3468 + 710);
     x = 9000; z = 3200;
     s.Constrain(x,z);
-    assert(z == 2300 && std::abs(x-(s.scroll+2886+.329f*2300)) < .01f);
+    assert(z == 2300 && x == s.scroll + 2886 + 756);
     s.SetMode(2);
     s.Camera(1540 + 900, 0);
     s.Camera(1540 - 1500, 0);
@@ -229,14 +229,18 @@ void PlayChapter(Run& run, bool last)
             ++defeated;
             score += hp[c][a.rank]*10;
         }
-        s.Tick(s.scroll + 300, 0, life, s.active, {});
+        // Equal projected stride on the banked Fortress floor.
+        s.Tick(s.scroll + (c == 3 ? -400 : 300), 0, life, s.active, {});
     }
     for (unsigned i = 0; i < 4; ++i) assert(seen[i] == ranks[c][i]);
     assert(meals == pickups[c]);
     assert(stops == gates[c]);
     assert(behind == rear[c]);
     assert(s.cursor == cursors[c] && s.Boss() && s.active == boss);
-    if (c < 4) assert(s.scroll == 30720 && s.actors[Stage::bossSlot].along == s.origin + 30720 + 4096);
+    // A 90-unit stride crosses the final trigger at 30,780. Badlands
+    // lacks the preceding camera lock and advances on the wait tick too.
+    if (c < 4) assert(s.scroll == (c == 1 ? 30870 : 30780) &&
+                      s.actors[Stage::bossSlot].along == s.origin + s.scroll + 4096);
     const auto& b = s.actors[Stage::bossSlot];
     assert(b.rank == 4 && b.life == HP(hp[c][4]));
     const unsigned before = s.frames;

@@ -1,7 +1,7 @@
 """Import Tekken Force rules from the supplied Expanded tree and SLUS-00402 disc.
 
 Run with Python 3.9+ and an optional path to the Expanded installation.
-Use --check to compare the existing generated header without writing it.
+Use --check to compare the existing generated headers without writing it.
 """
 
 import argparse
@@ -15,6 +15,7 @@ import struct
 DEFAULT_ROOT = Path(r"C:\Games\tekken3-expanded-1.6.0")
 HEADER = Path(__file__).resolve().parent / "port/src/runtime/kernel/classic_scripts.h"
 CUES = HEADER.with_name("classic_cues.h")
+AI = HEADER.with_name("classic_ai_data.h")
 EXE_SHA256 = "fbda8b68e5799dbef4af39a161783bc670c15b0aa0e87dce65e210717da19b8c"
 # game.toml [prepare_disc] identifies this layout. Other regions may have
 # different sectors even when the functions have the same RAM addresses.
@@ -94,8 +95,35 @@ def braces(values):
     return "{" + ", ".join(map(str, values)) + "}"
 
 
-def generate(root):
-    overlay, scripts = read_tables(root)
+def jab_powers(root, fighter):
+    """Read neutral LP and forward LP from the installed Expanded JMV v4 graph."""
+    path = root / "build-release/mods/ttt1" / f"{fighter}-TTT1-combat.jmv"
+    if not path.is_file():
+        return (0, 0)  # Optional pack. Retain native power.
+    if path.stat().st_size > 16 * 1024 * 1024:
+        raise ValueError(f"Oversized combat pack for {fighter}")
+    data = path.read_bytes()
+    # See load_combat() in Expanded src/tekken3_ttt1_combat.c. Each
+    # 16-byte directory entry ends with its count of 12-byte cancels.
+    magic, version, size, count, neutral, _, _, records = struct.unpack_from("<8I", data)
+    if (magic != 0x314D554A or version != 4 or size != len(data) or neutral >= count
+            or records != 32 + count * 16 or records + count * 56 > size):
+        raise ValueError(f"Unexpected combat pack for {fighter}")
+    size = struct.unpack_from("<I", data, 32 + neutral * 16 + 12)[0]
+    first = struct.unpack_from("<I", data, records + neutral * 56 + 12)[0]
+    if size > 4096 or first + size * 12 > len(data):
+        raise ValueError(f"Bad neutral cancel list for {fighter}")
+    powers = {0x0201: set(), 0x0401: set()}
+    for offset in range(first, first + size * 12, 12):
+        command, condition, _, dest = struct.unpack_from("<4H", data, offset)
+        if not condition and command in powers and 8192 <= dest < 8192 + count:
+            row = records + (dest - 8192) * 56
+            power = struct.unpack_from("<H", data, row + 20)[0] & 0x3FFF
+            powers[command].add(power)
+    return tuple(next(iter(values)) if len(values) == 1 else 0 for values in powers.values())
+
+
+def generate(root, overlay, scripts, exe):
 
     def read(address, fmt):
         return struct.unpack_from("<" + fmt, overlay, address - OVERLAY_BASE)
@@ -128,6 +156,9 @@ def generate(root):
     array("Spawn spawns[]", (read(OVERLAY_BASE + 6 * i, "hh") for i in range(49)))
     array("int hp[5][5]", ([n >> 16 for n in read(0x800B0684 + i * 20, "5I")] for i in range(5)))
     ints("koSeconds", (read(0x800B0672 + i * 4, "H")[0] for i in range(5)))
+    ints("hurtPercent", struct.unpack_from("<14h", exe, 0x8001DEEC - 0x8000F800))
+    ints("xiaoyuJab", jab_powers(root, "Xiaoyu"))
+    ints("junJab", jab_powers(root, "Jun"))
     out.append("// Boss time targets for carry-over. The run clock is separate.")
     ints("stageSeconds", (n // 60 for n in read(0x800B06F4, "5I")))
     ints("stageBonus", read(0x800B0708, "5I"))
@@ -169,11 +200,51 @@ def decode_adpcm(data):
     raise ValueError("Missing SPU end flag in Force effect")
 
 
-def generate_cues(root):
+def generate_ai(overlay, exe):
+    """Read Force's CPU rows, partner locks and Crow's distance classes."""
+    def cpu(address, fmt):
+        return struct.unpack_from("<" + fmt, exe, address - 0x8000F800)
+
+    # 800B5C2C chooses the regular CPU stage index by chapter. The last
+    # entry shares the Fortress row. Validate the instructions we read.
+    indices = []
+    for handler in struct.unpack_from("<5I", overlay, 0x800B0A48 - OVERLAY_BASE):
+        op, = struct.unpack_from("<I", overlay, handler + 4 - OVERLAY_BASE)
+        if op == 0xA040E211:  # store zero at 800AE211
+            indices.append(0)
+        elif op >> 16 == 0x2402 and op & 0xFFFF < 10:
+            indices.append(op & 0xFFFF)
+        else:
+            raise ValueError(f"Unexpected CPU stage selector at {handler:#x}")
+
+    out = [
+        "// Generated locally from SLUS-00402 by Import-Force.py.",
+        "#pragma once", "", "namespace tekken_force::classic {",
+        "struct CpuPace { unsigned index, base, delay[4], partnerDelay, partnerHold, offTarget; };",
+        "inline constexpr CpuPace cpuRows[3][5] = {",
+    ]
+    for level in range(3):
+        out.append("    {")
+        for index in indices:
+            # 80061488 copies a 110-byte row to AI state +568. 80058958
+            # takes the signed halfword at +572 and one of +574..580.
+            base, *delay = cpu(0x800231AC + (level * 10 + index) * 110 + 4, "5h")
+            # 8006178C caps only the independent partner table at row 3.
+            locks = cpu(0x80022FA4 + 30 * level + min(index, 3) * 6, "3h")
+            if min([base, *delay, *locks]) < 0 or locks[2] > 4096:
+                raise ValueError("Invalid Force CPU row")
+            out.append("        " + braces([index, base, braces(delay), *locks]) + ",")
+        out.append("    },")
+    # 800616C4 copies the actor's range record. 80059EF0 subtracts
+    # 128 from separation before the first comparison.
+    bands = cpu(0x80098260 + 21 * 12, "3h")
+    out.extend(["};", "inline constexpr unsigned crowRanges[] = " +
+                braces(n + 128 for n in bands) + ";", "} // namespace tekken_force::classic"])
+    return ("\n".join(out) + "\n").encode("ascii")
+
+
+def generate_cues(exe):
     """Only the pickup, delayed voice and five spoken countdown effects."""
-    exe = (root / "disc/SLUS_004.02").read_bytes()
-    if hashlib.sha256(exe).hexdigest() != EXE_SHA256:
-        raise ValueError("Expected the SLUS-00402 executable listed in tools/bns_tool.py")
     # 80074E28 loads the two VAB headers and bodies. File offsets are
     # RAM address minus 8000F800 for this PS-X EXE.
     banks = ((0x25850, 0xD366C), (0x26A70, 0x11001C))
@@ -216,16 +287,21 @@ def generate_cues(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, nargs="?", default=DEFAULT_ROOT)
-    parser.add_argument("--check", action="store_true", help="verify both generated headers without writing")
+    parser.add_argument("--check", action="store_true", help="verify all generated headers without writing")
     args = parser.parse_args()
     try:
-        for path, data in ((HEADER, generate(args.root)), (CUES, generate_cues(args.root))):
+        exe = (args.root / "disc/SLUS_004.02").read_bytes()
+        if hashlib.sha256(exe).hexdigest() != EXE_SHA256:
+            raise ValueError("Expected the SLUS-00402 executable listed in tools/bns_tool.py")
+        overlay, scripts = read_tables(args.root)
+        for path, data in ((HEADER, generate(args.root, overlay, scripts, exe)),
+                           (CUES, generate_cues(exe)), (AI, generate_ai(overlay, exe))):
             if not path.exists() or path.read_bytes() != data:
                 if args.check:
                     parser.error(f"{path.name} differs from the installed Expanded files.")
                 path.write_bytes(data)
             print("Verified", path)
-    except (OSError, ValueError, IndexError) as error:
+    except (OSError, ValueError, IndexError, struct.error) as error:
         parser.error(str(error))
 
 

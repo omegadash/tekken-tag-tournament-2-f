@@ -1,6 +1,7 @@
 #pragma once
 #include "tekken_force_difficulty.h"
 #include "classic_scripts.h"
+#include "classic_camera.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -89,8 +90,9 @@ struct Stage
     unsigned active = 0, spawned = 0;
     int cursor = 0, mode = 0, wait = 0, sequence = -1, until = 0;
     float origin = 0, scroll = 0, bossOrigin = 0, gate = 0;
+    classic::CameraTrack camera;
     bool extra = false, timedOut = false;
-    struct Entry { float along, depth; int rank, model; uint32_t life; };
+    struct Entry { float along, depth; int rank, model; uint32_t life; bool credited = false; };
     std::array<Entry,4> actors{};
     struct Food { float x, z; bool live; };
     std::array<Food,2> food{};
@@ -110,25 +112,29 @@ struct Stage
     }
     // Expanded's 16:9 walls add 915 units at either side. Z points away
     // from the viewer. Keep these limits in the script's coordinate space.
-    void Constrain(float& x, float& z) const
+    void Constrain(float& x, float& z, bool enemy = false) const
     {
-        const float nearZ = chapter == 4 ? -2285.f-.259f*(x-scroll) : -2200.f;
+        // 800B2AB4 sets signed slopes in thousandths. SLUS 80043288
+        // selects the slanted foreground on stage 18 only.
+        const bool banked = camera.Fortress(chapter);
+        const float nearZ = banked ? float(-2285 - 259 * int(x - scroll) / 1000) : -2200.f;
         z = std::clamp(z,std::clamp(nearZ,-2300.f,2300.f),2300.f);
-        const float left = chapter == 4 ? -2445.f-.375f*z : -2553.f-.323f*z;
-        const float right = chapter == 4 ? 2175.f+.333f*z : 1971.f+.329f*z;
+        // The CPU uses the wider, depth-independent 80043314 limit.
+        if (enemy)
+        {
+            x = std::clamp(x,scroll-4200.f,scroll+4200.f);
+            return;
+        }
+        const float left = float(banked ? -2445 - 375 * int(z) / 1000 : -2553 - 323 * int(z) / 1000);
+        const float right = float(banked ? 2175 + 333 * int(z) / 1000 : 1971 + 329 * int(z) / 1000);
         x = std::clamp(x,scroll+left-915.f,scroll+right+915.f);
     }
     void Camera(float x, float z)
     {
-        // SLUS 800B4F78 projects the player to integer screen coordinates
-        // before applying a one-way scroll or the boss dead zone.
-        const int sx = int(500.f*(x-scroll)/(.9659258f*(z+7000.f)+.258819f*3500.f));
-        if (mode == 0 && sx > 1) scroll = std::min(length, scroll + 5.f*(sx-1));
-        if (Boss())
-        {
-            scroll += 5.f*(sx > 60 ? sx-60 : sx < -100 ? sx+100 : 0);
-            scroll = std::clamp(scroll, bossOrigin-5000, bossOrigin+5000);
-        }
+        // The final gate is a crossing, like every other scripted position.
+        // Preserve the excess travel when the boss window opens.
+        scroll += float(camera.Advance(chapter, mode, int(x) - int(scroll), int(z)));
+        if (Boss()) scroll = std::clamp(scroll, bossOrigin-5000, bossOrigin+5000);
     }
     void Spawn(unsigned i, float dx, float z, int rank, int model)
     {
@@ -234,11 +240,11 @@ struct Stage
         for (unsigned i=0;i<4;++i) if (Active(i))
         {
             auto& a = actors[i];
-            // Credit native HP loss once. Overkill is clamped by the TTT2
-            // guest, so it cannot inflate the score on a replacement.
+            // The contact hook pays raw power before HP clamps. Only use HP
+            // loss for native actions without contact or timed damage credit.
             if (hp[i] < a.life)
             {
-                Points(10*((a.life>>16)-(hp[i]>>16)));
+                if (!a.credited) Points(10*((a.life>>16)-(hp[i]>>16)));
                 a.life = hp[i];
                 if (!a.life)
                 {
@@ -251,6 +257,7 @@ struct Stage
                     }
                 }
             }
+            a.credited = false;
             if ((removed & (1u<<i)) && !a.life)
             {
                 active &= ~(1u<<i);

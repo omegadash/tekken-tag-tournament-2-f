@@ -1,11 +1,13 @@
 #requires -Version 7.4
 # Offline input replay. Each invocation keeps its own copy, profile, pad, log and trace.
 param(
-    [ValidateSet('Gate','Clear','Transfer','Run')] [string]$Goal = 'Gate',
+    [ValidateSet('Gate','Clear','Transfer','Run','Observe','Jab','ForwardJab')] [string]$Goal = 'Gate',
     [ValidateRange(30,3600)] [int]$TimeoutSec = 180,
     [ValidateRange(1,5)] [int]$Stages = 4,
     [string]$GameDir = 'C:\Codex\M12-New-PC\Game',
     [switch]$WithKeys,
+    [switch]$CameraTrace,
+    [switch]$Xiaoyu,
     [switch]$Capture
 )
 $ErrorActionPreference = 'Stop'
@@ -95,6 +97,8 @@ $settings = @{
     TTT2_INPUT_SCRIPT_ONLY = '1'
     TTT2_INPUT_SCRIPT = '8500:START:120,10500:A:120,12000:A:100,13200:A:100,14400:A:100,15600:A:100,16800:A:100,18000:A:100'
 }
+if ($Xiaoyu) { $settings.TTT2_TF_QA_XIAOYU = "1" }
+if ($CameraTrace) { $settings.TTT2_TF_CAMERA_TRACE = "$dir\camera.jsonl" }
 $game = Start-Process -FilePath $exe -WorkingDirectory $dir -Environment $settings -WindowStyle Hidden -PassThru -ArgumentList '--tekken-force',('"{0}"' -f $image) -RedirectStandardError $log -RedirectStandardOutput "$dir\game.out"
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $reader = $null
@@ -109,6 +113,7 @@ try {
     $clears = 0
     $attacks = 0
     $sawGo = $false
+    $observeStart = $null
     while ($clock.Elapsed.TotalSeconds -lt $TimeoutSec) {
         Start-Sleep -Milliseconds 75
         if ($game.HasExited) { throw "Guest exited with code $($game.ExitCode). See $log" }
@@ -123,7 +128,7 @@ try {
                 $nextMenuPress = $clock.ElapsedMilliseconds + 750
             }
         }
-        if (Test-Path -LiteralPath $pad) { continue }
+        if ((Test-Path -LiteralPath $pad) -and $null -eq $observeStart) { continue }
         if (!(Test-Path -LiteralPath $trace)) {
             if ($clock.ElapsedMilliseconds -ge $nextMenuPress) {
                 if ($selection -eq 0) { Send-GamePad @('START 150 1200','A 140 900','A 140 600') }
@@ -148,10 +153,40 @@ try {
             Start-Sleep -Milliseconds 100
             Save-GameFrame "tick-$lastTick-$state"
         }
+        if ($Goal -in 'Observe','Jab','ForwardJab') {
+            # Observe uses only Right. The jab cases add repeated LP either
+            # with or without forward after the opening walk.
+            if ($null -eq $observeStart) {
+                # Give first-use shader compilation time to settle before
+                # scheduling any short, wall-clock controller gestures.
+                if ($Goal -ne 'Observe') {
+                    Start-Sleep -Milliseconds 1800
+                    $r = Read-LatestTick
+                    if (!$r) { continue }
+                }
+                $observeStart = $r.tick
+                if ($Goal -eq 'ForwardJab') {
+                    Send-GamePad (@('RIGHT 900 0') + @('RIGHT+X 65 0','RIGHT 135 0') * 65)
+                } elseif ($Goal -eq 'Jab') {
+                    Send-GamePad (@('RIGHT 920 0') + @('X 65 180') * 60)
+                } else { Send-GamePad 'RIGHT 30000 0' }
+            }
+            if ($r.phase -eq 3 -or $r.tick - $observeStart -ge 505) {
+                if ($r.wave -lt 2) { throw 'Did not reach the first soldier' }
+                if ($Goal -in 'Jab','ForwardJab' -and !$r.score) { throw 'No jab contact' }
+                if ($r.phase -eq 3) { throw 'Defeat in opening observation' }
+                $passed = $true
+                break
+            }
+            continue
+        }
         if ($r.phase -eq 3) { throw "Defeat on arena $($r.arena), wave $($r.wave). See $log" }
         if ($r.phase -eq 2) {
             if (!$r.ready -and ($r.chapter -lt 3 -or ($WithKeys -and $r.chapter -eq 3))) { continue }
-            if (!$r.ready) { Start-Sleep -Milliseconds 2300 }
+            if (!$r.ready) {
+                if ($null -eq $r.resultTicks) { Start-Sleep -Milliseconds 2300 }
+                elseif ($r.resultTicks -lt 120) { continue }
+            }
             Start-Sleep -Milliseconds 150
             Save-GameFrame "result-$($r.chapter)"
             $clears++

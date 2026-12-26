@@ -1,0 +1,99 @@
+// Included once by tekken_force.cpp, alongside the offline health hooks.
+extern "C" PPC_FUNC(__imp__sub_822E63E8);
+extern "C" PPC_FUNC(__imp__sub_824D09B0);
+
+static int ClassicAction(uint8_t* base, uint32_t actor)
+{
+    if (g_stage.Boss() || actor == PlayerFighter(base)) return 0;
+    const auto enemies = Enemies(base);
+    for (unsigned i = 0; i < enemies.size(); ++i)
+        if (enemies[i] == actor && g_stage.Active(i))
+            return g_enemies[i].classicAttack;
+    return 0;
+}
+
+static int ClassicPower(uint8_t* base, uint32_t actor, int action, int power)
+{
+    if (actor == PlayerFighter(base) || g_stage.Boss())
+        return tekken_force::classic::FighterPower(GRead32(base, actor + 84),
+            MoveName(base, GRead32(base, actor + 280)), power);
+    return tekken_force::classic::SoldierPower(action, power);
+}
+
+static void ClassicCredit(uint8_t* base, uint32_t victim, unsigned points)
+{
+    if (!points) return;
+    const auto enemies = Enemies(base);
+    for (unsigned i = 0; i < enemies.size(); ++i)
+    {
+        if (enemies[i] != victim || !g_stage.Active(i) || !g_stage.actors[i].life) continue;
+        g_stage.Points(points);
+        g_stage.actors[i].credited = true;
+        break;
+    }
+}
+
+// Both hurt-volume walkers publish the matching cylinder at hit+36.
+// Let TU3 decide if the hit connects and what reaction it should trigger.
+// Replace the incoming damage before 822E7868 totals the two contacts,
+// so knockouts, simultaneous hits and recoverable life stay in guest order.
+PPC_FUNC(sub_822E63E8)
+{
+    const uint32_t victim = ctx.r3.u32, source = ctx.r4.u32, hit = ctx.r5.u32;
+    if (!EncounterPair(base, victim, source) || g_stage.Finished() ||
+        (hit != victim + 2652 && hit != victim + 2716) || Defeated(base, victim))
+    {
+        __imp__sub_822E63E8(ctx, base);
+        return;
+    }
+    const uint32_t prior = GRead32(base, hit + 44);
+    __imp__sub_822E63E8(ctx, base);
+    const int native = int(GRead32(base, hit + 44) - prior);
+    const uint32_t move = GRead32(base, victim + 280);
+    const int action = ClassicAction(base, source);
+    const int raw = int(GRead32(base, hit + 40));
+    const int defendingPower = int(GRead32(base, victim + 444));
+    const tekken_force::classic::Contact contact{
+        ClassicPower(base, source, action, raw), GRead32(base, hit + 36), GRead32(base, hit + 60),
+        ClassicPower(base, victim, ClassicAction(base, victim), defendingPower),
+        int(GRead32(base, victim + 212)),
+        move ? int(GRead32(base, move + 100)) : 0,
+        GRead32(base, source + 1516) || GRead32(base, victim + 1516),
+        GRead32(base, victim + 460) != 0
+    };
+    const int damage = contact.Damage(native);
+    if (damage != native) GWrite32(base, hit + 44, prior + uint32_t(damage));
+    const bool fromPlayer = source == PlayerFighter(base);
+    const unsigned points = fromPlayer ? tekken_force::classic::HitPoints(contact.power) : 0;
+    ClassicCredit(base, victim, points);
+    if (std::getenv("TTT2_TF_DIAG"))
+        std::fprintf(stderr, "[classic-hit] tick=%llu fromPlayer=%d raw=%d region=%u flags=%08X "
+                     "rival=%d frame=%d startup=%d special=%d priorAir=%d native=%d classic=%d points=%u "
+                     "action=%d sourcePower=%d move=%.48s\n",
+                     (unsigned long long)g_cameraTick, int(fromPlayer), contact.power, contact.region,
+                     contact.flags, contact.defendingPower, contact.defendingFrame, contact.defendingStartup,
+                     int(contact.specialCounter), int(contact.priorAirHit), native, damage, points,
+                     action, raw, MoveName(base, GRead32(base, source + 280)));
+}
+
+// 822E75F0 accumulates the property groups returned by 822E60D0 in r20
+// and r24. The first life adjustment also includes the contact total (r22).
+// Award the combined positive timed component once, before life clamps to 0.
+PPC_FUNC(sub_824D09B0)
+{
+    if (ctx.lr == 0x822E7BF0u && (ctx.r20.u32 || ctx.r24.u32) &&
+        InPractice(base) && g_camera.ready && !g_stage.Finished())
+    {
+        const uint32_t victim = ctx.r3.u32 - (kLife - 4);
+        if (IsEnemy(base, victim) && !Defeated(base, victim))
+        {
+            const int timed = int(ctx.r20.u32 + ctx.r24.u32);
+            const unsigned points = tekken_force::classic::HitPoints(0, timed);
+            ClassicCredit(base, victim, points);
+            if (std::getenv("TTT2_TF_DIAG"))
+                std::fprintf(stderr, "[classic-timed] tick=%llu amount=%d points=%u\n",
+                             (unsigned long long)g_cameraTick, timed, points);
+        }
+    }
+    __imp__sub_824D09B0(ctx, base);
+}

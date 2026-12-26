@@ -18,19 +18,6 @@ static void TestDifficulty()
     assert(!menu.Sample(0) && !menu.Sample(8) && menu.selected == Difficulty::Normal);
     assert(!menu.Sample(0) && !menu.Sample(0x1008) && !menu.Sample(0x1000));
     assert(!menu.Sample(0) && menu.Sample(0x1000) && !menu.Sample(0x1000));
-    for (unsigned wave = 0; wave <= 4; ++wave)
-    {
-        const auto n = Timing(Difficulty::Normal, wave);
-        assert(n.approach == 14.f && n.opening == 45 && n.pause == 24-3*wave);
-        assert(n.windup == 18-wave && n.recovery == 54-5*wave);
-        for (unsigned i = 1; i < 4; ++i)
-        {
-            const auto a = Timing(Difficulty(i-1), wave), b = Timing(Difficulty(i), wave);
-            assert(a.approach < b.approach && a.opening > b.opening && a.pause > b.pause);
-            assert(a.windup > b.windup && a.recovery > b.recovery);
-            assert(b.pause >= 4 && b.windup >= 10 && b.recovery >= 22);
-        }
-    }
     auto panel = StageHud::Loading({});
     auto choice = panel;
     for (int i = 0; i < 4; ++i)
@@ -82,8 +69,116 @@ static void TestForcePause()
     assert(!hud.SameArtwork(other));
 }
 
+static void TestClassicCamera()
+{
+    using namespace tekken_force;
+    // Direct Backstreets observations. Each call receives the preceding
+    // floor position and mode. A trigger crossed by 19 stays crossed.
+    Stage arena;
+    arena.scroll = 1515;
+    arena.Camera(1655, -2);
+    assert(arena.scroll == 1555 && arena.camera.pitch == 10922);
+    arena.SetMode(1);
+    arena.Camera(2595, -784);
+    assert(arena.scroll == 1555 && arena.camera.pitch == 11013 && arena.camera.pitchGoal == 11650);
+    arena.Camera(2572, -811);
+    assert(arena.camera.pitch == 11104 && arena.camera.pitchGoal == 11741);
+    arena.Camera(2565, -824);
+    assert(arena.camera.pitch == 11183 && arena.camera.pitchGoal == 11741);
+    for (int tick = 0; tick < 90; ++tick) arena.Camera(3265, -696);
+    assert(arena.scroll == 1555 && arena.camera.pitch == 11734);
+    for (int tick = 0; tick < 30; ++tick) arena.Camera(2999, 1900);
+    assert(arena.camera.pitch == 10922);
+
+    // A depth change affects the projected horizontal pixel too.
+    arena.SetMode(0);
+    arena.scroll = 3140;
+    arena.camera = {11456,11650};
+    arena.Camera(3264, -815);
+    assert(arena.scroll == 3175 && arena.camera.pitch == 11480);
+
+    arena = {};
+    arena.chapter = 3;
+    arena.Camera(0,0);
+    assert(arena.scroll == 220);
+    float x = arena.scroll - 1000, z = -2400;
+    arena.Constrain(x,z);
+    assert(z == -2026);
+    x = arena.scroll + 5000;
+    z = 0;
+    arena.Constrain(x,z);
+    assert(x == arena.scroll + 3090);
+    x = arena.scroll - 5000;
+    arena.Constrain(x,z,true);
+    assert(x == arena.scroll - 4200);
+    x = arena.scroll + 5000;
+    arena.Constrain(x,z,true);
+    assert(x == arena.scroll + 4200);
+    arena.chapter = 4;
+    arena.Constrain(x,z);
+    assert(x == arena.scroll + 2886);
+
+    // Each world basis must give a unit camera up vector perpendicular
+    // to the sight line. Check the banked stage and the flat secret fight.
+    constexpr float projectionX = 2.14457f, projectionY = 3.81256f;
+    for (int chapter : {0,3,4})
+        for (float angle : {0.f, .72f, -1.7f})
+        {
+            const float rx = std::cos(angle), rz = std::sin(angle);
+            const auto pose = arena.camera.View(chapter, {5000.f,20.f,8000.f}, rx, rz, 8256.f, projectionY);
+            float dot = 0.f, length = 0.f;
+            for (int i=0; i<3; ++i)
+            {
+                dot += (pose.target[i] - pose.eye[i]) * pose.up[i];
+                length += pose.up[i] * pose.up[i];
+            }
+            assert(std::abs(dot) < .01f && std::abs(length - 1.f) < .0001f);
+            const float bank = pose.up[0]*rx + pose.up[2]*rz;
+            assert(chapter == 3 ? bank > .18f : std::abs(bank) < .0001f);
+        }
+
+    // Project the same upright and knocked-down points as the live trace.
+    // With the captured native lens and the default pullback both must
+    // remain inside the safe view even at the Fortress foreground corners.
+    const auto screen = [&](float x, float z, float height) {
+        const auto p = arena.camera.View(arena.chapter, {}, 1, 0, 4800.f*1.72f, projectionY);
+        const auto& up = p.up;
+        float fx = p.target[0]-p.eye[0], fy = p.target[1]-p.eye[1], fz = p.target[2]-p.eye[2];
+        const float length = std::hypot(fx,fy,fz);
+        fx /= length;
+        fy /= length;
+        fz /= length;
+        x -= p.eye[0];
+        z = -z - p.eye[2];
+        const float y = height - p.eye[1];
+        const float d = fx*x + fy*y + fz*z;
+        const float across = x*(fy*up[2]-fz*up[1]) + y*(fz*up[0]-fx*up[2]) + z*(fx*up[1]-fy*up[0]);
+        return std::array<float,2>{.5f+.5f*projectionX*across/d,
+                                   .5f-.5f*projectionY*(x*up[0]+y*up[1]+z*up[2])/d};
+    };
+    arena = {};
+    assert(std::abs(screen(0,0,0)[1] - .85712f) < .0001f);
+    for (int chapter : {0,3,4})
+        for (int edge : {-1,1})
+            for (int depth = -2300; depth <= 2300; depth += 50)
+            {
+                arena = {};
+                arena.chapter = chapter;
+                arena.SetMode(1);
+                float x = edge*4300.f, z = float(depth);
+                arena.Constrain(x,z);
+                for (int tick=0; tick<90; ++tick) arena.Camera(x,z);
+                for (float height : {450.f,1100.f})
+                {
+                    const auto xy = screen(x,z,height);
+                    assert(xy[0] > .025f && xy[0] < .975f && xy[1] > .13f && xy[1] < .90f);
+                }
+            }
+}
+
 int main()
 {
+    TestClassicCamera();
     TestForcePause();
     TestDifficulty();
     {

@@ -59,6 +59,22 @@ def verify(directory, expected, strict):
             allowed = {1} if r['boss'] else {0,3}
             require(set(live) <= allowed, f'{name} slot mix at tick {r["tick"]}')
             require(r['phase'] != 3, f'{name} defeat')
+            if strict and 'pitch' in r:
+                # SLUS 800B5020 changes the pitch target one degree at a time,
+                # interpolating by 1/8 with signed truncation and a floor limit.
+                old = previous['pitch'] if previous else 10922
+                goal = r['pitchGoal']
+                if previous and r['phase'] in (0, 1):
+                    require(goal in (previous['pitchGoal'], old-728, old+728),
+                            f"{name} pitch target jumped on {r['tick']}")
+                    expected_pitch = max(10922, min(65536, old+int((goal-old)/8)))
+                    require(r['pitch'] == expected_pitch, f"{name} pitch mismatch on {r['tick']}")
+                require(10922 <= r['pitch'] <= 65536, f'{name} pitch out of bounds')
+                for i in live:
+                    enemy = r['enemies'][i]
+                    require(0 <= enemy['cpuDelay'] <= 250, f'{name} CPU delay out of bounds')
+                    require(not (enemy['strike'] and enemy['partnerDelay'] >= 0),
+                            f"{name} struck during partner delay on {r['tick']}")
             misses += not r['playerInFrame']
             if previous:
                 require(r['event'] >= previous['event'], f'{name} script cursor went back')

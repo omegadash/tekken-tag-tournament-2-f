@@ -22,7 +22,7 @@ I chose open TTT2 arenas to accommodate long, uninterrupted travel. Arena names 
 
 The US Force overlay starts at sector 251497, mapped to 0x800B0548. [tekken_force_stage.h](port/src/runtime/kernel/tekken_force_stage.h) interprets the event stream once per simulation tick. Event 0 sets the camera mode, 1 attempts a regular entry, 2 starts a sequence, 3 waits for removals, 4 places chicken and 6 begins a boss encounter. The scripts preserve equal-X ordering and the late pickup with a smaller trigger in Darkness. Each stage can have two ordinary enemies at a time. If both slots are occupied, ordinary spawn attempts can pass without creating another enemy. Automatic sequences wait for a free slot. The number of KOs therefore depends on player movement and speed.
 
-The normal camera scrolls right. At locked gates the screen holds still until the required number of removals or a full clear. For boss fights the camera follows in both directions within 5,000 units of its starting point. Expanded's 16:9 limits add 915 units to each side. The game uses the TTT2 camera lens and floor axes.
+The normal camera scrolls right. It adjusts pitch with player depth during both advance and locked encounters. See [the gameplay comparison](PARITY.md) for measurements and limits. At locked gates the screen holds still until the required number of removals or a full clear. For boss fights the camera follows in both directions within 5,000 units of its starting point. Expanded's 16:9 limits add 915 units to each side. The game uses the TTT2 camera lens and floor axes.
 
 Life starts at 130 on each stage. The first stage starts at 3,600 simulation frames, and Underground has a separate 3,600-frame clock. Ordinary enemy HP ranges from 15 to 40. KO time uses the imported 2/4/6/8-second rank table, rounds the fractional counter to 59 frames, and caps at 5,940 frames. Chicken heals up to 50 HP inside a 500-unit box on each axis. At most two pieces remain active. The player receives the stage award at result tick 30, remaining whole HP × 100 at tick 60 and the unused boss target time at tick 120. The next stage carries the score and clock. A retry restores that stage's entry score and time.
 
@@ -47,9 +47,9 @@ The importer decodes the supplied pickup effect, delayed “Chicken!” voice an
 
 ## Where play still differs
 
-* Native TTT2 moves, collision, throws, damage, AI timing and knockdown animations determine the exchanges. Combots stand in for Force soldiers. Their palettes depend on the actor slot. The original rank and entry data drive health, timing rewards and placement.
+* Native TTT2 moves, collision, throws and knockdown animations determine the exchanges. The chapter and difficulty settings drive enemy delays and partner behavior. TTT2 reach, native attack startup and the move selection still differ. Combots stand in for Force soldiers. Their palettes depend on the actor slot. The original rank and entry data drive health, timing rewards and placement.
 * The camera uses TTT2 geometry and projection. The HUD and pickup icon are drawn locally. The original stage models, soldier models and cinematics are absent.
-* Scoring uses ten points per whole HP removed. TTT2 caps HP at zero, so excess finishing damage and Tekken 3 special damage credits can differ.
+* Confirmed contacts credit ten points per base power, including overkill. Positive timed damage awards twenty points per unit. Native actions without a contact or timed record use HP loss. TTT2 stops subsequent hits on a defeated target. Force uses the original damage rules with TTT2 hit locations, available move powers and reactions.
 * The route uses the existing TTT2 difficulty selector, RB targeting, pause menu and stage retries. These conveniences change how a run can be recovered.
 * Tested roster coverage is limited to the recorded playtests and host checks. Other fighter costumes, native interactions and very close camera-edge combat can vary.
 

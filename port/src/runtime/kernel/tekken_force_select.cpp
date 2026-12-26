@@ -441,6 +441,14 @@ static void UpdateSelection(PPCContext& ctx, uint8_t* base)
                 RegisterModel(ctx, base, s0, model);
             }
         }
+        else if (Diag() && std::getenv("TTT2_INPUT_SCRIPT_ONLY") && std::getenv("TTT2_TF_QA_XIAOYU") &&
+                 GRead32(base, s0 + kState) == kPicking && !GRead32(base, s0 + kPicks) &&
+                 GRead32(base, s0 + kSlots) == 2)
+        {
+            // Reproduce the Expanded probe's player choice via the native roster writer.
+            const auto model = FighterModel(ctx, base, 7);
+            if (ModelFighter(ctx, base, model) == 7) RegisterModel(ctx, base, s0, model);
+        }
         else if (static const long auto_ms = [] { const char* e = std::getenv("TTT2_TF_AUTOUSER"); return e ? std::atol(e) : 0L; }();
             auto_ms > 0 && now - g_phaseAt > auto_ms && now - g_pressAt > 1500 && GRead32(base, s0 + kPicks) == 0)
             Press(kA);

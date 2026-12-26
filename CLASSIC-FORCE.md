@@ -2,7 +2,7 @@
 
 ## Build a private copy
 
-This branch starts at M14.18. Use your own game files and the Windows Force toolchain. Python 3.9 or later reads the US disc and Expanded 1.6.0 files locally. The importer checks the input hashes and generates two ignored headers. Run it before compiling.
+This branch starts at M14.18. Use your own game files and the Windows Force toolchain. Python 3.9 or later reads the US disc and Expanded 1.6.0 files locally. The importer checks the input hashes and generates three ignored headers. Run it before compiling.
 
 ```powershell
 python Import-Force.py "C:\Games\tekken3-expanded-1.6.0"
@@ -17,6 +17,8 @@ The base folder supplies BuildTools, Dependencies and Game. The build reuses M14
 Double-click **[Play-Classic-Force.cmd](Play-Classic-Force.cmd)**. At the title screen press Start, confirm the local profile and select **TEKKEN FORCE** at the top of the main menu. Choose one fighter, then a difficulty. Normal is the default. The game loads the opponents and stage automatically.
 
 This is a separate offline Windows build. It uses the local TTT2 game files in `C:\Codex\M12-New-PC\Game`. If that folder is moved, set `TTT2_GAME_DIR` to the new Game directory. Use the launcher so the executable gets the correct offline mode, settings and private profile.
+
+[Gameplay comparison](PARITY.md) covers the measured enemy behavior, movement, camera and hit damage.
 
 ## Playing
 

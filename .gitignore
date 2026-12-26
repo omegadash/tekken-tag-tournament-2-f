@@ -120,12 +120,13 @@ server/dist/
 server/*.exe
 server/ttt2-server
 
-# Classic Force source and tools. The local importer creates both headers.
+# Classic Force source and tools. The local importer creates these headers.
 !/Build.ps1
 !/Import-Force.py
 !/Play-Classic-Force.cmd
 !/CLASSIC-FORCE.md
 !/PORT-NOTES.md
+!/PARITY.md
 !/VERIFICATION.md
 !/Notices/
 /Notices/*
@@ -135,7 +136,9 @@ server/ttt2-server
 /QA/*
 !/QA/Smoke.ps1
 !/QA/Verify.py
+!/QA/Compare.py
 /port/src/runtime/kernel/classic_scripts.h
 /port/src/runtime/kernel/classic_cues.h
+/port/src/runtime/kernel/classic_ai_data.h
 /Build/
 /Play/

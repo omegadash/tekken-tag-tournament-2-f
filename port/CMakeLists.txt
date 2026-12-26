@@ -141,6 +141,12 @@ add_test(NAME tekken_force_classic COMMAND tekken_force_classic_test)
 add_executable(tekken_force_sound_test tools/test_classic_sound.cpp)
 target_compile_options(tekken_force_sound_test PRIVATE -O2 -W4 -UNDEBUG)
 add_test(NAME tekken_force_sound COMMAND tekken_force_sound_test)
+foreach(component IN ITEMS ai damage)
+    add_executable(tekken_force_${component}_test tools/test_classic_${component}.cpp)
+    target_compile_options(tekken_force_${component}_test PRIVATE -O2 -W4 -UNDEBUG)
+    add_test(NAME tekken_force_${component} COMMAND tekken_force_${component}_test)
+endforeach()
+target_compile_definitions(tekken_force_damage_test PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 # --- Version, icon -------------------------------------------------------------------------
 # One version for the game executable's VERSIONINFO, the installer and Add or remove programs.

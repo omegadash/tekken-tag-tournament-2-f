@@ -2,7 +2,7 @@
 
 ## Classic Force branch · 26 December 2026
 
-The independent `tekken-force-classic` branch starts from M14.18 at 0852db1. Its four stages and optional Underground fight use locally generated campaign tables. Read CLASSIC-FORCE.md, PORT-NOTES.md and VERIFICATION.md in the source root. Jun cleared Normal and earned one key. A separate earlier run with three initial keys completed Underground. Next, repeat Underground with the final camera and sound changes, then compare combat pacing, visibility and missing opponent substitutions with the local reference. Check more fighters and difficulties. Keep source control free of game data, profiles and captures.
+The independent `tekken-force-classic` branch starts from M14.18 at 0852db1. Its four stages and optional Underground fight use locally generated campaign tables. Read CLASSIC-FORCE.md, PORT-NOTES.md and VERIFICATION.md in the source root. Jun cleared Normal and earned one key. A separate earlier run with three initial keys completed Underground. The gameplay update imports the CPU, damage and camera rules using the local reference. See PARITY.md for the direct comparisons. The five-stage Jun replay passed with 135,590 points and 115 HP. Next, sample more fighters and difficulties, check native knockback and wake-up timing, validate timed damage on a live throw, and earn the keys in sequence on the updated build. Keep source control free of game data, profiles and captures.
 
 ## Parent branch history
 

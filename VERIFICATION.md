@@ -1,20 +1,46 @@
 # Verification
 
+## Gameplay parity build
+
+The [comparison with Expanded](PARITY.md) covers the live controller inputs, AI timings and remaining differences. The branch launcher and the completed run in QA/20261226-111705-CFe9abd2e7 both used executable SHA-256 `C5D15BFF11A01D06E3025F00A22EF10524EC8B7FEAC4A223DD70E9952E8626D8`. Only test and documentation files changed after that runtime build.
+
+The importer verified all three private headers. All six CTest targets passed, including the new enemy AI and damage tests. The 73 Python tooling tests passed.
+
+### Live five-stage run
+
+Jun Kazama, Normal difficulty, three initial keys on a private QA profile. The controller replay ran for 504 seconds and saved completion as progress 4. It played all five stages. The Play folder remained at progress 0.
+
+| Stage | Boss | Result score | Remaining HP | Ticks | Outside view |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Backstreets | Wang | 17,480 | 56 | 4,507 | 0 |
+| Badlands | Kazuya | 45,530 | 83 | 5,897 | 0 |
+| Darkness | Hwoarang | 82,130 | 124 | 4,233 | 0 |
+| Mishima Fortress | Heihachi | 121,540 | 98 | 4,264 | 0 |
+| Underground | Dr. Bosconovitch | 135,590 | 115 | 1,242 | 0 |
+
+The strict verifier checked 20,143 simulation ticks across these fights and tallies. It found no gaps within a stage and no sampled player torso outside the safe view. The camera checks include pitch interpolation and locked sections. A torso sample cannot establish full visibility of enemies, limbs and effects.
+
+For all 371 recorded contacts, the damage agreed with the locally evaluated SLUS routine for the same power, region and flags. These included four guarded contacts, 26 counters and 11 air flags. The combat score matched the recorded awards on 19,390 fight and advance ticks. Result bonuses were checked separately. No timed throw credit appeared in this run, so its coverage is from the host test.
+
+The direct Expanded recordings cover Backstreets with Xiaoyu. Other chapters use original tables and code analysis. Full roster coverage, all difficulties, three successive earned keys on the tuned build and a prolonged manual playtest remain open.
+
+## Earlier build at cb7e21a
+
 This is a local adaptation of the supplied Tekken 3 Expanded 1.6.0 mode. It has been tested in the TTT2 engine. There is no frame-by-frame equivalence claim.
 
-## Windows build
+### Original Windows build
 
 The original test of the [launcher](Play-Classic-Force.cmd) used `Play\ClassicForce.exe` with SHA-256 `DCC59E4A73410EC57950CB89A70C8058B43F22A9A695B6CB6A81C7C2ED4ECAAF`. The executable in Build, the play copy and the clean-profile test copy had the same hash. Rebuild hashes may vary. Traces, screenshots, profiles and binaries stay local. The build uses the existing compiled PPC library for the unchanged game code. All modified runtime sources are compiled in this directory.
 
-* The importer reproduced [both table headers](Import-Force.py) from the supplied disc and Expanded files. It checks the expected US disc and executable hashes.
-* All four CTest programs passed. The controls suite checks target switching, manual pins and gestures. The camera suite exercises projection, motion and collision helpers. The campaign suite simulates five runs including three key awards, the secret route and a post-completion route. It checks KO clocks, waits, pickup boundaries, results, retries and timeouts. The [route checks](port/tools/test_classic_force.cpp) cover 59 fighter IDs, four outfit indices and all five chapters. They validate the range of the selected fighter and outfit. The installed game table includes outfits 0 and 1 for all 59 fighters. The sound suite checks all seven mono clips, stereo mixing, reset and timing.
+* The [importer](Import-Force.py) reproduced the original two headers from the supplied disc and Expanded files. It checks the expected US disc and executable hashes.
+* All four original CTest programs passed. The controls suite checks target switching, manual pins and gestures. The camera suite exercises projection, motion and collision helpers. The campaign suite simulates five runs including three key awards, the secret route and a post-completion route. It checks KO clocks, waits, pickup boundaries, results, retries and timeouts. The [route checks](port/tools/test_classic_force.cpp) cover 59 fighter IDs, four outfit indices and all five chapters. They validate the range of the selected fighter and outfit. The installed game table includes outfits 0 and 1 for all 59 fighters. The sound suite checks all seven mono clips, stereo mixing, reset and timing.
 * The inherited Python tooling suite passed all 73 tests. Those tests exercise the original diagnostic helpers. The Classic playthrough checks below use the separate [trace verifier](QA/Verify.py).
 
-## Live playthroughs
+### Original live playthroughs
 
 Controller replay used Jun Kazama on Normal. The game loaded each native arena and fighter, played the fights, handled damage and awarded results. The replay sends button input based on the live state. It does not write HP, set the clock, skip fights or edit the player profile.
 
-### Final build, fresh profile
+### Initial Classic Force build, fresh profile
 
 Jun completed all four stages on Normal. The QA profile saved the first key. The separate play profile started with no keys. The strict verifier found no gaps within the four stage traces and no missed framing checks across 17,819 gameplay ticks.
 
@@ -31,11 +57,11 @@ The framing test projects a point on the player's torso into the safe view. It i
 
 ### Three-key route
 
-The earlier three-key QA profile began at three keys, cleared the four stages, loaded the Underground challenge, defeated the 250 HP Doctor and stored completion as progress 4. The test ended during the Doctor's result animation. Its last recorded score of 132,100 precedes the life tally. This run used the earlier build before the last screen-edge adjustment and seven audio cues. The final executable's secret-route logic is covered by the host tests.
+The earlier three-key QA profile began at three keys, cleared the four stages, loaded the Underground challenge, defeated the 250 HP Doctor and stored completion as progress 4. The test ended during the Doctor's result animation. Its last recorded score of 132,100 precedes the life tally. This run used the earlier build before the last screen-edge adjustment and seven audio cues. Host tests also covered the secret-route logic.
 
-In that earlier replay, the torso check missed 146 samples in Backstreets, 61 in Badlands, 114 in Darkness and 103 in the Fortress. Native movement could override the first boundary pass. The final code applies the same limits when committing both movement and the visible fighter position.
+In that earlier replay, the torso check missed 146 samples in Backstreets, 61 in Badlands, 114 in Darkness and 103 in the Fortress. Native movement could override the first boundary pass. The initial released build applied the same limits when committing both movement and the visible fighter position.
 
-## Repeating the checks
+## Repeating the original checks
 
 Run from the ClassicForce folder in PowerShell 7.4 or later on this PC. Complete [the setup](CLASSIC-FORCE.md) first. Substitute the actual QA folders printed by your runs for the example paths below.
 
@@ -59,4 +85,4 @@ For a new game test, run one command at a time. Each creates a fresh folder unde
 .\QA\Smoke.ps1 -Goal Run -WithKeys -TimeoutSec 900 -Capture
 ```
 
-For the final QA run, the verifier checks the stage sequence, gate cursors, allowed slots, boss life, score and timer transfers, health bounds, pickup healing, results and first key. Timing and KO counts vary with play. Full-character coverage, every difficulty, long manual controller sessions and perceptual audio comparison remain unverified.
+For the initial four-stage QA run, the verifier checks the stage sequence, gate cursors, allowed slots, boss life, score and timer transfers, health bounds, pickup healing, results and first key. Timing and KO counts vary with play. Full-character coverage, every difficulty, long manual controller sessions and perceptual audio comparison remain unverified.
