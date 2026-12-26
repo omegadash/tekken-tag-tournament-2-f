@@ -15,6 +15,7 @@ int main()
     static_assert(SoldierMove(1200,0,3,2,false,true) == 3812);
     static_assert(SoldierMove(1200,0,2,3,true,true) == 296);
     static_assert(SoldierMove(1200,0,3,3,true,true) == 3808);
+    static_assert(SoldierMove(950,1,3,0,true,true,false,1,0,false,true) == 355);
     static_assert(SoldierPower(3808,10) == 10 && SoldierCommand(3808) == 0x1006u);
     static_assert(SoldierPower(354, 20) == 20 && SoldierPower(355,13) == 12);
     static_assert(SoldierPower(356, 11) == 10 && SoldierCommand(356) == 0x2002u);
@@ -23,6 +24,15 @@ int main()
     static_assert(SoldierMove(700,4,2,1,false,false,true,1) == 305);
     static_assert(SoldierMove(1200,0,3,1,false,false,true,1) == 3811);
     static_assert(SoldierMove(1200,2,2,0,false,false) == 295);
+    static_assert(SoldierMove(900,1,3,2,false,false,false,1,355) == 373);
+    static_assert(SoldierMove(900,2,3,2,true,false,false,1,0,true) == 375);
+    static_assert(SoldierMove(900,3,3,2,true,false,false,1,356) == 376);
+    static_assert(SoldierMove(900,5,2,2,true,false,false,2,376) == 3805);
+    static_assert(SoldierMove(900,1,3,2,true,false,false,1,353,false,true) == 364);
+    static_assert(SoldierMove(900,2,3,0,false,false,false,2,296,false,true,true) == 3812);
+    static_assert(SoldierMove(900,2,3,0,false,false,false,2,296,false,true,false) == 295);
+    static_assert(SoldierMove(900,2,2,3,true,false,false,2,296) == 296);
+    static_assert(SoldierMove(900,2,2,3,true,false,false,3,296) == 3812);
     static_assert(SoldierMove(850,1,3,2,true,false,false,2,295) == 372);
     static_assert(SoldierMove(850,3,3,2,false,false,false,2,353) == 356);
     static_assert(SoldierMove(1700,1,3,0,false,false,false,2,295) == 353);
@@ -44,7 +54,11 @@ int main()
             assert(last == move);
         }
     };
-    pressure(0, {296,296,296});
+    pressure(0, {296,296,296,3812,295});
+    std::map<int, int> singles;
+    for (unsigned draw = 0; draw < 8; ++draw)
+        ++singles[SoldierMove(1130,draw,0,0,false,false)];
+    assert(singles[296] == 3 && singles[3812] == 3 && singles[301] == 1 && singles[295] == 1);
     pressure(1, {353,296,295});
     static_assert(SoldierMove(1220,2,2,3,false,false,false,2,296) == 301);
     static_assert(SoldierMove(1220,4,2,3,false,false,false,3,301) == 301);

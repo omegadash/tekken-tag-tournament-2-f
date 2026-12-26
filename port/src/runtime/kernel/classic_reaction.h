@@ -69,7 +69,7 @@ constexpr Reaction ReactionFor(bool fromBoss, int chapter, int action, uint32_t 
     }
     if (contact.flags & (Contact::guarded | Contact::chip | Contact::airborne)) return Reaction::None;
     if ((action == 296 && move == "Va_t_srpF" && contact.power == 14) ||
-        (action == 301 && move == "La_t_srkF" && contact.power == 16) ||
+        (action == 301 && (move == "La_t_srkF" || move == "Aa_rk00F") && contact.power == 16) ||
         (action == 353 && move == "Pl_t_slpF" && contact.power == 10))
         return Reaction::Stationary;
     if ((action == 301 && move == "Le_rk00_0") ||

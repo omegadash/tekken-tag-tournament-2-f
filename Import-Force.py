@@ -120,6 +120,17 @@ def native_move(blocks, key, alias):
     return data, u32(data, 8) + index * 56
 
 
+def animation_ticks(blocks, key, alias):
+    """Frame count in the referenced animation, including shared motions."""
+    data, row = native_move(blocks, key, alias)
+    animation = u32(data, row)
+    bank = blocks[-1] if animation & 0x40000000 else data
+    offset = u32(bank, 28) + (animation & ~0x40000000)
+    if offset >= len(bank) or not bank[offset]:
+        raise ValueError(f"Invalid animation duration for {key}/{alias}")
+    return bank[offset]
+
+
 def native_attack(blocks, key, alias):
     data, row = native_move(blocks, key, alias)
     power = u32(data, row + 20) & 0x3FFF
@@ -127,7 +138,11 @@ def native_attack(blocks, key, alias):
     start = u32(data, 4) + u32(data, row + 12) * 12
     for off in range(start, start + 256 * 12, 12):
         if struct.unpack_from("<H", data, off)[0] == 0xC000:
-            return alias, power, first, last, data[off + 9]
+            duration = animation_ticks(blocks, key, alias) if key == 20 else 0
+            if key == 20 and alias == 3812:
+                # The long kick enters its own return (3813) at the last hit frame.
+                duration = last + animation_ticks(blocks, key, 3813)
+            return alias, power, first, last, data[off + 9], duration
     raise ValueError(f"Missing recovery for move {key}/{alias}")
 
 
@@ -362,9 +377,11 @@ def soldier_clips(game):
     # as a continuation of the running kick, never as a new command.
     for action, index, first, end, power in (
             (295, 1503, 10, 10, 7), (296, 1722, 15, 15, 16), (300, 1857, 17, 17, 25),
-            (301, 2084, 15, 16, 16), (305, 2148, 15, 17, 21), (353, 1545, 14, 14, 13),
+            (301, 2058, 16, 16, 14), (305, 2148, 15, 17, 21), (353, 1545, 14, 14, 13),
             (354, 1724, 14, 14, 20), (355, 1912, 17, 17, 13), (356, 2097, 15, 15, 11),
-            (372, 1544, 13, 13, 12), (3808, 1923, 18, 18, 10), (3811, 2396, 19, 23, 20),
+            (364, 2116, 23, 25, 21), (372, 1544, 13, 13, 12),
+            (373, 1647, 14, 15, 20), (375, 2004, 16, 16, 28), (376, 2179, 11, 12, 16),
+            (3805, 2184, 15, 16, 16), (3808, 1923, 18, 18, 10), (3811, 2396, 19, 23, 20),
             (3812, 2375, 29, 30, 25)):
         native, level, start, links, name = read(index)
         row = base + 0x20C + moves + 112 * index
@@ -410,10 +427,10 @@ def generate(root, overlay, scripts, exe, blocks, game):
     array("int hp[5][5]", ([n >> 16 for n in read(0x800B0684 + i * 20, "5I")] for i in range(5)))
     ints("koSeconds", (read(0x800B0672 + i * 4, "H")[0] for i in range(5)))
     ints("hurtPercent", struct.unpack_from("<14h", exe, 0x8001DEEC - 0x8000F800))
-    out.append("struct Attack { int action, power, first, last, recovery; };")
+    out.append("struct Attack { int action, power, first, last, recovery, neutral; };")
     array("Attack crowAttacks[]", (native_attack(blocks, 20, move) for move in
                                   (295, 296, 300, 301, 305, 353, 354, 355, 356, 364,
-                                   372, 376, 3805, 3807, 3808, 3809, 3811, 3812)))
+                                   372, 373, 375, 376, 3805, 3807, 3808, 3809, 3811, 3812)))
     array("Attack doctorAttacks[]", (native_attack(blocks, 18, move) for move in (336, 3650, 3659)))
     out.append("struct SoldierClip { int action; unsigned index; const char* name;"
                " unsigned hit, power, level, first, last; };")

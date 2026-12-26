@@ -1,7 +1,9 @@
-"""Compare the first CPU or a chapter boss, including player travel.
+"""Compare the opening encounter or a chapter boss, including player travel.
 
 Use a private Expanded binary observation and one or more Classic gameplay
 traces. Optional pressure details include CPU commands and animation timings.
+Use --sustained for both soldiers over the longest shared interval through
+the first player KO. Add --ticks to compare a shorter opening window.
 No game memory is written.
 """
 
@@ -12,8 +14,9 @@ import json
 import math
 import re
 import struct
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from pathlib import Path
+from statistics import median
 
 
 @dataclass
@@ -23,6 +26,7 @@ class Fighter:
     frame: int
     active: bool
     action: int
+    separation: float | None = None
 
 
 @dataclass
@@ -91,8 +95,10 @@ def reference(folder, chapter=0, boss=False, pressure=False):
                     c, a = cpu + i * 0x330, actor * (i + 1)
                     live = read(a + 0x3F4) > 0
                     action = read(a + 160, "h")
+                    gap = math.hypot(read(a + 0xF68) - tick.x, read(a + 0xF70) - tick.z)
                     fighters.append(Fighter(read(c + 4, "H") if live else 0, action,
-                                            read(a + 88, "h"), live and bool(read(c + 80, "h")), action))
+                                            read(a + 88, "h"), live and bool(read(c + 80, "h")),
+                                            action, gap if live else None))
                 tick.fighters = tuple(fighters)
                 if read(0xCE, "B"):
                     tick.contacts = tuple(
@@ -145,7 +151,8 @@ def classic(folder, chapter=0, boss=False, contacts=None):
                     # The native command stays latched through recovery.
                     sent = e["live"] and (e["strike"] or e["sent"])
                     fighters.append(Fighter(e["command"] if sent else 0, e["move"], e["frame"],
-                                            bool(e["live"]), e.get("classicAttack", 0)))
+                                            bool(e["live"]), e.get("classicAttack", 0),
+                                            e.get("range") if e["live"] else None))
                 tick.fighters = tuple(fighters)
                 events = []
                 for action, kind, damage in contacts.get(row["tick"], ()):
@@ -169,16 +176,20 @@ def report(label, rows):
           f"{attacks} | {hits} | {rows[-1].life}")
 
 
+def input_edges(seq, expanded):
+    # A directional change or a partial button release isn't a second attack.
+    mask = 0xF0 if expanded else 0xF000
+    return [t for t, fighter in enumerate(seq)
+            if fighter.command & mask & ~(seq[t-1].command if t else 0)]
+
+
 def pressure(label, rows, expanded):
     print(f"{label} ({'Expanded pad' if expanded else 'native input'})")
     print("CPU | Input tick | Mask | Action | Clip start | Clip exit | Since prior start | Since prior exit")
     events = []
     for slot in range(len(rows[0].fighters)):
         seq = [row.fighters[slot] for row in rows]
-        # A directional change or a partial button release isn't a second attack.
-        mask = 0xF0 if expanded else 0xF000
-        edges = [t for t, f in enumerate(seq)
-                 if f.command & mask & ~(seq[t-1].command if t else 0)]
+        edges = input_edges(seq, expanded)
 
         def transition(t):
             return seq[t].move != seq[t-1].move or seq[t].frame < seq[t-1].frame
@@ -218,6 +229,103 @@ def pressure(label, rows, expanded):
     print("Contacts (tick, CPU, result, damage) | " + (", ".join(hits) or "none"))
 
 
+@dataclass
+class Activity:
+    commands: int
+    first: int | None
+    interval: float | None
+    quiet: int
+    handoffs: int
+    handoff_interval: float | None
+    distance: float | None
+    hits: int
+    guards: int
+    damage: int
+
+
+def activities(rows, expanded):
+    """Summarize slot activity and the combined attack stream.
+
+    A handoff means the next input came from a different CPU. It says
+    nothing about the internal turn owner. Simultaneous inputs don't
+    establish an ordering. No contact can mean a miss, an interruption
+    or a truncated observation, so there is no inferred whiff count.
+    """
+    by_slot = {}
+    senders = {}
+    for cpu in range(1, len(rows[0].fighters)+1):
+        times = input_edges([r.fighters[cpu-1] for r in rows], expanded)
+        by_slot[cpu] = times
+        for t in times:
+            senders.setdefault(t, []).append(cpu)
+
+    incoming = {cpu: [] for cpu in by_slot}
+    previous, last = None, 0
+    for t in sorted(senders):
+        cpu = senders[t][0] if len(senders[t]) == 1 else None
+        if previous and cpu and cpu != previous:
+            incoming[cpu].append(t - last)
+        previous, last = cpu, t
+
+    contacts = [(cpu, kind, damage) for row in rows for cpu, kind, damage in row.contacts]
+    result = {}
+    for cpu, times in [*by_slot.items(), (None, sorted(senders))]:
+        intervals = [b-a for a, b in zip(times, times[1:])]
+        # Include the opening wait and trailing silence, even if no
+        # buttons were pressed by this soldier in the entire sample.
+        quiet = max(b-a-1 for a, b in zip([-1]+times, times+[len(rows)]))
+        swaps = incoming[cpu] if cpu else [d for values in incoming.values() for d in values]
+        distances = [rows[t].fighters[s-1].separation for t in times
+                     for s in senders[t] if cpu is None or s == cpu]
+        distances = [d for d in distances if d is not None]
+        events = [event for event in contacts if cpu is None or event[0] == cpu]
+        result[cpu] = Activity(
+            len(times) if cpu else sum(map(len, by_slot.values())),
+            times[0] if times else None, median(intervals) if intervals else None,
+            quiet, len(swaps), median(swaps) if swaps else None,
+            median(distances) if distances else None,
+            sum(kind == "hit" for _, kind, _ in events),
+            sum(kind == "guard" for _, kind, _ in events),
+            sum(damage for _, _, damage in events))
+    return result
+
+
+def sustained(samples, count):
+    print(f"Sustained pressure over {count} shared ticks. CPU 1 leads. "
+          "Commands count attack button edges, including unconfirmed starts.")
+    print("Intervals are median ticks between input ticks. Quiet is the longest stretch with no new "
+          "command, including both ends and time before spawn. Handoffs count incoming CPU changes.")
+    print("Range is median separation at input. Damage includes recorded chip and overkill. "
+          "Unassigned contacts count only in All. A dash means unobserved.")
+    print("CPU | Commands | First | Interval | Quiet | Handoffs | Handoff interval | Range | Hits | Guards | Damage")
+    reference_rows = samples[0][1][:count]
+    for i, (label, ticks) in enumerate(samples):
+        rows = ticks[:count]
+        mismatch = sum(a.axis != b.axis for a, b in zip(reference_rows, rows))
+        unknown = sum(not 1 <= cpu <= len(row.fighters) for row in rows for cpu, _, _ in row.contacts)
+        missing = sum(not b.contacts and b.life < a.life for a, b in zip(rows, rows[1:]))
+        print(f"{label} | HP {rows[0].life} to {rows[-1].life} | Horizontal input mismatches {mismatch} | "
+              f"Unassigned contacts {unknown} | HP drops without contacts {missing}")
+        for cpu, stats in activities(rows, i == 0).items():
+            cells = ("-" if value is None else f"{value:.1f}".removesuffix(".0") for value in astuple(stats))
+            print(f"{cpu or 'All'} | " + " | ".join(cells))
+
+
+def aligned_count(samples, limit=None, through_ko=False):
+    count = min(len(rows) for _, rows in samples)
+    if limit is not None:
+        count = min(count, limit)
+    elif not through_ko:
+        count = min(count, 400)
+    if count <= 0:
+        raise ValueError("Missing first soldier encounter or invalid sample count")
+    if through_ko:
+        for _, rows in samples:
+            # Include the final contact, excluding all defeat animations.
+            count = next((t+1 for t, row in enumerate(rows[:count]) if row.life <= 0), count)
+    return count
+
+
 def travel(samples, count):
     # Compare displacement, so a two-unit difference in the initial floor
     # origin cannot be mistaken for movement. Stop on contact or release.
@@ -246,28 +354,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path, help="Expanded folder containing samples.bin")
     parser.add_argument("runs", type=Path, nargs="+", help="Observe replay folders")
-    parser.add_argument("--ticks", type=int, default=400, help="maximum aligned sample count")
+    parser.add_argument("--ticks", type=int, help="maximum aligned ticks (default 400 or all with --sustained)")
     parser.add_argument("--chapter", type=int, choices=range(5), default=0)
     parser.add_argument("--gate-boss", action="store_true", help="use the chapter's final duel")
     parser.add_argument("--travel", action="store_true", help="compare uninterrupted horizontal movement")
     parser.add_argument("--pressure", action="store_true", help="compare both CPU commands, clip timing and contacts")
+    parser.add_argument("--sustained", action="store_true", help="summarize both CPU slots through the first KO")
     args = parser.parse_args()
     boss = args.gate_boss or args.chapter == 4
-    samples = [("Expanded", list(reference(args.reference, args.chapter, boss, args.pressure)))]
+    details = args.pressure or args.sustained
+    samples = [("Expanded", list(reference(args.reference, args.chapter, boss, details)))]
     for folder in args.runs:
         log = (folder / "game.log").read_text(errors="replace")
         pick = re.search(rf"\[tf-select\] fighter=(\d+) stage={args.chapter+1} ", log)
         if not pick or pick[1] != "7":
             raise ValueError(f"Expected Xiaoyu in chapter {args.chapter} in {folder}")
-        contacts = logged_contacts(log) if args.pressure else None
+        contacts = logged_contacts(log) if details else None
         samples.append((folder.name, list(classic(folder, args.chapter, boss, contacts))))
-    count = min(args.ticks, *(len(rows) for label, rows in samples))
-    if count <= 0:
-        raise ValueError("Missing first soldier encounter or invalid sample count")
+    count = aligned_count(samples, args.ticks, args.sustained)
     if len({rows[0].actor_hp for _, rows in samples}) != 1:
         raise ValueError("Opening enemy health differs")
     if args.travel:
         travel(samples, count)
+        if not details:
+            return
+    if args.sustained:
+        print(f"Chapter {args.chapter}, {'boss' if boss else 'soldier'}, {samples[0][1][0].actor_hp} HP.")
+        sustained(samples, count)
         if not args.pressure:
             return
     print(f"Chapter {args.chapter}, {'boss' if boss else 'soldier'}, {samples[0][1][0].actor_hp} HP. "

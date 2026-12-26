@@ -7,6 +7,7 @@ param(
     [string]$GameDir = 'C:\Codex\M12-New-PC\Game',
     [switch]$WithKeys,
     [switch]$CameraTrace,
+    [switch]$Sustained,
     [switch]$Xiaoyu,
     [switch]$GateBoss,
     [ValidateSet(2,3)] [int]$RankPair,
@@ -17,6 +18,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($ObserveInput -ne 'RIGHT' -and ($Goal -ne 'Observe' -or ($Chapter -lt 2 -and !$GateBoss))) {
     throw 'Non-forward replays need an immediate encounter in Observe'
+}
+if ($Sustained -and ($Goal -ne 'Observe' -or $GateBoss -or $Chapter -eq 4 -or $ObserveInput -in 'UP','DOWN')) {
+    throw 'Sustained needs an Observe soldier encounter and a held direction or neutral'
 }
 if ($GateBoss -and ($Chapter -eq 4 -or $Goal -ne 'Observe')) { throw 'GateBoss needs Observe on 0 to 3' }
 if ($RankPair -and ($GateBoss -or !$Xiaoyu -or $Goal -ne 'Observe' -or
@@ -134,6 +138,9 @@ try {
     $sawGo = $false
     $observeStart = $null
     $holdQueued = $false
+    # Observation length is in guest ticks. A slow load or render can
+    # exhaust a fixed wall-clock hold before the final comparison tick.
+    $observeHoldMs = if ($Sustained) { $TimeoutSec * 1000 } else { 60000 }
     while ($clock.Elapsed.TotalSeconds -lt $TimeoutSec) {
         Start-Sleep -Milliseconds 75
         if ($game.HasExited) { throw "Guest exited with code $($game.ExitCode). See $log" }
@@ -152,7 +159,7 @@ try {
         # Queue the long hold during the stage load. Immediate waves and
         # the Doctor should see the same input on their first tick as Expanded.
         if ($Goal -eq 'Observe' -and $selection -eq 6 -and !$holdQueued) {
-            if ($ObserveInput -in 'LEFT','RIGHT') { Send-GamePad "$ObserveInput 60000 0" }
+            if ($ObserveInput -in 'LEFT','RIGHT') { Send-GamePad "$ObserveInput $observeHoldMs 0" }
             $holdQueued = $true
         }
         if (!(Test-Path -LiteralPath $trace)) {
@@ -219,7 +226,10 @@ try {
                     if (!$sample) { throw 'Missing initial movement sample' }
                     $observeStart = $sample.tick
                     Send-GamePad "$ObserveInput 125 0"
-                } elseif (!$holdQueued -and $ObserveInput -ne 'NEUTRAL') { Send-GamePad "$ObserveInput 30000 0" }
+                } elseif (!$holdQueued -and $ObserveInput -ne 'NEUTRAL') {
+                    $hold = if ($Sustained) { $observeHoldMs } else { 30000 }
+                    Send-GamePad "$ObserveInput $hold 0"
+                }
             }
             if ($ObserveInput -in 'UP','DOWN' -and $r.tick - $observeStart -ge 35) {
                 $signed = if ($ObserveInput -eq 'UP') { $r.depth } else { -$r.depth }
@@ -228,12 +238,15 @@ try {
                 $passed = $true
                 break
             }
-            if ($r.phase -eq 3 -or $r.tick - $observeStart -ge 505) {
+            # Observation measures the first KO. It does not assert a campaign clear.
+            $observationTicks = if ($Sustained) { 1200 } else { 505 }
+            if ($r.phase -eq 3 -or $r.tick - $observeStart -ge $observationTicks) {
                 if ($GateBoss -and !$r.boss) { throw 'Expected a gate boss' }
                 if ($r.chapter -ne $Chapter) { throw 'Wrong replay chapter' }
                 if ($r.wave -lt 2) { throw 'Did not reach the first encounter' }
                 if ($Goal -in 'Jab','ForwardJab' -and !$r.score) { throw 'No jab contact' }
-                if ($r.phase -eq 3) { throw 'Defeat in opening observation' }
+                if ($r.phase -eq 3 -and !$Sustained) { throw 'Defeat in opening observation' }
+                if ($Sustained) { Write-Output "Observation ended at tick $($r.tick) hp=$($r.hp)" }
                 $passed = $true
                 break
             }

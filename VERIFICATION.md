@@ -1,5 +1,23 @@
 # Verification
 
+## Classic 5
+
+The separate Play executable has SHA-256 `32BD5B8138111472441D1A26F4C3F26D15771B0594261AC68E1BDAC3C8F982E1`. The play profile stayed at progress 0. All nine CTest targets and 87 Python tests passed. The importer reproduced three private headers, verified 770 attack powers for 35 fighters and checked 18 distinct soldier clips. New tests cover local and shared animation banks, invalid frame counts, the two-part kick, move selection, turn decisions, range and recovery. The sustained report has tests for command edges, simultaneous inputs, partial windows, contacts and KO limits.
+
+### Matched inputs and build coverage
+
+See [the nine sustained comparisons](CLASSIC-5.md). Each recording used Xiaoyu on Normal. The first four fights, three later pairs and two neutral-input observations gave 7,756 shared ticks. Horizontal input and starting lead HP matched for every comparison. Six of the comparisons also include newly recorded Classic 4 runs. The full scripts, game files and recordings remain private.
+
+Backstreets, Darkness and Fortress openings used the final build `32BD5B81`. The other six runs used `0946D27E`. The only gameplay change between those builds extends the retreat of a solo Backstreets lead during action 3812. The Fortress partner's mid and kick started at 213 and 255 in an earlier run and 214 and 256 in the final replay. An initial concurrent Darkness launch closed before gameplay. In a later run the 60-second wall-clock input expired five ticks before the comparison ended. Both were excluded. A fresh Darkness capture matched through tick 750. Sustained mode now holds input through the configured timeout. The final Fortress observation used that change.
+
+### Full observation logs
+
+The nine selected logs contain 111 soldier starts, 78 by the lead and 33 by the partner. All used verified entries with the expected slot, rank, action and turn owner. Each stayed inside the chain limit and respected the partner delay and player wake protection. Twelve distinct actions occurred. The five newly added clips passed import and unit checks but did not appear in these nine live runs. A separate calculation from the supported Expanded executable reproduced damage for all 103 reference contacts and 100 Classic contacts. This checks the arithmetic for each recorded event. Differences in contact, hit region, guard, move and timing still affect remaining HP.
+
+Of 121 logged capsule queries with a usable physical and visible pose, 25 were rejected by the additional bounds, 24 for action 3812 and one for 295. Those are individual frame queries. A rejected query might also have missed in the native collision test. The mid boundary was exercised in unit tests.
+
+The observation logs flagged 45 ticks with the player outside the camera check, including 2 in Badlands, 15 in Darkness, 14 in Fortress, 4 in the later Darkness pair and 10 in the Fortress rank 2 pair. A passing observation confirms capture, including defeat. A full campaign, strict camera pass, key progression, gate bosses and Doctor were not verified on Classic 5.
+
 ## Classic 4
 
 The separate Play executable has SHA-256 `AE2B63C49B3A18C898FE10DBCB9AD6364968E942EF7F1BC352BE06E1845FC058`. All nine CTest targets and 77 Python tests passed. The importer reproduced all three private headers and verified 770 player attack powers for 35 fighters. The 13 soldier actions have distinct native entries. The new pressure tests exercise turn handoff, frame bounds, clock reloads, approach angles, link timing and interruptions. The play profile remained at progress 0.

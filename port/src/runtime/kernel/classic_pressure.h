@@ -10,29 +10,29 @@ namespace tekken_force::classic {
 // The live guest must have left the active window in either case.
 struct RecoveryWindow { unsigned link, neutral; };
 
-constexpr RecoveryWindow Recovery(int action, bool second)
+constexpr RecoveryWindow Recovery(int action, bool second, unsigned input = 0)
 {
-    switch (action)
+    for (const auto& move : crowAttacks)
     {
-    case 295: return {28,37};
-    case 296: return {second ? 42u : 47u,53};
-    case 300: return {44,55};
-    case 301: return {44,54};
-    case 305: return {43,43};
-    case 353: return {46,48};
-    case 354: return {36,52};
-    case 355: return {45,60};
-    case 3808: return {49,65};
-    // Use the source branch threshold for the rarer actions. Zero
-    // neutral means the guest still owns its complete return animation.
-    case 356: return {42,0};
-    case 372: return {33,0};
-    case 3811: return {55,0};
-    // Every observed long kick passes into the 3813 return, then
-    // locomotion. The recovery can release the partner, never a link.
-    case 3812: return {0,60};
-    default: return {};
+        if (move.action != action) continue;
+        // The source motion header supplies the return to neutral. Use
+        // the first branch unless a measured input or redirect differs.
+        unsigned link = unsigned(move.recovery);
+        switch (action)
+        {
+        case 295: link = input == 0x3090 ? 28 : 26; break;
+        case 296: link = second ? 42 : 47; break;
+        case 301: link = second ? 44 : 48; break;
+        case 353: link = 46; break;
+        case 372: link = 34; break;
+        case 376: link = 13; break; // RK redirect after the last active frame
+        case 3811: link = 56; break;
+        case 3805:
+        case 3812: link = 0; break;
+        }
+        return {link,unsigned(move.neutral)};
     }
+    return {};
 }
 
 // Model the direction + button variant of a continuing attack. Some
@@ -57,7 +57,7 @@ struct SoldierSwing
     int action = 0;
     unsigned activeEnd = 0;
     RecoveryWindow window{};
-    bool evaluated = false, link = false;
+    bool evaluated = false, link = false, contact = false;
 
     bool Matches(uint32_t current, unsigned gen, uint32_t hp, unsigned posture) const
     {
@@ -117,6 +117,46 @@ constexpr bool CanPassTurn(bool inReach, unsigned chain, unsigned limit, const S
     return inReach && !swing.link && (swing.evaluated || !swing.window.link || chain >= limit);
 }
 
+// Use both the physics origin and the swept pose. A long native
+// stride can put a limb within reach while the origin still trails it.
+// Never extend the guest capsules or override its vertical or guard test.
+struct StrikeLine
+{
+    float range, forward, across;
+
+    bool Outside(int action) const
+    {
+        // Include guarded contacts. Expanded jabs reached 1367 units
+        // and missed from 1408. Mids reached 1292 on guard.
+        // The retreating kick missed repeatedly beyond 1500, including
+        // the standing guard. The native kick can reach past that gap.
+        const float end = action == 295 ? 1384.f : action == 296 ? 1360.f :
+                          action == 3812 ? 1450.f : 0.f;
+        return end && (range > end || forward <= 0.f || std::abs(across) > 760.f);
+    }
+};
+
+inline bool MissedLine(int action, StrikeLine root, StrikeLine swept)
+{
+    return root.Outside(action) && swept.Outside(action);
+}
+
+// A waiting body between the attacker and player should sidestep,
+// not continually push into its partner. Test against the segment in
+// floor coordinates so the same rule works from the back of the lane.
+inline float ClearLane(float x, float z, float leadX, float leadZ, float floorDepth,
+                       float limit, bool second)
+{
+    const float distance = std::hypot(leadX,leadZ);
+    if (distance < 900.f || distance > 2250.f) return 0;
+    const float along = (x*leadX+z*leadZ)/distance;
+    const float offset = (z*leadX-x*leadZ)/distance;
+    if (along < 100.f || along > distance-260.f || std::abs(offset) >= 690.f) return 0;
+    float sign = std::abs(offset) < 50.f ? (second ? 1.f : -1.f) : std::copysign(1.f,offset);
+    if (std::abs(floorDepth + sign*leadX/distance*420.f) > limit) sign = -sign;
+    return sign/distance;
+}
+
 // The second soldier closes during the last part of the shared lock.
 // It must still wait for its decision tick and an expired partner timer.
 constexpr bool PrepareFlank(const CpuClock& clock, bool canAttack)
@@ -126,24 +166,57 @@ constexpr bool PrepareFlank(const CpuClock& clock, bool canAttack)
 
 inline bool CloseFlank(float along, float depth, float range)
 {
-    return range <= 1160.f && std::abs(depth) <= 800.f && std::abs(depth) < std::abs(along);
+    // A fresh attack can turn towards a close flank. During a
+    // committed string use the stricter projection along the last blow.
+    return range <= 1160.f && std::abs(depth) <= 1020.f && std::abs(along) >= .45f*range;
+}
+
+// Short long-kick starts separate the bodies to about 1100 by
+// frame 10 before the main retreat. Budget the initial step once
+// at launch, so the soldier cannot track the player during startup.
+constexpr float KickClearance(float start)
+{
+    return std::clamp((1160.f-start)/10.f,0.f,56.f);
+}
+
+// In the Backstreets solo fight the player stays nearly planted on
+// the locked approach in Expanded. Native duel walking closes about
+// 800 units over the same startup. Budget a longer backstep from
+// very close range, capped at one normal walking step per tick.
+// Evaluate distance at launch only. Running can still catch the kick.
+constexpr float SoloBackstep(int action, float start, unsigned age)
+{
+    if (action != 3812 || !age || age > 29 || start <= 0.f) return 0.f;
+    return std::clamp((1100.f-start)/10.f,0.f,30.5f);
+}
+
+// A low poke from the outside lane leaves a gap. The second
+// Fortress soldier finishes the low before yielding to the lead.
+constexpr bool CanLinkLow(int action, float range)
+{
+    return action != 3808 || range <= 1160.f;
 }
 
 // The initial mid carries through on the first step, then the rear foot
 // catches up after impact. Move along the committed line, never track a
 // sidestep or cross another body. Amounts are per simulation tick.
-constexpr float StrikeTravel(int action, unsigned age, bool landed, bool running, bool linked)
+constexpr float StrikeTravel(int action, unsigned age, bool landed, bool running, bool linked,
+                             int rank = 0, float start = 0)
 {
     // Both Fortress captures back away along the initial facing by
     // about 122 units at tick 18 and 605 by tick 30. The native long
     // kick stays planted. Negative travel moves away from the target.
+    if (action == 3812 && start > 0 && age && age <= 12) return -KickClearance(start);
     if (action == 3812 && age >= 13 && age <= 35)
         return age <= 15 ? -10.f : age <= 18 ? -30.f : -40.f;
     if (action == 296)
     {
         if (age <= 12 && (running || linked)) return 68.f;
-        if (landed && age >= 19 && age <= 39) return 43.f;
+        // Later Darkness pairs give ground during recoil (about 110
+        // units by frame 39) instead of immediately chasing the hit.
+        if (landed && age >= 19 && age <= 39) return rank >= 2 ? -5.f : 43.f;
     }
+    if (action == 301 && rank >= 2 && linked && age <= 14) return 68.f;
     if (action == 353 && linked && age <= 11) return 79.f;
     if (action == 295 && linked && age <= 8) return 65.f;
     if ((action == 300 || action == 301) && linked && age <= 13) return 46.f;

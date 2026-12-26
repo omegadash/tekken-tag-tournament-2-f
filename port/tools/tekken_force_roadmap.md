@@ -1,5 +1,11 @@
 # Tekken Force development plan
 
+## Classic 5 · 26 December 2026
+
+Classic 5 follows fa8b9c6 on `tekken-force-classic`. It imports animation lengths, separates guarded and missed jabs, adjusts movement when soldiers get in each other's way and checks jab, mid and retreating kick reach against physical and visible positions. Both soldiers have 18 checked TTT2 clips. The nine sustained comparisons in CLASSIC-5.md cover the four openings, three later pairs and two neutral-input guards. See VERIFICATION.md for build coverage and results from nine CTest targets and 87 Python tests.
+
+Next, investigate the gap after the Fortress partner's standing kick, the timing of later Darkness handoffs, excessive close contact and late guards. Measure the five new moves in live combat. Verify falls and camera framing, running kick startup, the Doctor, key progression and a complete campaign. Keep generated tables, game files, recordings, profiles and recovery archives private.
+
 ## Classic 4 · 26 December 2026
 
 Classic 4 follows 3df7fb6 on `tekken-force-classic`. It separates a soldier's link timing from its return to neutral and lets the partner close during the shared wait. The importer checks 13 distinct attacks. The running kick has its own native move and the long kick steps back during startup. See CLASSIC-4.md for the four openings and three later pairs. VERIFICATION.md identifies each build, the nine CTest targets, 77 Python tests and limitations of the campaign replay.

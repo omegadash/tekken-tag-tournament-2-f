@@ -1,9 +1,49 @@
 """Synthetic command graphs for the Classic Force damage importer."""
 import runpy
+import struct
 from pathlib import Path
 import unittest
 
-match = runpy.run_path(str(Path(__file__).resolve().parents[2] / "Import-Force.py"))["matched_attacks"]
+importer = runpy.run_path(str(Path(__file__).resolve().parents[2] / "Import-Force.py"))
+match = importer["matched_attacks"]
+
+
+class MotionTiming(unittest.TestCase):
+    def setUp(self):
+        self.local = bytearray(16384)
+        self.shared = bytearray(256)
+        self.blocks = {20: self.local, -1: self.shared}
+        for data in self.blocks.values():
+            struct.pack_into("<III", data, 4, 160, 32, 256)
+            struct.pack_into("<I", data, 28, 200)
+        struct.pack_into("<H", self.local, 160, 0xC000)
+        self.local[169] = 31
+        self.local[77:79] = bytes([17, 20])
+        self.local[200] = 44
+        self.shared[200] = 22
+
+    def test_branch_and_return_are_separate(self):
+        result = importer["native_attack"](self.blocks, 20, 295)
+        self.assertEqual(result[2:], (17, 20, 31, 44))
+
+    def test_shared_motion_and_shared_alias(self):
+        duration = importer["animation_ticks"]
+        struct.pack_into("<I", self.local, 32, 0x40000000)
+        self.assertEqual(duration(self.blocks, 20, 1), 22)
+        struct.pack_into("<I", self.local, 260, 0x40000000)
+        struct.pack_into("<I", self.shared, 32, 1)
+        self.shared[201] = 27
+        self.assertEqual(duration(self.blocks, 20, 1), 27)
+
+    def test_long_kick_returns_through_a_second_clip(self):
+        struct.pack_into("<I", self.local, 256 + 3813 * 4, 0x40000000)
+        self.assertEqual(importer["native_attack"](self.blocks, 20, 3812)[-1], 20 + 22)
+
+    def test_reject_missing_or_empty_animation(self):
+        for offset in (1, len(self.local)):
+            struct.pack_into("<I", self.local, 32, offset)
+            with self.assertRaises(ValueError):
+                importer["animation_ticks"](self.blocks, 20, 1)
 
 
 class PowerPaths(unittest.TestCase):

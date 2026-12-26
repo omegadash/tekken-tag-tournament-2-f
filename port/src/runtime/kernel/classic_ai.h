@@ -20,6 +20,7 @@ struct CpuRandom
 {
     uint32_t state = 0;
     uint32_t moveState = 0;
+    uint32_t partnerState = 0;
 
     constexpr void Start(unsigned chapter)
     {
@@ -27,6 +28,9 @@ struct CpuRandom
         // 0,3,0,1 and 2. Subsequent decisions use the shared slot stream.
         constexpr unsigned opening[] = {0,3,0,1,2};
         state = opening[std::min(chapter,4u)];
+        // A tiny opening seed in the low-bit stream gave every
+        // reserve its first four continuations, even on a guard.
+        partnerState = (chapter + 1u) * 0x9e3779b9u;
         moveState = chapter * 0x9e3779b9u;
     }
 
@@ -37,6 +41,17 @@ struct CpuRandom
         const auto choice = moveState >> 29;
         moveState = moveState * 1664525u + 1013904223u;
         return choice;
+    }
+
+    // Off-target retries and delay rolls for the lead should not also
+    // decide whether its partner can finish a close string. Give the
+    // alternate-tick CPU its own continuation draws at the same odds.
+    constexpr unsigned LinkRoll(bool second)
+    {
+        if (!second) return Draw(4095);
+        const unsigned value = partnerState >> 20;
+        partnerState = partnerState * 1664525u + 1013904223u;
+        return value;
     }
 
     constexpr unsigned Draw(unsigned mask)

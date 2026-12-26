@@ -186,6 +186,27 @@ int main()
         for (unsigned buttons : {BossCommand(9,1,draw),NativeCommand(DoctorMove(4,draw))})
             assert((buttons & 0xf000) && !(buttons & ~0xf00fu));
 
+    CpuRandom mainA, mainB;
+    mainA.Start(3);
+    mainB.Start(3);
+    for (int i=0; i<30; ++i)
+    {
+        mainA.Draw(3);
+        assert(mainA.LinkRoll(true) == mainB.LinkRoll(true));
+        assert(mainA.LinkRoll(false) <= 4095);
+    }
+    for (unsigned chapter=1; chapter<=3; ++chapter)
+    {
+        mainA.Start(chapter);
+        unsigned accepted = 0;
+        for (int n=0; n<256; ++n)
+        {
+            const unsigned value = mainA.LinkRoll(true);
+            assert(value < 4096);
+            accepted += value < 2048;
+        }
+        assert(accepted >= 96 && accepted <= 160);
+    }
     CpuRandom a,b;
     a.Start(0);
     b.Start(0);

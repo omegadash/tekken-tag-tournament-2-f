@@ -17,16 +17,42 @@ int main()
     {
         if (!clip.index) continue;
         auto window = Recovery(clip.action,false);
-        if (clip.action == 3812)
-            assert(!window.link && window.neutral == 60);
+        if (clip.action == 3812 || clip.action == 3805)
+            assert(!window.link && window.neutral == (clip.action == 3812 ? 60u : 49u));
         else
             assert(window.link > clip.last);
         assert(!window.neutral || window.neutral >= window.link);
         for (const auto& attack : crowAttacks)
-            if (attack.action == clip.action && clip.action != 3812)
-                assert(window.link >= unsigned(attack.recovery));
+            if (attack.action == clip.action)
+            {
+                assert(window.neutral == unsigned(attack.neutral));
+                if (window.link && clip.action != 376)
+                    assert(window.link >= unsigned(attack.recovery));
+            }
     }
 
+    static_assert(Recovery(295,false,0x3090).link == 28 && Recovery(295,true).link == 26);
+    static_assert(Recovery(301,false).link == 48 && Recovery(301,true).link == 44);
+    static_assert(Recovery(354,true).neutral == 50 && Recovery(356,true).neutral == 49);
+    static_assert(Recovery(372,true).neutral == 42 && Recovery(3811,false).neutral == 66);
+    static_assert(Recovery(376,false).link == 13 && !Recovery(3805,true).link);
+    assert(MissedLine(295,{1408,1408,0},{1460,1460,0}));
+    assert(!MissedLine(295,{1367,1367,0},{1520,1520,0}));
+    assert(!MissedLine(296,{1574,1574,0},{1263,1263,0}));
+    assert(MissedLine(296,{1100,-75,1097},{950,250,916}));
+    static_assert(StrikeTravel(3812,10,false,false,false,0,710) == -45.f);
+    static_assert(StrikeTravel(3812,10,false,false,false,2,2010) == 0.f);
+    static_assert(SoloBackstep(3812,710,29) == 30.5f && !SoloBackstep(3812,710,30));
+    static_assert(!SoloBackstep(3812,1150,10) && !SoloBackstep(301,710,10));
+    static_assert(!CanLinkLow(3808,1470) && CanLinkLow(3808,960) && CanLinkLow(296,1470));
+    assert(MissedLine(3812,{1593,1590,67},{1547,1540,60}));
+    assert(!MissedLine(3812,{1593,1590,67},{1340,1330,60}));
+    assert(!MissedLine(3808,{1800,0,1800},{1700,0,1700}));
+    assert(ClearLane(517,488,1236,477,488,1500,false)>0);
+    assert(ClearLane(517,488,1236,477,1450,1500,false)<0);
+    assert(!ClearLane(-517,-488,1236,477,488,1500,false));
+    assert(!ClearLane(500,900,1600,0,900,1500,false));
+    assert(StrikeTravel(296,32,true,false,true,3) < 0);
     SoldierSwing s{100,2,240,296,15,Recovery(296,false)};
     assert(s.Matches(100,2,240,1));
     assert(!s.Matches(100,2,230,1) && !s.Matches(101,2,240,1));
@@ -43,6 +69,7 @@ int main()
     assert(RecoilLine(1,834,987,945));
     assert(!RecoilLine(-1,834,987,945) && !RecoilLine(1,834,987,600));
     assert(!RecoilLine(1,950,1090,1070) && !RecoilLine(1,300,1300,1300));
+    assert(CloseFlank(782,836,1145) && !CloseFlank(300,980,1025));
     assert(CloseFlank(850,740,1127) && !CloseFlank(1450,180,1461));
     assert(!CanPassTurn(true,3,5,s) && !CanPassTurn(false,5,5,s));
     assert(CanPassTurn(true,5,5,s));

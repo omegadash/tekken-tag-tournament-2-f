@@ -10,7 +10,8 @@ namespace tekken_force::classic {
 // Fortress pairs at 8192 and 16384 both opened with the long kick.
 constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank,
                           bool second, bool opening, bool dash = false,
-                          unsigned chain = 1, int previous = 0)
+                          unsigned chain = 1, int previous = 0,
+                          bool rising = false, bool stationary = false, bool guarded = false)
 {
     if (opening && !second)
     {
@@ -23,13 +24,38 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
         constexpr int first[] = {3812, 300, 295, 296};
         if (chapter == 2 && rank == 3) return 296;
         if (chapter == 3 && rank == 3) return 3808;
+        if (chapter == 3 && !rank && stationary) return 355;
         return chapter == 3 && rank >= 2 ? 295 : first[std::min(chapter,3u)];
     }
     // All sampled 305 starts came out of a run (action 27), including
     // several inside jab range. A distant standing actor cannot use it.
     const auto pick = draw & 7;
+    // Rising and crouching variants have their own recovery and reach.
+    // The second right kick is only available through the first kick.
+    if (previous == 376 && chain > 1) return 3805;
+    // The idle Fortress defender blocks the first mid. The lead then
+    // gives ground with a long kick instead of driving into a jab.
+    if (stationary && guarded && previous == 296 && chain > 1 && pick < 4) return 3812;
+    if (range <= 1350.f && chain <= 1)
+    {
+        if (rising || previous == 355 || previous == 356)
+        {
+            constexpr int rise[] = {372,373,375,376,372,376,295,296};
+            return rise[pick];
+        }
+        // Reserve the sweep for low strings. An idle guard in the
+        // reference usually sees mids and a long kick, rarely a sweep.
+        if (stationary && previous == 353 && pick <= 1) return 364;
+    }
     if (dash && chain <= 1 && previous != 305)
         return chapter >= 2 && range > 960.f && pick < 2 ? 3811 : 305;
+    // The Backstreets lead alternated single mids and retreating kicks
+    // at similar distances. A short approach need not end with a jab.
+    if (!second && !chapter && !rank && chain <= 1)
+    {
+        constexpr int singles[] = {296,296,296,3812,301,295,3812,3812};
+        return singles[pick];
+    }
     // Recoil can separate an already committed pair beyond standing range.
     // Select links at the original engagement range, including fallback moves.
     if (range > 1100.f && chain <= 1)
@@ -44,9 +70,7 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
     // the same Crow's previous attack. Ignore single-frame input redirects
     // and the running kick's continuation. Both slots consume one move draw.
     if (second && rank >= 2 && previous == 295 && pick < 2) return 372;
-    // Backstreets favors single mids. The later Darkness lead can
-    // repeat a right kick before switching to the crouching poke.
-    if (!second && !chapter && !rank && pick < 4) return 296;
+    // A later Darkness lead can repeat a right kick before a crouching poke.
     if (!second && rank >= 2 && chain > 1)
     {
         if (previous == 296 && pick < 4) return 301;
@@ -73,7 +97,12 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
         if (rank && range < 1000.f && pick == 5) return 354;
         return CrowMove(std::min(range, 1100.f), draw, chapter);
     }
-    if (previous == 296 && pick < 2) return 300;
+    if (previous == 296 && chain > 1)
+    {
+        if (rank >= 2 && pick < 4) return chain < 3 ? 296 : 3812;
+        if (pick < 4) return 300;
+    }
+    if (previous == 372 && chain > 1 && pick < 5) return 300;
     constexpr int secondMoves[] = {295, 296, 300, 301, 354, 355, 295, 3812};
     return secondMoves[pick];
 }
@@ -83,7 +112,11 @@ constexpr unsigned SoldierCommand(int action)
     if (action == 354) return 0x800au; // d/f+2
     if (action == 355) return 0x1002u; // d+3
     if (action == 356) return 0x2002u; // d+4
+    if (action == 364) return 0x1006u; // d/b+3
     if (action == 372) return 0x400au; // d/f+1
+    if (action == 373) return 0x800au;
+    if (action == 375) return 0x1000u;
+    if (action == 376 || action == 3805) return 0x2000u;
     if (action == 3808) return 0x1006u; // d/b+3
     if (action == 3811) return 0x3008u; // f+3+4
     return NativeCommand(action);
