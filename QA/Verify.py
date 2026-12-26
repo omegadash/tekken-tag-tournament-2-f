@@ -17,10 +17,24 @@ def read_trace(path):
                 break
             yield json.loads(line)
 
-def verify(directory, expected, strict):
+def soldier_entries(log):
+    """Direct entry decisions, independent of the post-simulation trace."""
+    entries = {}
+    for match in re.finditer(r"^\[classic-soldier\] tick=(\d+) slot=(\d+) (?:model|palette)=(\d+) "
+                             r"rank=(\d+) action=(\d+) entry=(\d+)", log, re.M):
+        tick, slot, model, rank, action, entry = map(int, match.groups())
+        require(slot in (0, 1) and model in (98, 99), f"Unexpected soldier on {tick}")
+        require(tick not in entries, f"Multiple soldier attacks on {tick}")
+        entries[tick] = ((0, 3)[slot], rank, action, entry)
+    return entries
+
+
+def verify(directory, expected, strict, soldiers=False):
     log = (directory / 'game.log').read_text(errors='replace')
     picks = [tuple(map(int, m)) for m in re.findall(
         r'\[tf-select\] fighter=(\d+) stage=(\d+) boss=(\d+) costume=(\d+)', log)]
+    entries = soldier_entries(log) if soldiers else {}
+    selections = []
     stats = []
     # Independent expected values taken from the US overlay.
     names = ['Backstreets', 'Badlands', 'Darkness', 'Mishima Fortress', 'Underground']
@@ -99,6 +113,17 @@ def verify(directory, expected, strict):
                     require(0 <= enemy['cpuDelay'] <= 250, f'{name} CPU delay out of bounds')
                     require(not (enemy['strike'] and enemy['partnerDelay'] >= 0),
                             f"{name} struck during partner delay on {r['tick']}")
+            if soldiers and not r['boss']:
+                issued = [i for i, enemy in enumerate(r['enemies']) if enemy['strike']]
+                record = entries.get(r['tick'])
+                require(bool(issued) == bool(record), f"Missing soldier decision or strike on {r['tick']}")
+                if record:
+                    slot, rank, action, move = record
+                    enemy = r['enemies'][slot]
+                    require(move > 0, f"Native fallback for {action} on {r['tick']}")
+                    require(issued == [slot] and r['owner'] == slot and enemy['rank'] == rank and
+                            enemy['classicAttack'] == action, f"Wrong soldier strike on {r['tick']}")
+                    selections.append((slot, action))
             misses += not r['playerInFrame']
             if previous:
                 require(r['event'] >= previous['event'], f'{name} script cursor went back')
@@ -137,6 +162,11 @@ def verify(directory, expected, strict):
         print(f'{name} | {end["arena"]} | {picks[chapter][2]} | {hp[chapter]} | {len(ticks)} | '
               f'{start_score} | {score} | {clear["hp"]} | {heals} | {misses}')
     require(len(stats) == expected, f'Expected {expected} clears, found {len(stats)}')
+    if soldiers:
+        require(selections, "No direct soldier attacks observed")
+        for slot in (0, 3):
+            actions = [action for index, action in selections if index == slot]
+            print(f"Slot {slot} selected {len(actions)} native strikes. Actions {sorted(set(actions))}")
     if expected == 4 and strict:
         require('[classic] progress=1 saved=1' in log, 'First key not recorded')
         require('Progress=1' in (directory/'tekken-force.ini').read_text(), 'First key did not persist')
@@ -150,10 +180,12 @@ if __name__ == '__main__':
     parser.add_argument('--clears', type=int, choices=range(1,6), default=4)
     parser.add_argument('--strict', action='store_true',
                         help='Require continuous trace, framing, full result tally, time carry and key checks')
+    parser.add_argument('--soldiers', action='store_true',
+                        help='Require direct TU3 soldier entries to agree with every logged strike')
     args = parser.parse_args()
     print('Stage | Arena | Boss ID | Boss HP | Ticks | Starting score | Last score | Life | Heals | Outside view')
     try:
-        verify(args.directory, args.clears, args.strict)
+        verify(args.directory, args.clears, args.strict, args.soldiers)
     except (ValueError, OSError, IndexError, StopIteration) as exc:
         sys.exit('FAIL ' + str(exc))
     print('PASS', args.clears, 'live stage clears')

@@ -120,17 +120,18 @@ struct Stage
         // 800B2AB4 sets signed slopes in thousandths. SLUS 80043288
         // selects the slanted foreground on stage 18 only.
         const bool banked = camera.Fortress(chapter);
-        const float nearZ = banked ? float(-2285 - 259 * int(x - scroll) / 1000) : -2200.f;
+        const float wall = float(camera.WallCenter(chapter,int(scroll)));
+        const float nearZ = banked ? float(-2285 - 259 * int(x - wall) / 1000) : -2200.f;
         z = std::clamp(z,std::clamp(nearZ,-2300.f,2300.f),2300.f);
         // The CPU uses the wider, depth-independent 80043314 limit.
         if (enemy)
         {
-            x = std::clamp(x,scroll-4200.f,scroll+4200.f);
+            x = std::clamp(x,wall-4200.f,wall+4200.f);
             return;
         }
         const float left = float(banked ? -2445 - 375 * int(z) / 1000 : -2553 - 323 * int(z) / 1000);
         const float right = float(banked ? 2175 + 333 * int(z) / 1000 : 1971 + 329 * int(z) / 1000);
-        x = std::clamp(x,scroll+left-915.f,scroll+right+915.f);
+        x = std::clamp(x,wall+left-915.f,wall+right+915.f);
     }
     void Camera(float x, float z)
     {

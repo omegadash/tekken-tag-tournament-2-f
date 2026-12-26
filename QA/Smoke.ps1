@@ -9,10 +9,14 @@ param(
     [switch]$CameraTrace,
     [switch]$Xiaoyu,
     [switch]$GateBoss,
+    [ValidateSet('RIGHT','LEFT','NEUTRAL','UP','DOWN')] [string]$ObserveInput = 'RIGHT',
     [ValidateRange(0,4)] [int]$Chapter = 0,
     [switch]$Capture
 )
 $ErrorActionPreference = 'Stop'
+if ($ObserveInput -ne 'RIGHT' -and ($Goal -ne 'Observe' -or ($Chapter -lt 2 -and !$GateBoss))) {
+    throw 'Non-forward replays need an immediate encounter in Observe'
+}
 if ($GateBoss -and ($Chapter -eq 4 -or $Goal -ne 'Observe')) { throw 'GateBoss needs Observe on 0 to 3' }
 if (($Chapter -or $GateBoss) -and (!$Xiaoyu -or $Goal -notin 'Observe','ForwardJab','Jab')) {
     throw 'Chapter selection is limited to isolated Xiaoyu opening replays'
@@ -123,7 +127,7 @@ try {
     $attacks = 0
     $sawGo = $false
     $observeStart = $null
-    $holdingRight = $false
+    $holdQueued = $false
     while ($clock.Elapsed.TotalSeconds -lt $TimeoutSec) {
         Start-Sleep -Milliseconds 75
         if ($game.HasExited) { throw "Guest exited with code $($game.ExitCode). See $log" }
@@ -141,9 +145,9 @@ try {
         if ((Test-Path -LiteralPath $pad) -and $null -eq $observeStart) { continue }
         # Queue the long hold during the stage load. Immediate waves and
         # the Doctor should see the same input on their first tick as Expanded.
-        if ($Goal -eq 'Observe' -and $selection -eq 6 -and !$holdingRight) {
-            Send-GamePad 'RIGHT 60000 0'
-            $holdingRight = $true
+        if ($Goal -eq 'Observe' -and $selection -eq 6 -and !$holdQueued) {
+            if ($ObserveInput -in 'LEFT','RIGHT') { Send-GamePad "$ObserveInput 60000 0" }
+            $holdQueued = $true
         }
         if (!(Test-Path -LiteralPath $trace)) {
             if ($clock.ElapsedMilliseconds -ge $nextMenuPress) {
@@ -170,7 +174,7 @@ try {
             Save-GameFrame "tick-$lastTick-$state"
         }
         if ($Goal -in 'Observe','Jab','ForwardJab') {
-            # Observe uses only Right. The jab cases add repeated LP either
+            # Observe holds one input. The jab cases add repeated LP either
             # with or without forward after the opening walk.
             if ($null -eq $observeStart) {
                 # Give first-use shader compilation time to settle before
@@ -185,7 +189,25 @@ try {
                     Send-GamePad (@('RIGHT 900 0') + @('RIGHT+X 65 0','RIGHT 135 0') * 65)
                 } elseif ($Goal -eq 'Jab') {
                     Send-GamePad (@('RIGHT 920 0') + @('X 65 180') * 60)
-                } elseif (!$holdingRight) { Send-GamePad 'RIGHT 30000 0' }
+                } elseif ($ObserveInput -in 'UP','DOWN') {
+                    # Allow the stage load's last queued controller poll to
+                    # finish before pressing for up to eight 60 Hz frames.
+                    do {
+                        Start-Sleep -Milliseconds 30
+                        $sample = Read-LatestTick
+                    } while ($sample -and $sample.tick -lt $observeStart + 15 -and
+                             !$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $TimeoutSec)
+                    if (!$sample) { throw 'Missing initial movement sample' }
+                    $observeStart = $sample.tick
+                    Send-GamePad "$ObserveInput 125 0"
+                } elseif (!$holdQueued -and $ObserveInput -ne 'NEUTRAL') { Send-GamePad "$ObserveInput 30000 0" }
+            }
+            if ($ObserveInput -in 'UP','DOWN' -and $r.tick - $observeStart -ge 35) {
+                $signed = if ($ObserveInput -eq 'UP') { $r.depth } else { -$r.depth }
+                if ($signed -lt 500 -or $signed -gt 950) { throw "Unexpected step depth $signed" }
+                Write-Output "Step depth $signed"
+                $passed = $true
+                break
             }
             if ($r.phase -eq 3 -or $r.tick - $observeStart -ge 505) {
                 if ($GateBoss -and !$r.boss) { throw 'Expected a gate boss' }
@@ -245,6 +267,10 @@ try {
         if ($r.free) {
             Send-GamePad 'RB 100 60'
             Start-Sleep -Milliseconds 150
+        } elseif ($Goal -eq 'Run' -and $r.target -lt 0) {
+            # Let the current move recover. Repeated queued attacks after a
+            # KO can prevent a neutral frame and leave the new target unset.
+            Start-Sleep -Milliseconds 90
         } elseif ($enemy.range -gt 1950) {
             Send-GamePad "$toward 270 10"
             Start-Sleep -Milliseconds 245

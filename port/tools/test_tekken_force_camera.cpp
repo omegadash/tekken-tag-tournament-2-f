@@ -101,19 +101,21 @@ static void TestClassicCamera()
     arena.chapter = 3;
     arena.Camera(0,0);
     assert(arena.scroll == 220);
-    float x = arena.scroll - 1000, z = -2400;
+    constexpr float wall = -478; // 800B6C0C after 220 units on the bank
+    assert(arena.camera.WallCenter(3,int(arena.scroll)) == wall);
+    float x = wall - 1000, z = -2400;
     arena.Constrain(x,z);
     assert(z == -2026);
     x = arena.scroll + 5000;
     z = 0;
     arena.Constrain(x,z);
-    assert(x == arena.scroll + 3090);
+    assert(x == wall + 3090);
     x = arena.scroll - 5000;
     arena.Constrain(x,z,true);
-    assert(x == arena.scroll - 4200);
+    assert(x == wall - 4200);
     x = arena.scroll + 5000;
     arena.Constrain(x,z,true);
-    assert(x == arena.scroll + 4200);
+    assert(x == wall + 4200);
     arena.chapter = 4;
     arena.Constrain(x,z);
     assert(x == arena.scroll + 2886);

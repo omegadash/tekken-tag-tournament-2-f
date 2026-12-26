@@ -1,5 +1,11 @@
 # Tekken Force development plan
 
+## Classic 3 · 26 December 2026
+
+This update follows 593ddd3 on `tekken-force-classic`. Both soldier slots can choose from the expanded native attack pool. The build adjusts pursuit, lane choice, turn handoff, locked walking, sidesteps, the sloping Fortress boundary and recoil. See CLASSIC-3.md for matched Normal recordings and VERIFICATION.md for the builds and scope. Eight CTest targets and 77 Python tests passed. The longest Jun campaign cleared three stages and lost to the Fortress boss. The Doctor and all four gate fights were measured separately.
+
+Next, complete a final-build five-stage clear and check the full key progression. Measure low kick contacts, the running kick, the Doctor's opening, late gate pressure and throw and airborne reactions. Preserve the separate play profile and compare other fighters and difficulties. Keep private captures, game data, local archives and executables outside Git.
+
 ## Classic 2 · 26 December 2026
 
 This update follows 8acaad7 on `tekken-force-classic`. See CLASSIC-2.md for direct Expanded comparisons of all stage openings, the Doctor and four isolated boss fights. The private importer paired 770 attack powers across 35 fighters on the measurement PC. The runtime tracks attack strings, slot holds, walk and sprint acceleration, standing jab recoil, the Doctor launch and KO slot timing. Seven CTest targets and 77 Python tests passed. Jun completed the three-key route on Normal at 129,580 points and 118 HP. The post-run power and boss adjustments used targeted replays. See VERIFICATION.md for exact scope.

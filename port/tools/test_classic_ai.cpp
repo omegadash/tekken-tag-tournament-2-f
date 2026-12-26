@@ -97,14 +97,46 @@ int main()
     assert(Anticipation(Difficulty::Normal,3) < Anticipation(Difficulty::Normal,0));
     assert(EntrySpeed(18,1600,true,4) == 30);
     assert(EntrySpeed(54,2450,true,0) == 0 && EntrySpeed(55,2450,true,0) > 0);
-    assert(EntrySpeed(38,2400,true,3) > 0);
+    assert(EntrySpeed(38,2400,true,3) == 0);
     assert(EntrySpeed(30,2200,true,1) > 0);
     constexpr int openers[]{296,353,300,296};
     for (unsigned chapter=0;chapter<4;++chapter)
         assert(CrowMove(1150,7,chapter,true) == openers[chapter]);
     assert(BossCommand(2,0,0) == 0x8000 && BossCommand(43,0,0) == 0x1008);
     assert(BossCommand(9,0,0) == 0xc006 && BossCommand(13,0,0) == 0xc000);
-    assert(!EntrySpeed(13,4000,true,3) && EntrySpeed(14,4000,true,3) > 0);
+    assert(!EntrySpeed(14,4000,true,3) && EntrySpeed(38,2050,true,3) > 0);
+    assert(Anticipation(Difficulty::Normal,1,false,true)==24);
+    // A retreating player draws another dash. A ready soldier already
+    // at the near end of that dash finishes closing without a new pause.
+    assert(EntrySpeed(86,2700,false)==0 && EntrySpeed(128,2700,false)>0);
+    assert(EntrySpeed(39,1900,false,3,true)>0);
+    assert(CloseSpeed(Difficulty::Normal,1450,true)>CloseSpeed(Difficulty::Normal,1450));
+    assert(SupportSpeed(3000,14)>SupportSpeed(2100,14) && SupportSpeed(1400,14)==14);
+    // A partner behind the lead chooses the free lane, except along
+    // the boundary where it must take the inward route.
+    assert(EntryLane(-3200,-2700,0,0,0,2300,true)<0);
+    assert(EntryLane(-3200,-2700,0,0,-2170,2300,true)>0);
+    assert(EntryLane(3200,2700,-200,200,0,2300,false)>0);
+    assert(!EntryLane(-2700,-3200,0,0,0,2300,false));
+    assert(!EntryLane(-3200,2700,0,0,0,2300,true));
+    assert(!EntryLane(-1000,-900,0,0,0,2300,true));
+    assert(CanTakeLead(second,late,false,910));
+    assert(!YieldApproach(11,0,1265,false,true));
+    assert(YieldApproach(12,0,1265,false,true));
+    assert(!YieldApproach(12,0,1265,false,false));
+    assert(!YieldApproach(20,0,1100,true,true));
+    assert(YieldApproach(1,20,1010,true,false));
+    assert(CanTakeLead(second,late,true,1610));
+    assert(!CanTakeLead(second,pace,false,910));
+    assert(!CanTakeLead(second,late,true,1856));
+    second.Tick(true,103,900,false,false,false);
+    assert(!CanTakeLead(second,late,true,900));
+    assert(CanRealign(0,1214,5,1) && CanRealign(5,807,-225,1));
+    assert(!CanRealign(6,1214,5,1) && !CanRealign(1,1214,5,-1));
+    assert(!CanRealign(0,1536,10,1) && !CanRealign(0,1100,361,1));
+    assert(DashWindup(1190,1160,112,80));
+    assert(!DashWindup(1190,1160,80,80) && !DashWindup(1190,1160,220,80));
+    assert(!DashWindup(1201,1160,130,80) && !DashWindup(1190,1160,60,24));
     for (unsigned draw=0;draw<8;++draw)
     {
         assert(BossCommand(11,1,draw)==0x4002 && BossCommand(43,1,draw)==0x4002);

@@ -1,17 +1,17 @@
-# Classic 2
+# Classic 3
 
-Continue on `tekken-force-classic` after the gameplay update at 8acaad7. Read CLASSIC-2.md, CLASSIC-FORCE.md, VERIFICATION.md and the roadmap. Keep the previous builds, play profile and handover ZIPs intact.
+Continue on `tekken-force-classic` after Classic 2 at 593ddd3. Read CLASSIC-3.md for the direct Expanded measurements, CLASSIC-FORCE.md for controls and VERIFICATION.md for build and test scope. Keep saved progress separate from QA. Preserve earlier handovers.
 
 ## Build and test
 
-Run Import-Force.py with the local Expanded 1.6.0 installation and its supported US disc. Use --tag-game for a nondefault TTT2 Game directory. The TU3 move data and optional guest combat packs improve coverage. Build.ps1 compiles the private copy and Play-Classic-Force.cmd launches it. Select TEKKEN FORCE in the main menu.
+Use the supported local Expanded 1.6.0 installation, its US disc and TTT2 TU3 files. Run Import-Force.py with --tag-game for a nondefault game directory. Reimport before compiling because classic_scripts.h now includes the soldier table. Build.ps1 runs eight CTest targets and updates Play. Start with Play-Classic-Force.cmd and select TEKKEN FORCE.
 
-The seven CTest targets and 77 Python tests passed. Xiaoyu on Normal was compared against each stage opening, the four gate fights and the Doctor. Reference starts used isolated stages and gate setups. The command matcher found 770 attack powers for 35 fighters with the installed data. Clean standing jab displacement now measures about 722 units. The Doctor's tested launch covers 1,668 units, with a shorter native flight. The KO slot stays reserved for at least 104 ticks.
+All eight CTest targets and 77 Python tests passed. The private importer matched 770 powers across 35 fighters. Xiaoyu's Normal opening comparisons cover all four stages, the Doctor and four independent gate starts. QA/Compare.py --travel reports displacement. QA/Verify.py --strict --soldiers checks attack ownership against the native clip decisions.
 
-Jun cleared five stages in one three-key campaign at 129,580 points and 118 HP. The strict verifier passed all five stages and all 270 measured contacts matched the reference arithmetic. The last in-flight attack correction was tested in two live stages. The final boss changes were checked in isolated gate fights. See VERIFICATION.md for build coverage.
+Jun cleared the first three stages on Normal with three keys and lost to Heihachi in the Fortress. The strict checks passed through Darkness. All 39 soldier attack selections used the checked entries across both slots. The recorded damage matched for 263 contacts. The final recoil changes were tested in separate fights. There is no continuous five-stage Classic 3 clear on record.
 
 ## Next work
 
-Repeat the complete campaign on the last binary. Earn three keys from zero and test alternate fighters and difficulties. Improve the Doctor's opening and landing time, gate attack selection, the second soldier's limited inputs, throw reactions and locked movement. Check contact positions and recovery before changing raw damage. TTT2 keeps its own moves, animation, character models and scenery.
+Complete a five-stage run with the final build and earn three keys from zero separately. Check Doctor startup, the Darkness boss's first contact, repeated palm attacks, the running kick and responses during throws, airborne hits and recovery. Verify actual contact for the two low actions 355 and 3808. Check more fighters and difficulties. Keep TTT2 movement safeguards and confirm differences with recorded inputs before changing damage.
 
-Keep game content, generated tables, probes, private logs, recordings, profiles, executable files and local Git bundles outside Git. Add a documentation-only handover ZIP to each commit and verify the separate recovery archive after committing. No push or merge without authorization.
+Keep all game content, generated data, builds, logs, captures, saves and local Git bundles private. Include an updated documentation-only ZIP with every commit and verify the private recovery archive after committing. No push or merge without authorization.

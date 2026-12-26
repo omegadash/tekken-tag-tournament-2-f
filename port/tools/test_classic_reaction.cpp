@@ -14,7 +14,7 @@ struct PPCContext {};
 struct FloorPoint { float x, z; };
 struct Body { uint32_t fighter; FloorPoint position; };
 struct Prior { uint32_t fighter; float x, z; };
-struct Stage { int chapter = 0; bool Boss() const { return chapter == 4; } bool Finished() const { return false; } } g_stage;
+struct Stage { int chapter = 0; bool Boss() const { return chapter != 0; } bool Finished() const { return false; } } g_stage;
 constexpr unsigned kMaxEnemies = 4, kLife = 96, kPosture = 875, kFirstDownedPosture = 12;
 constexpr uint32_t player = 1024, soldier = 2048;
 constexpr std::array<uint32_t,5> ArenaActors(uint8_t*) { return {player, soldier, 0, 0, 0}; }
@@ -26,9 +26,14 @@ bool g_fullRoster = true, blocked = false;
 uint32_t GRead32(uint8_t*, uint32_t at) { return memory.at(at); }
 uint8_t GRead8(uint8_t*, uint32_t at) { return uint8_t(memory.at(at)); }
 bool SolidBody(uint8_t*, uint32_t actor) { return memory.at(actor + kLife) != 0; }
-const char* MoveName(uint8_t*, uint32_t) { return g_stage.chapter == 4 ? "Bv_kamikaze" : "Fu_lp00"; }
+const char* moveName = "Fu_lp00";
+const char* MoveName(uint8_t*, uint32_t) { return moveName; }
 FloorPoint root;
-FloorPoint FloorPosition(uint8_t*, uint32_t) { return root; }
+bool playerVictim = false;
+FloorPoint FloorPosition(uint8_t*, uint32_t actor)
+{
+    return playerVictim && actor == soldier ? FloorPoint{900, 0} : root;
+}
 FloorPoint ClipBodyTravel(uint8_t*, const Body&, FloorPoint from, FloorPoint to)
 {
     return blocked ? from : to;
@@ -69,6 +74,18 @@ int main()
     static_assert(StandingJab(295, 0, "Kz_lp00", Contact{8}, 8));
     static_assert(StandingJab(0, 7, "Fu_lp00F", Contact{5, 8, Contact::counter}, 7));
     static_assert(StandingJab(0, 42, "Ju_lp00", Contact{4}, 4));
+    static_assert(StandingJab(0, 2, "Re_lp00", Contact{5}, 5));
+    static_assert(StandingJab(0, 10, "Jl_lp00", Contact{5}, 5));
+    static_assert(StandingJab(0, 13, "He_lp00", Contact{5}, 5));
+    static_assert(StandingJab(0, 47, "Fl_lp00", Contact{5}, 5));
+    static_assert(StandingJab(0, 3, "Kg_lp00", Contact{6}, 6));
+    static_assert(StandingJab(0, 9, "Jz_lp00", Contact{6, 8, Contact::counter}, 8));
+    static_assert(StandingJab(0, 12, "Bx_lp00", Contact{6}, 6));
+    static_assert(StandingJab(0, 33, "Cp_lp00", Contact{6}, 6));
+    static_assert(StandingJab(0, 58, "Cp_lp00", Contact{6}, 6));
+    static_assert(!StandingJab(0, 12, "Bx_lp00", Contact{7}, 7));
+    static_assert(!StandingJab(0, 3, "Jz_lp00", Contact{6}, 6));
+    static_assert(!StandingJab(0, 9, "Jz_lprpF", Contact{6}, 6));
     static_assert(!StandingJab(0, 42, "Ju_lp00F", Contact{4}, 4));
     static_assert(!StandingJab(0, 7, "Fu_lp00", Contact{4, 8, Contact::guarded}, 1));
     static_assert(!StandingJab(0, 7, "Fu_lp00", Contact{4, 8, Contact::airborne}, 2));
@@ -107,13 +124,14 @@ int main()
     ClassicBeginReaction(nullptr, soldier, player, 0, Contact{4}, 5);
     assert(Step(1, 150) == 150);
     Recoil recoil{100, soldier, 15};
-    assert(!recoil.Extra(101, soldier, 15, 42, 1, 150)); // no confirmed HP loss
+    assert(!recoil.Advance(101, soldier, 15, 42, 1, 150)); // no confirmed HP loss
     recoil = {100, soldier, 15};
-    assert(!recoil.Extra(101, soldier, 10, 42, 1, std::numeric_limits<float>::quiet_NaN()));
+    assert(!recoil.Advance(101, soldier, 10, 42, 1, std::numeric_limits<float>::quiet_NaN()));
 
     // Doctor 3659 in Underground. Verify every horizontal step through
     // landing while leaving TU3's move, posture and fall frames untouched.
     PPCContext ctx;
+    moveName = "Bv_kamikaze";
     g_stage.chapter = 4;
     g_bodyMotion[0] = {player, {}};
     memory[player + kLife] = 130 << 16;
@@ -125,7 +143,7 @@ int main()
     ClassicBeginReaction(nullptr, player, soldier, 3650, Contact{25, 2, 0x80400000}, 22);
     assert(!g_classicRecoil[0].fighter); // different CPU command
     ClassicBeginReaction(nullptr, player, soldier, 3659, Contact{25, 2, 0x80400000}, 22);
-    assert(g_classicRecoil[0].doctor);
+    assert(g_classicRecoil[0].kind == Reaction::Dive);
     memory[player + kLife] = 108 << 16;
     memory[player + 280] = 100;
     memory[player + kPosture] = 14;
@@ -143,6 +161,74 @@ int main()
         assert(memory[player + 212] == frame && memory[player + kPosture] == 14);
     }
     assert(std::abs(root.x + 1668) < 0.01f && !g_classicRecoil[0].fighter);
+
+    // Apply exact native recoil samples. Pauses near the end of the kick
+    // and palm should keep the impact direction, including the two TU3
+    // falls whose roots initially travel toward the attacking boss.
+    auto replay = [&](int chapter, int actor, const char* name, int action, int power,
+                      unsigned posture, std::initializer_list<float> native,
+                      unsigned count, float afterEight, float finish, bool wall = false)
+    {
+        g_cameraTick += 100;
+        playerVictim = true;
+        g_stage.chapter = chapter;
+        root = {};
+        moveName = name;
+        memory[player + kLife] = 130 << 16;
+        memory[player + 84] = 42;
+        memory[player + kPosture] = 3;
+        memory[soldier + 84] = actor;
+        ClassicBeginReaction(nullptr, player, soldier, action, Contact{power, 8, 0x80400000}, power);
+        assert(g_classicRecoil[0].fighter == player);
+        memory[player + kLife] -= power << 16;
+        memory[player + kPosture] = posture;
+        for (unsigned i = 0; i < count; ++i)
+        {
+            ++g_cameraTick;
+            g_motion[0] = {player, root.x, root.z};
+            if (i < native.size()) root.x += native.begin()[i];
+            memory[player + 212] = i + 1;
+            blocked = wall && i == 1;
+            ClassicApplyReaction(ctx, nullptr, player, 0);
+            blocked = false;
+            if (i == 7) assert(std::abs(root.x + afterEight) < 0.01f);
+            assert(root.z == 0);
+        }
+        assert(std::abs(root.x + finish) < 0.01f && !g_classicRecoil[0].fighter);
+    };
+    replay(0, 0, "La_t_srkF", 301, 16, 1, {0,0,0,0,3,0,1,3}, 8, 722, 722);
+    replay(0, 0, "Va_t_srpF", 296, 14, 1, {0.5f}, 8, 865, 865);
+    replay(0, 0, "Va_t_srpF", 296, 14, 1, {0,-16.7f}, 8, 865, 865);
+    replay(0, 0, "Pl_t_slpF", 353, 10, 1, {5.5f}, 8, 524, 524);
+    replay(0, 0, "Pl_t_slpF", 353, 10, 1, {11.8f}, 8, 524, 524);
+    replay(0, 0, "Pl_t_slpF", 353, 10, 1, {11.8f,151}, 8, 524, 524);
+    replay(0, 0, "Pl_t_slpF", 353, 10, 1, {11.8f,-151}, 8, 259, 259);
+    replay(0, 0, "La_t_srkF", 301, 16, 1, {0,10,10,10,10,10,10,10}, 8, 722, 722);
+    replay(0, 0, "La_t_srkF", 301, 16, 1, {0,10,-10}, 8, 408, 408);
+    replay(0, 0, "La_t_srkF", 301, 16, 1, {0}, 8, 199, 199, true);
+    replay(0, 0, "Le_rk00_0", 301, 16, 1, {-200,-100,-50,-40,-20}, 8, 722, 722);
+    replay(0, 0, "Co_t_slp00", 353, 10, 1, {-200,-200,-100,-30,-20}, 8, 722, 722);
+    replay(0, 0, "Va_t_srpF", 296, 14, 1, {-200,-200,-100,-100,-50,-40,-20,-20}, 8, 722, 722);
+    replay(4, 56, "Co_t_slp00", 3650, 3, 1, {-200,-200,-100,-30,-20}, 30, 192, 995);
+    replay(1, 11, "Km_lk00F", 0, 35, 14, {107,17,15,25,31,36,40,45,48,50,50,30},
+           38, 1045.5f, 2526.75f);
+    replay(3, 13, "He_Gosyouha", 0, 22, 12, {284,0,9,0,0,0,8,40,20,20,20,20,20,20,20,4},
+           40, 1364, 1962);
+    replay(3, 13, "He_Gosyouha", 0, 22, 12, {284,420,220,100,80,60,40,40},
+           40, 1364, 1962);
+    replay(3, 13, "He_Gosyouha", 0, 22, 12, {284,420,220,220,120,100,60,40,20},
+           40, 1364, 1962);
+    replay(3, 13, "He_Gosyouha", 0, 22, 12, {-420,-420,-220,-220,-120,-100,-60,-40,-20},
+           40, 1364, 1962);
+    replay(1, 11, "Km_lk00F", 0, 35, 14, {107,-250,-150,-100,-50,-50,-50,-50},
+           38, 1045.5f, 2526.75f);
+    replay(3, 13, "He_Gosyouha", 0, 22, 12, {284}, 40, 330, 330, true);
+    static_assert(ReactionFor(false, 3, 0, 13, "He_Gosyouha", Contact{22, 8, 0x80400000}, 22)
+                  == Reaction::None);
+    static_assert(ReactionFor(true, 1, 0, 11, "Km_lk00F", Contact{35, 8, 0x80600000}, 35)
+                  == Reaction::None);
+    static_assert(ReactionFor(true, 3, 0, 13, "He_Gosyouha", Contact{22, 8, 0x80440000}, 22)
+                  == Reaction::None);
 
     for (bool earlyHide : {false, true})
     {

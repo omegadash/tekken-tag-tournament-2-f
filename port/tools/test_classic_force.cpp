@@ -38,6 +38,54 @@ void TestRoutes()
 
 void TestStride()
 {
+    assert(classic::WalkDelta(48,0,0,false));
+    assert(classic::WalkDelta(53,51,1,true));
+    assert(classic::WalkDelta(53,-51,-1,true));
+    assert(!classic::WalkDelta(53,-51,1,true));
+    assert(!classic::WalkDelta(53,51,1,false));
+    assert(!classic::WalkDelta(53,51,0,true));
+    assert(!classic::WalkDelta(57,57,1,true));
+    classic::DepthTap tap;
+    assert(!tap.Sample(0,-1,true));
+    assert(!tap.Sample(4,-1,true));
+    assert(tap.Sample(5,0,true) == -1);
+    assert(tap.Sample(5,0,true) == -1);
+    assert(tap.Sample(13,0,true) == -1);
+    assert(!tap.Sample(14,0,true));
+    assert(!tap.Sample(16,1,true));
+    assert(!tap.Sample(27,0,true)); // A held direction keeps crouch/jump.
+    assert(!tap.Sample(29,1,false));
+    assert(!tap.Sample(30,1,true));
+    assert(!tap.Sample(31,0,true)); // Direction consumed in an attack.
+    assert(!tap.Sample(32,1,true));
+    assert(tap.Sample(36,0,true) == 1);
+    assert(!tap.Sample(37,0,false));
+    assert(!tap.Sample(38,0,true));
+    classic::LateralStride side;
+    float travel = 0;
+    for (int t=1; t<=9; ++t) travel += side.Step(t,-1);
+    assert(std::abs(travel-730) < 10);
+    travel = 0;
+    for (int t=10; t<=18; ++t) travel += side.Step(t,1);
+    assert(std::abs(travel-650) < 10);
+    side.Step(19,1);
+    assert(side.Step(20,1)==24);
+    assert(side.Step(22,1)==38);
+    for (float sign : {1.f,-1.f})
+    {
+        float x=0, z=0;
+        for (unsigned tick=1; tick<=9; ++tick)
+        {
+            const float speed = side.Step(tick,-1);
+            float dx = -.253f*sign, dz = -.9675f;
+            side.Turn(dx,dz,sign);
+            assert(std::abs(std::hypot(dx,dz)-1.f)<.001f);
+            x += dx*speed;
+            z -= dz*speed;
+        }
+        assert(std::abs(x*sign-39)<15 && std::abs(z-732)<15);
+    }
+
     for (bool doubleTap : {false,true})
     {
         classic::AdvanceStride pace;
@@ -125,6 +173,21 @@ void TestStreamAndClock()
     run.Enter(s, 0);
     assert(s.sequence == 33 && s.wait == 4 && s.active == 1);
     assert(s.scroll == 680 && s.actors[0].along == 5680 && s.mode == 1);
+    float x = 5680, z = 0;
+    s.Constrain(x,z,true);
+    assert(x == 4173);
+    x = -1027;
+    z = -3000;
+    s.Constrain(x,z);
+    assert(z == -2026 && x == -1027);
+    auto last = s;
+    last.scroll = 30940;
+    x = 35036;
+    z = 0;
+    last.Constrain(x,z,true);
+    assert(x == 33835);
+    last.Constrain(x,z);
+    assert(x == 29635 + 2175 + 915);
     Stage doctor;
     Run underground;
     underground.chapter = 4;

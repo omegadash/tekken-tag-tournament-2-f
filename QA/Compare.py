@@ -1,7 +1,7 @@
-"""Compare the first CPU or a chapter boss under continuous Right.
+"""Compare the first CPU or a chapter boss, including player travel.
 
 Use a private Expanded binary observation and one or more Classic gameplay
-traces. Only timings and damage totals are printed. No game memory is written.
+traces. Only timings, displacement and damage totals are printed. No game memory is written.
 """
 
 from __future__ import annotations
@@ -21,8 +21,14 @@ class Tick:
     life: int
     delay: int | None
     attack: bool
-    right: bool
+    axis: int
     actor_hp: int
+    x: float
+    z: float
+
+    @property
+    def right(self):
+        return self.axis > 0
 
 
 def reference(folder, chapter=0, boss=False):
@@ -63,8 +69,10 @@ def reference(folder, chapter=0, boss=False):
             # Holding forward can resolve to a different relative direction
             # after a side switch. Verify the raw D-pad state independently.
             pad_offset = 0x4A00 + 0x900 + 0x300 + 0x400 + 0x1000 + 0x168
-            yield Tick(distance, read(0x3F4) >> 16, delay, bool(attack),
-                       bool(read(pad_offset,"H") & 0x2000), read(actor + 0x3F4) >> 16)
+            pad = read(pad_offset, "H")
+            axis = int(bool(pad & 0x2000)) - int(bool(pad & 0x8000))
+            yield Tick(distance, read(0x3F4) >> 16, delay, bool(attack), axis,
+                       read(actor + 0x3F4) >> 16, read(0xF68), read(0xF70))
 
 
 def classic(folder, chapter=0, boss=False):
@@ -90,7 +98,8 @@ def classic(folder, chapter=0, boss=False):
                 raise ValueError(f"Skipped simulation tick after {previous_tick}")
             previous_tick = row["tick"]
             yield Tick(enemy["range"], row["hp"], enemy.get("cpuDelay"),
-                       bool(enemy["strike"] or enemy["sent"]), row["axes"][0] > 0, enemy["hp"])
+                       bool(enemy["strike"] or enemy["sent"]), row["axes"][0], enemy["hp"],
+                       row["along"], row["depth"])
 
 
 def report(label, rows):
@@ -104,6 +113,30 @@ def report(label, rows):
           f"{attacks} | {hits} | {rows[-1].life}")
 
 
+def travel(samples, count):
+    # Compare displacement, so a two-unit difference in the initial floor
+    # origin cannot be mistaken for movement. Stop on contact or release.
+    axis = samples[0][1][0].axis
+    if not axis:
+        raise ValueError("Expected Left or Right on the first reference tick")
+    for i in range(count):
+        if any(rows[i].axis != axis or rows[i].life != rows[0].life for _, rows in samples):
+            count = i
+            break
+    if count < 2:
+        raise ValueError("No shared movement interval")
+    print(f"Continuous {'Right' if axis > 0 else 'Left'} before first HP loss")
+    print("Run | Tick | Along | Depth | Distance from Expanded")
+    for i in sorted({10, 20, 35, 75, count-1}):
+        if i >= count:
+            continue
+        ref = samples[0][1]
+        dx, dz = ref[i].x-ref[0].x, ref[i].z-ref[0].z
+        for label, rows in samples:
+            x, z = rows[i].x-rows[0].x, rows[i].z-rows[0].z
+            print(f"{label} | {i} | {x:.1f} | {z:.1f} | {math.hypot(x-dx,z-dz):.1f}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path, help="Expanded folder containing samples.bin")
@@ -111,6 +144,7 @@ def main():
     parser.add_argument("--ticks", type=int, default=400, help="maximum aligned sample count")
     parser.add_argument("--chapter", type=int, choices=range(5), default=0)
     parser.add_argument("--gate-boss", action="store_true", help="use the chapter's final duel")
+    parser.add_argument("--travel", action="store_true", help="compare uninterrupted horizontal movement")
     args = parser.parse_args()
     boss = args.gate_boss or args.chapter == 4
     samples = [("Expanded", list(reference(args.reference, args.chapter, boss)))]
@@ -125,6 +159,9 @@ def main():
         raise ValueError("Missing first soldier encounter or invalid sample count")
     if len({rows[0].actor_hp for _, rows in samples}) != 1:
         raise ValueError("Opening enemy health differs")
+    if args.travel:
+        travel(samples, count)
+        return
     print(f"Chapter {args.chapter}, {'boss' if boss else 'soldier'}, {samples[0][1][0].actor_hp} HP. "
           "Tick 0 is the first playable frame with this opponent. "
           "Range and commands follow the lead opponent. HP includes all sources.")

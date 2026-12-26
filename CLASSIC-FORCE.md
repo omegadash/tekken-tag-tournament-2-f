@@ -18,9 +18,9 @@ Double-click **[Play-Classic-Force.cmd](Play-Classic-Force.cmd)**. At the title 
 
 This is a separate offline Windows build. It uses the local TTT2 game files in `C:\Codex\M12-New-PC\Game`. If that folder is moved, set `TTT2_GAME_DIR` to the new Game directory. Use the launcher so the executable gets the correct offline mode, settings and private profile.
 
-[Classic 2](CLASSIC-2.md) covers the measured enemy behavior, movement, camera and hit damage across the four stages and Underground. [The first comparison](PARITY.md) documents the previous build.
+[Classic 3](CLASSIC-3.md) covers soldier attacks, combat movement, knockback and comparisons with Expanded across the four stages, the gate bosses and Underground. See also [Classic 2](CLASSIC-2.md) and [the first comparison](PARITY.md).
 
-For the broader power mapping, the importer also reads the supported TU3 Game directory. Set `--tag-game` to that directory if it differs from the default base. Without `data006.bin`, it falls back to the two verified Xiaoyu jabs and, if installed, Jun's standing jab. Missing guest combat packs omit the corresponding guest mappings. Rerun the importer and build after installing packs.
+For the broader power mapping, the importer also reads the supported TU3 Game directory. Set `--tag-game` to that directory if it differs from the default base. Without `data006.bin`, it falls back to the two verified Xiaoyu jabs and, if installed, Jun's standing jab. The same file supplies both soldiers' individual attack animations. Without it, Classic uses native commands for the lead soldier and a verified jab for the second. Missing guest combat packs omit the corresponding guest mappings. Rerun the importer and build after installing packs.
 
 ## Playing
 
@@ -30,14 +30,14 @@ For the broader power mapping, the importer also reads the supported TU3 Game di
 | Punches | X, Y | Z, X |
 | Kicks | A, B | A, S |
 | Run during GO | Hold RB + Right or double-tap and hold Right | W + Right or double-tap and hold Right |
-| Step around a target | Double-tap Up or Down, hold the second tap to keep moving | Same with arrows |
+| Step around a target | Tap and release Up or Down. Double-tap and hold to keep moving. | Same with arrows |
 | Cycle targets | Tap RB | Tap W |
 | Free movement, then target nearest | Hold RB for 0.3 seconds, release and tap to lock again | Hold W, release and tap W |
 | Confirm or continue after the tally | A | A |
 | Retry current stage | Back/View + A | Backspace + A |
 | Pause, restart run, change fighter or exit | Start | Enter |
 
-Press toward the right during scrolling fights. You can pass groups while other enemies enter. When **Defeat the enemies** appears, the camera holds until the required enemies fall. In combat, single presses and holds retain native move inputs. Watch for the gold target arrow.
+Press toward the right during scrolling fights. You can pass groups while other enemies enter. When **Defeat the enemies** appears, the camera holds until the required enemies fall. When locked on, release Up or Down within nine simulation ticks to step. Holding it allows a native crouch or jump. Directional attacks take priority. Watch for the gold target arrow.
 
 * Start with 60 seconds and 130 HP. Each ordinary KO gives 2, 4, 6 or 8 seconds depending on rank. The clock caps at 99 seconds. A knockout or an expired timer ends the attempt.
 * Walk over chicken to recover up to 50 HP. The pickup disappears even at full life.

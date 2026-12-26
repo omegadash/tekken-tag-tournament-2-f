@@ -19,6 +19,14 @@ struct CameraTrack
     static bool Fortress(int chapter) { return chapter == 3; }
     static int Roll(int chapter) { return Fortress(chapter) ? -130 : 0; }
 
+    // The script tests progress in camera coordinates. The floor collision
+    // routine (SLUS 80043288..80043330) instead uses the banked X stored
+    // at 800B6C0C. Preserve the signed fixed-point shift at the first gate.
+    static constexpr int WallCenter(int chapter, int scroll)
+    {
+        return chapter == 3 ? (4015 * scroll - 811 * eyeHeight) >> 12 : scroll;
+    }
+
     struct Rotation
     {
         int cosine, sine;

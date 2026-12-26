@@ -29,56 +29,194 @@ constexpr bool StandingJab(int action, uint32_t fighter, std::string_view move,
     if (damage <= 0 || contact.power <= 0 || contact.priorAirHit ||
         (contact.flags & (Contact::guarded | Contact::chip | Contact::airborne))) return false;
     if (action) return action == 295 && move.ends_with("_lp00");
-    // Xiaoyu (295, 302) and Jun (8359) have different reaction tables.
-    // Both produce the same first eight root steps on a standing Crow.
-    return (fighter == 7 && (move == "Fu_lp00" || move == "Fu_lp00F")) ||
-           (fighter == 42 && move == "Ju_lp00");
+    // Xiaoyu (295, 302) and Jun (8359) both produced the same first
+    // eight root steps on a standing Crow. Other matches require the
+    // imported LP power and the same SLUS reaction motion. Hit entries
+    // 26 and 24 select 2247 and 2241, both also use 2238 on counter.
+    if (fighter == 7) return move == "Fu_lp00" || move == "Fu_lp00F";
+    if (fighter == 42) return move == "Ju_lp00";
+    if (contact.power == 5)
+        return (fighter == 2 && move == "Re_lp00") || (fighter == 10 && move == "Jl_lp00") ||
+               (fighter == 13 && move == "He_lp00") || (fighter == 47 && move == "Fl_lp00");
+    if (contact.power == 6)
+        return (fighter == 3 && move == "Kg_lp00") || (fighter == 9 && move == "Jz_lp00") ||
+               (fighter == 12 && move == "Bx_lp00") ||
+               ((fighter == 33 || fighter == 58) && move == "Cp_lp00");
+    return false;
 }
 
-// TU3 applies standing LP recoil over eight steps of 150, 150, 75, 75,
-// 37.5, 30, 15 and 15. In Expanded the equivalent root moves ~724 units
-// (actor +0/+8 measured from the pre-hit +f68/+f70). Preserve the guest
-// direction and easing. Stop on any interruption or shortened step. Never
-// make up lost travel after a wall, a collision or an animation change.
+enum class Reaction { None, Jab, Standing, Stationary, RightKick, LowPunch, Stagger, Dive, BearKick, Palm };
+
+constexpr Reaction ReactionFor(bool fromBoss, int chapter, int action, uint32_t fighter,
+                               std::string_view move, const Contact& contact, int damage)
+{
+    if (StandingJab(action, fighter, move, contact, damage)) return Reaction::Jab;
+    if (damage <= 0 || contact.priorAirHit || contact.power <= 0) return Reaction::None;
+    if (fromBoss)
+    {
+        // Clean standing hits only. Do not apply the same movement to the
+        // player's own version of the attack, a juggle or a paired throw.
+        if (contact.flags != 0x80400000) return Reaction::None;
+        if (chapter == 4 && fighter == 56)
+        {
+            if (action == 3659 && move == "Bv_kamikaze" && contact.power == 25) return Reaction::Dive;
+            if (action == 3650 && move == "Co_t_slp00" && contact.power == 3) return Reaction::Stagger;
+        }
+        if (chapter == 1 && fighter == 11 && move == "Km_lk00F" && contact.power == 35)
+            return Reaction::BearKick;
+        if (chapter == 3 && fighter == 13 && move == "He_Gosyouha" && contact.power == 22)
+            return Reaction::Palm;
+    }
+    if (contact.flags & (Contact::guarded | Contact::chip | Contact::airborne)) return Reaction::None;
+    if ((action == 296 && move == "Va_t_srpF" && contact.power == 14) ||
+        (action == 301 && move == "La_t_srkF" && contact.power == 16) ||
+        (action == 353 && move == "Pl_t_slpF" && contact.power == 10))
+        return Reaction::Stationary;
+    if ((action == 301 && move == "Le_rk00_0") ||
+        (action == 353 && move == "Co_t_slp00") ||
+        (action == 355 && move == "Aa_t_slk00"))
+        return Reaction::Standing;
+    return Reaction::None;
+}
+
 struct Recoil
 {
     uint64_t tick = 0;
     uint32_t fighter = 0, life = 0, move = 0;
-    bool doctor = false;
+    Reaction kind = Reaction::Jab;
     unsigned applied = 0;
+    float axisX = 0, axisZ = 0;
+    bool reverseSlide = false;
+    int soldierAction = 0;
 
-    float Extra(uint64_t now, uint32_t actor, uint32_t hp, uint32_t reaction,
-                unsigned frame, float length)
+    bool AwayFromSource() const
     {
-        constexpr float native[] = {150, 150, 75, 75, 37.5f, 30, 15, 15};
-        constexpr float expanded[] = {199, 199, 99, 99, 49, 39, 19, 19};
-        // In Underground, action 3659 sends the standing victim back
-        // 189 + 51*29. TU3 moves 515,365,215,125 then 65 per tick.
-        // Match the first eight ticks, fit the remaining horizontal travel
-        // into TU3's shorter launch and leave its two 65-unit landing
-        // steps alone. Do not alter the vertical trajectory or recovery.
+        return kind == Reaction::BearKick || kind == Reaction::Palm || kind == Reaction::Stationary;
+    }
+
+    unsigned Posture() const
+    {
+        if (kind == Reaction::Palm) return 12;
+        return kind == Reaction::Dive || kind == Reaction::BearKick ? 14 : 1;
+    }
+
+    unsigned Duration() const
+    {
+        switch (kind)
+        {
+        case Reaction::BearKick: return 38;
+        case Reaction::Palm: return 40;
+        case Reaction::Stagger: return 30;
+        case Reaction::Dive: return 36;
+        default: return 8;
+        }
+    }
+
+    bool NativeStep(unsigned frame, float length)
+    {
+        // Validate the TU3 push before applying each correction. The two
+        // boss falls have skeletal root motion interspersed with pauses.
+        // The direct Combot 296/301/353 clips can produce a stationary
+        // stagger. The largest incidental root steps we measured were
+        // 11.8 on entry, 16.7 on the second tick and 3.1 afterwards.
+        if (kind == Reaction::Stationary)
+        {
+            if (frame == 1 && length > 12.f) kind = Reaction::Standing;
+            else return length >= 0 && length <= (frame == 1 ? 12.f : frame == 2 ? 17.f : 4.f);
+        }
+        if (AwayFromSource())
+        {
+            // The first outward step can free the entire native impulse.
+            // Accept the measured clean sequence as well as clipped steps
+            // when the native root starts inside the boss's push volume.
+            constexpr float fullPalm[] = {420,420,220,220,120,100,60,40};
+            constexpr float fullKick[] = {350,250,150,100};
+            if (kind == Reaction::Palm && frame <= 8 && std::abs(length-fullPalm[frame-1]) < 1.f) return true;
+            if (kind == Reaction::BearKick && frame <= 4 && std::abs(length-fullKick[frame-1]) < 1.f) return true;
+            if (frame == 1) return kind == Reaction::Palm ?
+                length >= 160 && length <= 310 : length >= 100 && length <= 115;
+            constexpr float palmLimit[] = {310, 421, 221, 121, 81, 61};
+            if (kind == Reaction::Palm && frame <= 6) return length >= 0 && length <= palmLimit[frame - 1];
+            return length >= 0 && length <= (kind == Reaction::Palm ? 42.f : 52.f);
+        }
+        constexpr float jab[] = {150, 150, 75, 75, 37.5f, 30, 15, 15};
+        constexpr float kick[] = {200, 100, 50, 40, 20};
+        constexpr float low[] = {200, 200, 100, 30, 20};
         constexpr float launch[] = {515, 365, 215, 125};
-        constexpr float drift = (44.f * 29 - 2 * 65) / (36 - 8);
+        const auto i = frame - 1;
+        float expected = 0;
+        // Different native clips can resolve the same standing reaction.
+        // Recognize the guest impulse, independent of the soldier palette.
+        if (kind == Reaction::Standing)
+        {
+            if (frame == 1 && std::abs(length - 150) < 1.f) kind = Reaction::Jab;
+            if (frame == 2 && std::abs(length - 100) < 1.f) kind = Reaction::RightKick;
+            if (frame == 4 && std::abs(length - 30) < 1.f) kind = Reaction::LowPunch;
+        }
+        if (kind == Reaction::Standing) expected = jab[i] * (4.f / 3.f);
+        else if (kind == Reaction::Jab) expected = jab[i];
+        else if (kind == Reaction::Dive) expected = i < 4 ? launch[i] : 65.f;
+        else if (i < 5) expected = kind == Reaction::RightKick ? kick[i] : low[i];
+        return std::abs(length - expected) < 1.f;
+    }
+
+    float Distance(unsigned frame) const
+    {
+        // Expanded floor impulses relative to the pre-hit +f68/+f70.
+        // Distinguish the two common unguarded responses. Expanded 2333
+        // (mid) measures 862..868 at +8, 2318 (low) measures 521..526.
+        // Keep the native impulse checks separate from the target travel.
+        if (kind == Reaction::Stationary)
+        {
+            constexpr float mid[] = {391,185,91,94,43,34,14,13};
+            constexpr float low[] = {108,78,92,98,52,44,25,27};
+            if (soldierAction == 296) return mid[frame-1];
+            if (soldierAction == 353) return low[frame-1];
+        }
+        constexpr float standing[] = {199, 199, 99, 99, 49, 39, 19, 19};
+        constexpr float kick[] = {350, 249, 149, 100};
+        constexpr float palm[] = {330, 329, 229, 180, 129, 79, 54, 34};
+        switch (kind)
+        {
+        case Reaction::BearKick: // Badlands 304 -> 2556, ~2526 at frame 38.
+            return frame <= 4 ? kick[frame - 1] : 49.375f;
+        case Reaction::Palm:
+            // Fortress 641 -> 2603. The moving root stops around 1712.
+            // The final 250 of pose travel transfers at the end of the fall.
+            if (frame <= 8) return palm[frame - 1];
+            if (frame <= 20) return 29;
+            return frame <= 30 ? 0.f : 25.f;
+        case Reaction::Stagger:
+            // Doctor 3650 -> 2414 then 2409. The torso slides back about
+            // 396 in 15 ticks and continues at 40 until TU3 recovers.
+            if (frame <= 8) return 24;
+            return frame <= 15 ? 29.f : 40.f;
+        case Reaction::Dive:
+            // 3659 moves 189 + 51*29. Fit the remaining travel into TU3's
+            // shorter launch, leaving both native 65-unit landing steps.
+            if (frame == 1) return 189;
+            return frame <= 8 ? 29.f : (44.f * 29 - 2 * 65) / (36 - 8);
+        default:
+            return standing[frame - 1];
+        }
+    }
+
+    bool Advance(uint64_t now, uint32_t actor, uint32_t hp, uint32_t reaction,
+                 unsigned frame, float length)
+    {
         const auto age = now - tick;
-        if (!fighter || !age || age == applied) return 0;
-        const auto duration = doctor ? 36u : unsigned(std::size(native));
-        const auto expected = doctor ? (age <= 4 ? launch[age-1] : 65.f) :
-            age <= std::size(native) ? native[age-1] : 0.f;
+        if (!fighter || !age || age == applied) return false;
         if (actor != fighter || !hp || !reaction || frame != age || age != applied + 1 ||
-            age > duration ||
-            (age == 1 ? hp >= life : hp != life || move != reaction) ||
-            !(std::abs(length - expected) < 1.0f))
+            frame > Duration() || (age == 1 ? hp >= life : hp != life || move != reaction) ||
+            !NativeStep(frame, length))
         {
             *this = {};
-            return 0;
+            return false;
         }
         life = hp;
         move = reaction;
         applied = frame;
-        const float target = doctor ? (age == 1 ? 189.f : age <= 8 ? 29.f : drift) :
-            expanded[age - 1];
-        if (age == duration) *this = {};
-        return target - length;
+        return true;
     }
 };
 

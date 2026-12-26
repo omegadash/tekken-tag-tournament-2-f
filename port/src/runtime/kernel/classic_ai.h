@@ -52,6 +52,8 @@ struct CpuRandom
 struct CpuClock
 {
     unsigned delay = 0, strikes = 0;
+    unsigned realign = 0;
+    float separation = 0, closing = 0;
     int partnerDelay = -1, partnerHold = -1;
     unsigned rate = 0;
     bool decision = false;
@@ -70,6 +72,8 @@ struct CpuClock
                         bool attacking, bool hit, bool spawn = false)
     {
         rate = 0;
+        closing = spawn ? 0.f : separation - range;
+        separation = range;
         decision = !spawn && !(second && (tick & 1)) && partnerHold <= 0;
         // The script installs a new occupant after this tick's input pass.
         // Even the partner locks stay unchanged until the next tick.
@@ -90,6 +94,7 @@ struct CpuClock
     constexpr void Strike(const CpuPace& pace, unsigned draw, CpuClock& partner)
     {
         ++strikes;
+        realign = 0;
         delay = pace.base + pace.delay[draw & 3];
         partner.partnerDelay = int(pace.partnerDelay);
         if (partner.partnerHold < 0) partner.partnerHold = int(pace.partnerHold);
@@ -106,12 +111,16 @@ struct CpuClock
 // count the compressed part of its body cycle as active pressure.
 constexpr bool Pressing(float range) { return range < 715.f; }
 
-constexpr unsigned Anticipation(Difficulty level, unsigned chapter = 0, bool boss = false)
+constexpr unsigned Anticipation(Difficulty level, unsigned chapter = 0, bool boss = false,
+                                bool crouch = false)
 {
     // Bosses and the Fortress's first pair commit directly out of walk.
     // Retain a short window for the native guard and wake checks.
     if (boss || chapter == 3) return level == Difficulty::VeryHard ? 1u : 2u;
-    return level == Difficulty::VeryHard ? 4u : level == Difficulty::Hard ? 8u : 12u;
+    const unsigned prepare = level == Difficulty::VeryHard ? 4u : level == Difficulty::Hard ? 8u : 12u;
+    // A crouching jab follows a second direction change. The Badlands
+    // probe held d/f for 12 ticks between the evasive step and move 353.
+    return crouch ? prepare * 2 : prepare;
 }
 
 // 8005DB10 and 8005DE84 check the string counter against +468.
@@ -125,7 +134,7 @@ constexpr bool ContinueAttack(const CpuPace& pace, unsigned count, bool hit, uns
 // Movement is in TTT2 floor units per simulation tick. In the Backstreets
 // reference the first Crow turns, bursts forward, then slows at close range.
 // Use steering instead of replaying root positions from the reference clip.
-constexpr float EntrySpeed(unsigned age, float range, bool boss, unsigned chapter = 0)
+constexpr float EntrySpeed(unsigned age, float range, bool boss, unsigned chapter = 0, bool ready = false)
 {
     if (boss)
     {
@@ -133,31 +142,102 @@ constexpr float EntrySpeed(unsigned age, float range, bool boss, unsigned chapte
         // The gate bosses instead wait for the player, then walk (21)
         // at about 2200 separation. Bound the wait for a stationary P1.
         if (chapter == 4) return 30.f;
-        // The banked Fortress starts farther apart in TU3. Leave the
-        // waiting stance earlier to reach the original attack distance.
-        if (age < (chapter == 3 ? 14u : 55u) && range > 2250.f) return 0.f;
+        // Use the banked wall position, so which boss starts walking
+        // first follows the actual separation after the gate closes.
+        if (age < 55 && range > 2250.f) return 0.f;
         return range >= crowRanges[2] ? 72.f : 38.f;
     }
     if (age <= 12) return 19.f;
     if (age <= 20) return 5.f;
+    // An expired clock in range class 2/3 can turn a running approach
+    // into an immediate strike (8005E34C). Keep the TU3 contact gate,
+    // but carry the dash instead of braking before that gate.
+    if (ready && range < crowRanges[2]) return 96.f;
     // If the player stops advancing, the first Crow's dash (move 27)
     // ends short. It checks the distance before a second burst. No such
     // pause is needed when the player has already reached close range.
     if (age >= 38 && range >= crowRanges[0])
-        return age < 68 ? 0.f : 80.f;
+    {
+        if (age < 68) return 0.f;
+        // When P1 retreats, the soldier checks distance between dashes
+        // (27). Once inside the pursuit band, finish the approach.
+        if (range >= crowRanges[2] && (age - 68) % 60 >= 17) return 0.f;
+        return 80.f;
+    }
     return range >= crowRanges[1] ? 96.f : 44.f;
 }
 
-constexpr float CloseSpeed(Difficulty level, float range)
+constexpr float CloseSpeed(Difficulty level, float range, bool dash = false)
 {
+    if (dash) return 80.f;
     if (range >= crowRanges[2]) return 72.f;
     if (range >= crowRanges[0]) return 38.f;
     return level == Difficulty::VeryHard ? 30.f : 24.f;
 }
 
+// A second soldier can keep pursuing while its *attack* is locked.
+// Its direction hold and alternate ticks are handled by CpuClock.
+constexpr float SupportSpeed(float range, float nearStep)
+{
+    if (range >= crowRanges[2]) return 72.f;
+    if (range >= crowRanges[1]) return 38.f;
+    return nearStep;
+}
+
+// Return a target offset from the player's depth. Two soldiers entering
+// the same lane separate across depth (moves 137/138, then 285/286).
+// Preserve opposite-side approaches and leave a clear path for the lead.
+constexpr float EntryLane(float along, float otherAlong, float depth, float otherDepth,
+                          float playerDepth, float halfDepth, bool second)
+{
+    const auto magnitude = [](float v) { return v < 0 ? -v : v; };
+    if (along*otherAlong <= 0 || magnitude(along) < crowRanges[0] ||
+        magnitude(along-otherAlong) > crowRanges[0]) return 0.f;
+    const bool trailing = magnitude(along) > magnitude(otherAlong) ||
+        (magnitude(along) == magnitude(otherAlong) && second);
+    if (!trailing) return 0.f;
+    float sign = depth < otherDepth ? 1.f : depth > otherDepth ? -1.f : second ? -1.f : 1.f;
+    if (sign*playerDepth > halfDepth-680.f) sign = -sign;
+    return sign*850.f;
+}
+
+// Avoid making the ready CPU wait behind a distant or cooling attacker.
+// Only an idle approach can be handed off, never windup or recovery.
+constexpr bool CanTakeLead(const CpuClock& candidate, const CpuPace& pace, bool focused, float range)
+{
+    // Let the new lead align itself. The supporting position is outside
+    // the strike lane by design. The command still requires legal reach.
+    return range < crowRanges[1] && candidate.decision && !candidate.delay && candidate.partnerDelay < 0 &&
+           (focused || pace.offTarget < 4096);
+}
+
+// A rear attacker blocked by a partner can oscillate on alternate
+// decision ticks without ever accumulating the consecutive stall limit.
+// Allow a short approach, then prefer an already aligned, ready attack.
+constexpr bool YieldApproach(unsigned age, unsigned delay, float range, bool aligned,
+                             bool partnerInReach)
+{
+    return delay || range >= crowRanges[1] || (age >= 12 && !aligned && partnerInReach);
+}
+
+constexpr bool CanRealign(unsigned ticks, float range, float depth, float side)
+{
+    // Native neutral can publish its origin slightly outside the attack
+    // stance. Allow at most six steps after a confirmed hit, on that side.
+    return ticks < 6 && range < crowRanges[0] && depth >= -360.f && depth <= 360.f && side > 0;
+}
+
+constexpr bool DashWindup(float range, float reach, float closing, float step)
+{
+    // Reserve the windup only when P1 is also advancing. Bound the
+    // prediction to a single normal stride and reject root jumps.
+    return step >= 70.f && closing > step && closing <= step + 60.f &&
+           range <= reach + std::min(40.f,closing-step);
+}
+
 // Native attack records differ between games. Use the corresponding
 // punch/kick inputs from the live Crow decisions, preferring the rear-hand
-// strike. The fifth TTT2 actor supports only a direct native jab.
+// strike. SoldierMove handles the second actor and higher ranks separately.
 constexpr int CrowMove(float range, unsigned draw, unsigned chapter = 0, bool opening = false)
 {
     // First unobstructed decisions in the four Normal right-hold probes.

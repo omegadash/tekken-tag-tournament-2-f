@@ -1,5 +1,25 @@
 # Verification
 
+## Classic 3
+
+The standalone executable has SHA-256 `6CA8C8ACAD93D9A6A25225B9F8DC169CC13492912D4E87E50184CC4C04C75CC0`. All eight CTest targets and 77 Python tests passed. The importer reproduced all three private headers, including 770 player attack power matches and ten soldier choices. The play profile stayed at progress 0. See [the comparison](CLASSIC-3.md) for timing and motion measurements.
+
+### Continuous campaign
+
+Three isolated Normal runs used Jun with three saved keys. The first lost to the Darkness boss. In the second, repeated controller attacks prevented a neutral frame after a KO and Jun lost in Backstreets. The replay controller now waits to reacquire a target. The third run used build `61DB6359` and reached the Fortress boss. Heihachi defeated Jun. The results below cover only consecutive clears that passed `QA/Verify.py --clears 3 --strict --soldiers`.
+
+| Stage | End score | HP | Ticks | Heals | Outside view |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Backstreets | 21,350 | 104 | 4,164 | 1 | 0 |
+| Badlands | 47,940 | 28 | 6,385 | 1 | 0 |
+| Darkness | 78,480 | 63 | 3,561 | 0 | 0 |
+
+Across this attempt, including the defeat, 27 attacks used the primary soldier and 12 used the extra soldier. All ten supported choices were issued and none fell back. Actions 355 and 3808 lacked a confirmed damaging contact. The private reference calculation matched 263 contacts, including seven guards, 19 counters and six airborne hits. The score check found no discrepancy in 18,196 measured ticks. The comparison uses live contact inputs, so it can detect arithmetic errors but cannot establish identical hitboxes.
+
+### Isolated checks
+
+After the campaign build, the boss fall adjustment and the mid and low stagger adjustments were exercised in targeted Xiaoyu replays. The comparison table identifies the specific build for each recording. Build `0796D5F1` was tested in Badlands, the Fortress opening, the Badlands gate and Underground. A further change allows the rear soldier to yield to a ready, aligned partner when blocked. The last build was tested in the Darkness and Fortress openings. Two early vertical tap tests lost the brief input during startup. Moving the tap past the initial load allowed both directions to be checked. A continuous five-stage clear on this build, earning keys from zero, other difficulties and full roster coverage remain open.
+
 ## Classic 2
 
 [The Classic 2 comparison](CLASSIC-2.md) covers the openings and gate fights. The launcher uses the build with SHA-256 `8D6ACDF9DAFEF92DDA128EF05ED2C7C40A7789E56B88A004F738FF2CA1A93683`. All seven CTest targets and 77 Python tests passed. The importer reproduced all three private headers. The play profile remained at progress 0.
