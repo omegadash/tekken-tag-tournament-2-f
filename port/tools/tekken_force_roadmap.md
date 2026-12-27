@@ -1,5 +1,11 @@
 # Tekken Force development plan
 
+## Classic 21 through 30 · 27 December 2026
+
+The separate `tekken-force-classic` branch follows Classic 20 at 20a75a6. This cumulative build covers sustained pressure, flanking, strike contacts, guard and attack sequences, all gates and the Doctor, movement and lock, soldier silhouettes and gait, stage effects and camera, score and time feedback, and linked regression runs. Per-version videos are local captures of this build. See [measurements](../../CLASSIC-30.md) and [verification](../../VERIFICATION.md).
+
+The first partner command moved closer to the Normal reference, and the rank-two Fortress pair sustained opposite sides. Later spacing, damage and crowding remain uneven. In particular compare both Darkness openings, the missing fourth palm, the Doctor's small attacks and the ordinary Fortress crossing. Check additional human inputs and roster campaigns before generalizing. Keep the private recordings, reference data, generated headers, profile and game binaries outside source control.
+
 ## Classic 14 through 20 · 27 December 2026
 
 The separate `tekken-force-classic` build follows Classic 13 at 7afc670. The seven passes cover coordinated pressure, the four gates and Doctor, guard and launch displacement, native backward walking and visible rank stripes, lock and camera behavior, stage illustrations and sound cues, and roster and campaign validation. See [Classic 20](../../CLASSIC-20.md) and [verification](../../VERIFICATION.md).

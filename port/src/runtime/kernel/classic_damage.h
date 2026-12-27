@@ -115,6 +115,31 @@ constexpr unsigned DamageRegion(unsigned region, uint32_t fighter, int action,
     return region;
 }
 
+// For the standing defender, map the part of the body touched by
+// the substitute clip. Crouches, throws, counters, air hits, guards
+// and other banks must retain their native contact metadata.
+constexpr unsigned SoldierRegion(unsigned region, unsigned actor, int action, std::string_view clip,
+                                  int raw, uint32_t flags, int chapter, int rank, bool support,
+                                  unsigned count, unsigned chain)
+{
+    if ((actor != 98 && actor != 99) || flags != 0x80400000u || !count || !chain) return region;
+    // All unguarded standing jabs in 0-1, 1-1, 2-1 and 3-20 hit 8.
+    if (action == 295 && clip == "Kz_lp00" && raw == 7 && region == 9) return 8;
+    // Badlands opens low (3) then rises to 8. The same 353 in the
+    // late Fortress string contacts 3, not the high jab's 8.
+    if (!support && action == 353 && clip == "Pl_t_slpF" && raw == 13 && region == 8 &&
+        ((chapter == 1 && rank == 0) || (chapter == 3 && rank == 3 && count > 2))) return 3;
+    if (action == 296 && clip == "Va_t_srpF" && raw == 16 && !rank)
+    {
+        if (!support && chapter == 1 && chain == 2 && region == 4) return 8;
+        if (support && chapter == 3 && count == 1 && region == 12) return 8;
+    }
+    // The far leg catches the first low probe in 3-21 (region 5).
+    if (support && chapter == 3 && rank == 3 && count == 1 && action == 3808 &&
+        clip == "Va_t_slk00B" && raw == 10 && region == 12) return 5;
+    return region;
+}
+
 // 800447D4..800448A8 credits base power even when the target blocks, or
 // has less life than the hit removes. Timed properties include throw damage.
 constexpr unsigned HitPoints(int power, int timed = 0)

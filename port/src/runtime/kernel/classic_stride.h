@@ -5,9 +5,9 @@
 
 namespace tekken_force::classic {
 
-// Distances are a piecewise linear fit to Expanded's opening walk,
-// second forward tap and running loop. Sample once per simulation step.
-// Unlike a fixed speed this leaves a short plant at each change of foot.
+// Sample once per simulation tick. Expanded's forward walk has a
+// stationary plant in the 20-tick loop. The transition into the running
+// loop also briefly slows before the next foot takes the weight.
 struct AdvanceStride
 {
     struct Knot { unsigned frame; float speed; };
@@ -25,21 +25,22 @@ struct AdvanceStride
 
     float Step(uint64_t tick, bool sprint)
     {
-        if (!frame || tick != last + 1 || sprint != running) frame = 0;
+        if (sprint != running || (tick != last && tick != last+1)) frame = 0;
+        if (!frame || tick != last) ++frame;
         running = sprint;
         last = tick;
-        ++frame;
         if (sprint)
         {
-            constexpr Knot launch[] = {{1,20},{3,82},{6,120},{8,118},{12,33}};
-            if (frame <= 12) return Speed(frame, launch);
-            constexpr Knot run[] = {{1,93},{8,98},{12,103},{17,98},{20,94}};
+            constexpr float launch[] = {20,59,80,96,116,118,123,118,100,70,49,35};
+            if (frame <= 12) return launch[frame-1];
+            constexpr Knot run[] = {{1,90},{2,94},{5,94},{6,96},{7,96},{8,100},{10,104},
+                                    {11,104},{13,100},{16,100},{20,94}};
             return Speed(1+(frame-13)%20, run);
         }
-        constexpr Knot start[] = {{1,5},{4,44},{8,53},{12,38},{15,22},{20,20}};
-        if (frame <= 20) return Speed(frame, start);
-        constexpr Knot walk[] = {{1,25},{7,47},{11,34},{17,12},{20,21}};
-        return Speed(1+(frame-21)%20, walk);
+        constexpr float start[] = {5,19,29,45,42,47,51,53,51,49,43,39,29,26,23,20,25,22,21,18};
+        if (frame <= 20) return start[frame-1];
+        constexpr float walk[] = {24,29,36,37,41,41,47,45,36,39,33,32,27,23,18,24,0,15,22,21};
+        return walk[(frame-21)%20];
     }
 
     uint64_t last = 0;

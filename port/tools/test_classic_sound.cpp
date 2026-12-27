@@ -96,6 +96,21 @@ void TestOverlap()
     const Frame swish = TestTransition(Advance,6720);
     const Frame thud = TestTransition(Clear,10080);
     assert(swish != thud);
+    const Frame ko = TestTransition(Knockout,4560);
+    const Frame tick = TestTransition(Tally,1680);
+    assert(ko != tick);
+
+    // Duplicate publications before the mixer callback must not double
+    // the amplitude or cancel the independent transition voice.
+    Mixer combo;
+    Frame played{};
+    Reset();
+    Knockout();
+    Advance();
+    Knockout();
+    assert(combo.Mix(driver,played.data(),256,6));
+    for (unsigned i=0; i<played.size(); ++i)
+        assert(std::abs(played[i]-swish[i]-ko[i])<1e-6f);
 
     Mixer mixer;
     Frame voices{};
@@ -152,5 +167,5 @@ int main()
     data.fill(0.5f);
     assert(!mixer.Mix(driver, data.data(), 256, 6));
     for (float v : data) assert(v == 0.5f);
-    std::puts("Verified seven Force clips and two procedural cues, timing, stereo routing, clipping and reset.");
+    std::puts("Verified seven Force clips and four procedural cues, timing, stereo routing, clipping and reset.");
 }

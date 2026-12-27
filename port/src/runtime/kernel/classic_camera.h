@@ -75,7 +75,7 @@ struct CameraTrack
         static float Follow(float prior, float position, float lo, float hi)
         {
             const float target = position - std::clamp(position,lo+.04f,hi-.04f);
-            const float eased = prior + (target-prior)*.20f;
+            const float eased = prior + std::clamp((target-prior)*.20f,-.035f,.035f);
             const float offset = std::clamp(eased,position-hi,position-lo);
             return std::abs(offset) < .00001f ? 0.f : offset;
         }
@@ -84,10 +84,19 @@ struct CameraTrack
         // image even when the player's projection is well inside it.
         // Convert the second torso's safe interval to the player's
         // depth. Give the player priority if the intervals cannot fit.
-        static float Pair(float prior, float player, float other, float ratio, float lo, float hi)
+        static float Pair(float prior, float player, float other, float ratio, float lo, float hi,
+                          float flank = 0, float flankRatio = 0)
         {
-            const float minimum = (other - hi + .04f)*ratio;
-            const float maximum = (other - lo - .04f)*ratio;
+            float minimum = (other - hi + .04f)*ratio;
+            float maximum = (other - lo - .04f)*ratio;
+            // Admit a second opponent only within the shared safe area.
+            // If all three cannot fit, retain the player and primary threat.
+            if (flankRatio > 0)
+            {
+                const float a = std::max(minimum,(flank-hi+.04f)*flankRatio);
+                const float b = std::min(maximum,(flank-lo-.04f)*flankRatio);
+                if (a <= b) { minimum = a; maximum = b; }
+            }
             const float solo = player - std::clamp(player,lo+.04f,hi-.04f);
             const float goal = std::clamp(solo,minimum,maximum);
             // A change of attack owner must not snap the view.
@@ -97,7 +106,7 @@ struct CameraTrack
 
         // Called once per tick on a fresh script pose, never at publication.
         void Apply(Pose& pose, const Point& torso, float projectionX, float projectionY,
-                   const Point* opponent = nullptr)
+                   const Point* opponent = nullptr, const Point* flank = nullptr)
         {
             const auto& u = pose.up;
             Point f{}, delta{};
@@ -123,8 +132,15 @@ struct CameraTrack
             const float second = opponent ? dot(f) : 0;
             if (second > 100)
             {
-                across = Pair(across,x,dot(right)*projectionX/second,second/depth,-.94f,.94f);
-                vertical = Pair(vertical,y,dot(u)*projectionY/second,second/depth,-.79f,.73f);
+                const float ox = dot(right)*projectionX/second, oy = dot(u)*projectionY/second;
+                if (flank)
+                    for (unsigned i=0; i<3; ++i) delta[i] = (*flank)[i]-pose.eye[i];
+                const float third = flank ? dot(f) : 0;
+                const float ratio = third > 100 ? third/depth : 0;
+                across = Pair(across,x,ox,second/depth,-.94f,.94f,
+                    ratio ? dot(right)*projectionX/third : 0.f,ratio);
+                vertical = Pair(vertical,y,oy,second/depth,-.79f,.73f,
+                    ratio ? dot(u)*projectionY/third : 0.f,ratio);
             }
             else
             {

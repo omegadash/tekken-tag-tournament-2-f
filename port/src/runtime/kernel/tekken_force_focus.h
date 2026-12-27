@@ -38,6 +38,15 @@ struct Focus
     bool pinned = false;
     TargetAction pending = TargetAction::None;
 
+    bool OpenLane(const Candidates& choices) const
+    {
+        if (!selected.Valid(choices) || pinned || pending != TargetAction::None ||
+            choices[selected.slot].along < 3000.f) return false;
+        for (const auto& c : choices)
+            if (c.generation && std::hypot(c.along,c.depth) < 2500.f) return false;
+        return true;
+    }
+
     // Manual pins win. Otherwise check for a closer fighter in the original
     // engagement radius once the previous turn has settled.
     unsigned cooldown = 0;

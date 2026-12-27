@@ -7,6 +7,13 @@ using namespace tekken_force::classic;
 
 int main()
 {
+    static_assert(LaunchPursuit(2,1,300,1,false,true,113));
+    static_assert(!LaunchPursuit(2,1,300,1,false,true,136));
+    static_assert(!LaunchPursuit(2,1,300,1,false,false,98));
+    static_assert(!LaunchPursuit(2,1,300,1,true,true,98));
+    static_assert(!LaunchPursuit(2,3,300,1,false,true,98));
+    static_assert(!LaunchPursuit(2,1,300,2,false,true,98));
+    static_assert(!LaunchPursuit(2,1,295,1,false,true,98));
     for (unsigned chapter=0;chapter<5;++chapter)
     {
         const auto& normal = Pace(Difficulty::Normal,chapter);

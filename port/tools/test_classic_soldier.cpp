@@ -2,14 +2,63 @@
 #undef NDEBUG
 #endif
 #include "../src/runtime/kernel/classic_soldier.h"
+#include "../src/runtime/kernel/classic_gait.h"
+#include "../src/runtime/kernel/classic_armor.h"
 #include "../src/runtime/kernel/classic_damage.h"
 #include <cassert>
 #include <map>
 
 using namespace tekken_force::classic;
 
+static void TestSleeves()
+{
+    using namespace armor;
+    const Joint a{{{1,0,0},{0,1,0},{0,0,1},{4,0,-1}}};
+    const Joint b{{{0,1,0},{-1,0,0},{0,0,1},{3,1,2}}};
+    const Joint c{{{1,0,0},{0,0,1},{0,-1,0},{1,4,-1}}};
+    auto world = [](const Arm& arm,Row v,int index) {
+        for (int j=index; j>=0; --j)
+        {
+            const auto in = v;
+            for (int i=0; i<3; ++i)
+                v[i] = arm[j][3][i]+arm[j][0][i]*in[0]+arm[j][1][i]*in[1]+arm[j][2][i]*in[2];
+        }
+        return v;
+    };
+    const Arm original{a,b,c};
+    for (unsigned rank=0; rank<4; ++rank)
+    {
+        auto arm = original;
+        assert(Fit(arm,rank) && arm != original);
+        for (int joint=0; joint<3; ++joint)
+            for (const Row pt : {Row{},Row{1,2,3},Row{-2,0,1}})
+            {
+                if (joint!=2 && pt!=Row{}) continue;
+                const auto before = world(original,pt,joint), after = world(arm,pt,joint);
+                for (int i=0; i<3; ++i) assert(std::abs(before[i]-after[i])<.00001f);
+            }
+    }
+    auto arm = original;
+    assert(!Fit(arm,4) && arm==original);
+    arm[2][3] = {};
+    assert(!Fit(arm,0) && arm[0]==a);
+}
+
 static void TestRetreat()
 {
+    assert(SideWalk(0,0,-35,1000,0,0) == walkLeft);
+    assert(SideWalk(0,0,-35,-1000,0,0) == walkRight);
+    assert(SideWalk(1,35,0,0,1000,0) == walkLeft);
+    assert(SideWalk(1,-35,0,0,1000,0) == walkRight);
+    assert(SideWalk(3,6,8,1000,0,0) == walkRight);
+    assert(!SideWalk(2,6,8,1000,0,0));
+    assert(SideWalk(2,6,8,1000,0,walkRight) == walkRight);
+    assert(!SideWalk(2,6,8,1000,0,walkLeft));
+    assert(!SideWalk(0,6,8,1000,0,walkRight));
+    assert(!SideWalk(3,0,0,1000,0,walkRight));
+    assert(!SideWalk(3,5,0,0,0,walkLeft));
+    assert(!SideWalk(3,10,1,1000,0,0));
+    assert(!SideWalk(4,0,10,1000,0,0));
     assert(RetreatStep(-35,0,1000,0,false));
     assert(RetreatStep(35,0,-1000,0,false));
     assert(RetreatStep(8,-6,-800,600,false));
@@ -22,6 +71,17 @@ static void TestRetreat()
     assert(!RetreatStep(-1,10,1000,0,true));
 
     constexpr unsigned actor = 1024, bank = 4096, active = 6144, moves = 8192;
+    static_assert(SideWalkClip(moves+3457*112,moves) == walkLeft);
+    static_assert(SideWalkClip(moves+3468*112,moves) == walkLeft);
+    static_assert(SideWalkClip(moves+3463*112,moves) == walkRight);
+    static_assert(SideWalkClip(moves+3469*112,moves) == walkRight);
+    static_assert(HoldSideWalk(moves+3463*112,moves,false,true));
+    static_assert(HoldSideWalk(moves+3468*112,moves,false,true));
+    static_assert(!HoldSideWalk(moves+3463*112,moves,true,true));
+    static_assert(!HoldSideWalk(moves+3463*112,moves,false,false));
+    static_assert(!HoldSideWalk(moves+1438*112,moves,false,true));
+    static_assert(!SideWalkClip(moves+3455*112,moves) && !SideWalkClip(moves+3461*112,moves));
+    static_assert(!SideWalkClip(moves+3457*112+1,moves) && !SideWalkClip(moves-112,moves));
     constexpr unsigned start = moves + 1448 * 112;
     static_assert(RetreatClip(start,moves) && RetreatClip(start+112,moves) && RetreatClip(start+224,moves));
     static_assert(!RetreatClip(start+1,moves) && !RetreatClip(start-112,moves));
@@ -66,10 +126,47 @@ static void TestRetreat()
         assert(!valid());
         data[at] = old;
     }
+    data[active+420] = 3470;
+    names = {{moves+3457*112,"sWALK_01L"}, {moves+3463*112,"sWALK_01R"},
+             {moves+3468*112,"sWALK_02L"}, {moves+3469*112,"sWALK_02R"}};
+    for (const auto& [row, name] : names)
+    {
+        const unsigned index = (row-moves)/112;
+        data[row+8] = 123;
+        data[row+48] = index >= 3468 ? 0x8001 : index;
+        data[row+60] = data[row+100] = data[row+104] = 0;
+    }
+    const auto lateral = [&] {
+        return SideWalkBank(actor,load,load,[&](unsigned row) { return names.at(row); });
+    };
+    assert(lateral());
+    data[active+420] = 3469;
+    assert(!lateral());
+    data[active+420] = 3577;
+    data[actor+88] = 98;
+    assert(lateral());
+    for (auto& [row, name] : names)
+    {
+        auto saved = name;
+        name = "sSTEP_01R";
+        assert(!lateral());
+        name = saved;
+        for (unsigned offset : {8,48,60,100,104})
+        {
+            auto old = data.at(row+offset);
+            data[row+offset] = offset == 8 ? 0 : 0xffffffffu;
+            assert(!lateral());
+            data[row+offset] = old;
+        }
+    }
 }
 
 int main()
 {
+    static_assert(SoldierMove(1152,7,3,3,false,false,false,1,0,false,false,false,{false,false,true}) == 295);
+    static_assert(SoldierMove(1450,4,3,0,false,false,false,2,296,false,true,true) == 353);
+    static_assert(SoldierMove(1234,0,3,0,false,false,false,3,353,false,true,true) == 3812);
+    TestSleeves();
     TestRetreat();
     static_assert(SoldierGuardLink(300,false,44,55) == 50);
     static_assert(SoldierGuardLink(300,true,44,55) == 44);

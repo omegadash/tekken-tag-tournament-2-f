@@ -45,6 +45,22 @@ struct StageHud
     int chapter = 0, arena = Stage::firstArena;
     bool bossFight = false, movingFight = false, timedOut = false;
     unsigned seconds = 0, timeGain = 0;
+    bool clockFull = false;
+    // These counters move cached strips. Only the actual amount awarded
+    // changes the text, so presentation cannot advance the simulation.
+    unsigned rewardTicks = 0, resultTicks = 0;
+    float RewardFraction() const { return std::min(rewardTicks,45u)/45.f; }
+    float AwardFraction(unsigned column) const
+    {
+        constexpr unsigned edges[] = {0,30,60,120};
+        if (column >= 3 || resultTicks <= edges[column]) return 0;
+        const unsigned length = edges[column+1]-edges[column];
+        return float(std::min(length,resultTicks-edges[column]))/length;
+    }
+    static unsigned ResultStep(unsigned ticks)
+    {
+        return ticks >= 120 ? 3 : ticks >= 60 ? 2 : ticks >= 30 ? 1 : 0;
+    }
     unsigned keys = 0, lifeBonus = 0, timeBonus = 0, resultStep = 0;
     bool saveFailed = false, next = false;
     bool loading = false;
@@ -54,6 +70,28 @@ struct StageHud
     std::array<Marker,2> pickups{};
     Marker chicken{};
     std::array<Marker,2> feet{};
+    // World movement affects presentation only. Neither scrolling nor
+    // fighter projections should invalidate the artwork cache.
+    struct Scenery
+    {
+        float left = 0, right = 0, seconds = 0, scroll = 0;
+
+        void Begin(uint64_t tick, float position)
+        {
+            left = right = .19f;
+            seconds = float(tick) / 60.f;
+            scroll = position;
+        }
+        void Protect(float x, bool extended)
+        {
+            // Reserve a full-height corridor, wider on a strike or fall.
+            // This also protects an actor entering across either edge.
+            if (!std::isfinite(x)) { left = right = 0; return; }
+            const float pad = extended ? .27f : .18f;
+            left = std::clamp(x-pad,0.f,left);
+            right = std::clamp(1.f-x-pad,0.f,right);
+        }
+    } scenery;
     // Only the GO arrows move. Pause and cover do not run this clock.
     unsigned advanceTick = 0;
     float ArrowShift() const
@@ -73,7 +111,8 @@ struct StageHud
     {
         return defeated == other.defeated && score == other.score &&
                chapter == other.chapter && bossFight == other.bossFight && movingFight == other.movingFight &&
-               seconds == other.seconds && timeGain == other.timeGain && timedOut == other.timedOut &&
+               seconds == other.seconds && timeGain == other.timeGain && clockFull == other.clockFull &&
+               timedOut == other.timedOut &&
                keys == other.keys && saveFailed == other.saveFailed && next == other.next &&
                resultStep == other.resultStep && lifeBonus == other.lifeBonus && timeBonus == other.timeBonus &&
                phase == other.phase && boss == other.boss && arena == other.arena && loading == other.loading &&
@@ -115,15 +154,18 @@ struct StageHud
         hud.movingFight = !stage.mode && stage.phase == Phase::Fight;
         hud.timedOut = stage.timedOut;
         hud.seconds = (stage.frames + 59) / 60;
-        hud.timeGain = stage.timeFlash ? stage.timeGain : 0;
+        hud.rewardTicks = std::min(stage.timeFlash,45u);
+        hud.timeGain = hud.rewardTicks ? stage.timeGain : 0;
+        // The rank award can be clipped by the 99-second limit.
+        hud.clockFull = hud.timeGain && stage.frames + (45-hud.rewardTicks) >= Stage::maxFrames;
         hud.keys = keys;
         hud.saveFailed = saveFailed;
         hud.next = stage.CanContinue();
         hud.lifeBonus = stage.bonusLife;
         hud.timeBonus = (stage.bonusTime + 59) / 60;
         // Rebuild the result panel only as each award becomes visible.
-        hud.resultStep = stage.resultTicks >= 120 ? 3 : stage.resultTicks >= 60 ? 2 :
-                         stage.resultTicks >= 30 ? 1 : 0;
+        hud.resultTicks = stage.resultTicks;
+        hud.resultStep = ResultStep(stage.resultTicks);
         return hud;
     }
 };

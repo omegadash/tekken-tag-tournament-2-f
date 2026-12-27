@@ -337,6 +337,17 @@ inline void Result(Graphics& g, const StageHud& hud)
     wchar_t value[64];
     if (won)
     {
+        // A small gold strip above the displayed crop supplies all three
+        // tally bars. Advancing them does not re-rasterize the panel.
+        SolidBrush bar{Color(gold)}, track{Color(0xff324352)};
+        g.FillRectangle(&bar,32,20,204,4);
+        constexpr const wchar_t* pending[] = {L"STAGE",L"LIFE",L"TIME"};
+        for (unsigned i=0; i<3; ++i)
+        {
+            const int cx = 149 + 235*int(i);
+            g.FillRectangle(&track,cx-102,185,204,4);
+            if (hud.resultStep <= i) Label(g,pending[i],float(cx),170,164,13,silver);
+        }
         if (hud.resultStep >= 1)
         {
             std::swprintf(value, 64, L"STAGE  +%d", classic::stageBonus[hud.chapter]);
@@ -504,7 +515,7 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     if (hud.timeGain)
     {
         std::swprintf(value, 64, L"+%u SEC", hud.timeGain);
-        Label(g, value, 318, 175, 144, 18, ice, true);
+        Label(g, hud.clockFull ? L"MAX TIME" : value, 318, 175, 144, 18, ice, true);
     }
     Drumstick(g);
     RankBadges(g);

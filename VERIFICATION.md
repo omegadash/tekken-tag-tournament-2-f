@@ -1,5 +1,101 @@
 # Verification
 
+## Classic 21 through 30
+
+The cumulative offline executable has SHA-256 `AD318DCDADF16498BB71AEE32204C33ED422F091F1C43FDA9538B13CC4CA29F7`. The build passed all nine CTest targets. All 118 Python tests passed. The importer matched 770 attack powers across 35 fighters and verified the three generated headers against the private Expanded and TU3 installation. The [comparison report](CLASSIC-30.md) separates improvements from regressions.
+
+### Encounters and controls
+
+- Nine Normal Xiaoyu openings shared 7,356 ticks with Classic 20 and the local Expanded reference. All three sets had matching initial health and horizontal input, with no unexplained HP drops or unassigned contacts in those windows. The full new traces included 118 soldier starts, four committed follow-throughs, 101 contacts with the player and six with partners. No new strike or incoming contact occurred in 1,148 protected ticks.
+- All four armor profiles appeared on the 181-joint rig. The nine traces contained 128 lateral starts, 48 left and 80 right. Every selected entry matched the live move on the next tick. Host tests check arm transforms on a bent elbow and the original wrist basis and position. The silhouettes are an adaptation on Combot.
+- All five gate comparisons used 500 ticks. The full gate logs added 17 contacts. All 124 contacts in the soldier and gate logs matched a separate calculation from the local US executable. This verifies the calculation for the observed powers and hit regions. Timing and region selection still affect which outcomes occur.
+- The separate move probe guarded 305, 376, 3805, 373 and 375. Sweep 364 connected at frame 23 for 15. These forced choices are excluded from the ordinary AI statistics. Up and Down in Darkness moved 721 and 570 units in the intended directions. Jab and forward jab passed. Jun's X+A throw stayed paired for 93 ticks, applying a single 35-damage event to a soldier on 15 HP and crediting 700 points.
+- The host route matrix covers 63 numeric IDs, four outfit slots, four difficulties and five progress states. These 5,040 simulated routes do not establish live coverage of every selection. The roster probe separately checks actual menu input, active fighters, guest model selection, simulation time, targeting and attack entries.
+
+All four recorded openings passed with 1,845 combat ticks and 17 matched starts. Cell 11 selected a different fighter from the earlier Very Hard run. The verifier checks the committed native selection masks and models as well as the cursor, loaded roster and runtime player. The same verifier passed on the four archived Classic 20 recordings.
+
+| Setting | Roster step | Player ID | Boss ID | Combat ticks | Starts |
+|---|---|---:|---:|---:|---:|
+| Easy | Up | 49 | 0 | 462 | 3 |
+| Normal | Down | 41 | 3 | 458 | 3 |
+| Hard | Left | 14 | 15 | 462 | 5 |
+| Very Hard | Right | 37 | 0 | 463 | 6 |
+
+Jun cleared Backstreets on Normal with 17,490 points, 62 HP and no retry. All ten attack starts projected both fighters in frame.
+
+### Earned keys and the Doctor
+
+Four linked Jun runs on Easy earned three keys and cleared Underground. No keys were seeded. Each start used the preceding saved profile byte for byte. After the third run a malformed encoder path stopped the fourth launch. Correcting the path and passing the three completed folders to Progression rechecked the earlier clears before launching the last game. All four isolated executable hashes matched. Play retained its own zero progress and 72 percent camera setting.
+
+| Entry keys | Stages cleared | Retries | Ending score | Ending HP | Saved progress |
+|---|---:|---:|---:|---:|---:|
+| 0 | 4 | 2 | 114,000 | 89 | 1 |
+| 1 | 4 | 1 | 122,590 | 130 | 2 |
+| 2 | 4 | 0 | 113,820 | 73 | 3 |
+| 3 | 5 | 3 | 140,490 | 85 | 4 |
+
+These are 17 stage clears with six retries. Across 97,461 trace ticks, all 1,416 damage events matched the independent calculation. No new attack or incoming hit occurred during 8,782 protected ticks. The 283 starts included 17 committed follow-throughs. The camera projected the player and attacker together at all 283 starts, and the player and locked opponent together on 53,732 of 56,798 sampled ticks. A foreground body can still obscure another actor. The projection counters do not measure occlusion.
+
+### Highlight set
+
+The ten clips and the combined reel were cut from the same executable and use scripted inputs. Classic 24 shows a controlled move test. Classic 25 includes an isolated Doctor opening. Classic 30 begins with the four roster probes and ends with the earned Underground clear. A label marks the feature being demonstrated. The videos are silent and remain private.
+
+### Reproduce the checks
+
+```powershell
+python -B Import-Force.py --check
+.\Build.ps1 -TestsOnly
+python -B -m unittest discover -s port/tools -p "test_force_*.py"
+.\QA\Smoke-Moves.ps1 -TimeoutSec 300
+.\QA\Smoke.ps1 -Goal Throw -TimeoutSec 300
+python -B QA/VerifyThrow.py $throwFolder
+.\QA\Smoke.ps1 -Goal Run -Stages 1 -Difficulty Normal -RetryLimit 6 -TimeoutSec 1200
+python -B QA/Verify.py $normalFolder --strict --soldiers --allow-retries --clears 1
+.\QA\Progression.ps1 -Difficulty Easy -RetryLimit 18 -TimeoutSec 2400 -CaptureFinal
+```
+
+For live roster checks use four fresh logs. The script recomputes the executable digest and requires all four to match. The optional `--sha256` argument pins an expected executable.
+
+```powershell
+.\QA\Smoke.ps1 -Goal Observe -Difficulty Easy -RosterStep UP -TimeoutSec 300 *> easy.log
+.\QA\Smoke.ps1 -Goal Observe -Difficulty Normal -RosterStep DOWN -TimeoutSec 300 *> normal.log
+.\QA\Smoke.ps1 -Goal Observe -Difficulty Hard -RosterStep LEFT -TimeoutSec 300 *> hard.log
+.\QA\Smoke.ps1 -Goal Observe -Difficulty VeryHard -RosterStep RIGHT -TimeoutSec 300 *> veryhard.log
+python -B QA/VerifyRoster.py easy.log normal.log hard.log veryhard.log
+```
+
+### Private recordings
+
+Use PowerShell 7.4 or newer on Windows with a local FFmpeg supporting libx264. Recording is optional. It captures only the isolated game client and stores a silent 1280×720 MP4 at 30 fps plus frame timestamps inside its QA folder. The private JPEG spool needs additional disk space until encoding succeeds. A frame can repeat between samples. A successful Smoke pass does not guarantee uninterrupted animation. Check the capture before choosing a cut.
+
+```powershell
+$ffmpeg = (Get-Command ffmpeg.exe -CommandType Application).Source
+.\QA\Smoke.ps1 -Goal Observe -Chapter 3 -RankPair 2 -Xiaoyu -WithKeys -Sustained -RecordWith $ffmpeg -RecordSeconds 32 -TimeoutSec 300
+.\QA\Smoke-Moves.ps1 -RecordWith $ffmpeg -TimeoutSec 300
+.\QA\Progression.ps1 -Difficulty Easy -RetryLimit 18 -TimeoutSec 2400 -CaptureFinal -RecordFinalWith $ffmpeg
+```
+
+For labeled clips, use Python with Pillow and the Windows Segoe UI fonts. Each shot names its private QA folder relative to the plan, a start and a duration in seconds. A preview can use one entry. For the full reel supply ten entries in order, all from the same build. The game field is unchanged, with labels above and below it.
+
+```json
+[
+  {
+    "version": 22,
+    "title": "Coordinated flanking",
+    "place": "Mishima Fortress",
+    "caption": "Watch the second soldier cross behind the player.",
+    "shots": [{"source": "QA/your-run-folder", "start": 6, "duration": 10}]
+  }
+]
+```
+
+```powershell
+python -B QA/Highlights.py --ffmpeg $ffmpeg --plan shots.json --only 22
+python -B QA/Highlights.py --ffmpeg $ffmpeg --plan shots.json
+```
+
+Previews go under `Highlights/Previews`. A full export writes individual clips, a chaptered reel and a private `Highlights/index.json` with source paths, frame counts, build and video hashes. The index can serve as a fresh plan. Keep private QA directories and recordings out of version control.
+
 ## Classic 14 through 20
 
 The standalone Windows executable in Play has SHA-256 `51209699AEAF70752908951D039EF22F6709EB30ED84FC215AEDB3F1FD0E9D28`. All nine CTest targets and 118 Python tests passed. The importer rechecked three private headers against Expanded 1.6.0 and the local TU3 install, matching 770 attack powers for 35 fighters. See [gameplay measurements](CLASSIC-20.md) for the side-by-side results, including cases that moved farther from the reference.

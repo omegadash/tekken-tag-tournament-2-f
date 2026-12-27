@@ -17,11 +17,32 @@ struct PlayerControls
     bool nativeVerticalHold = false;
     bool running = false;
 
-    void LeaveAdvance(bool rb)
+    void LeaveAdvance(bool rb, bool carry = false)
     {
         *this = {};
+        // Expanded's second forward tap keeps its run through the first
+        // nine enemy ticks, before the automatic close-range action.
+        entryTicks_ = carry ? 9 : 0;
         // An RB sprint carried across the gate must not unlock the new fight.
         rbHeld_ = holdUsed_ = rb;
+    }
+
+    // Called once per fight tick, after reacquiring a live opponent.
+    // A brake or command permanently hands this approach to native combat.
+    void EnterFight(int horizontal, int depth, bool interrupt, bool clear)
+    {
+        if (horizontal <= 0 || depth || interrupt || !clear || freeMovement) entryTicks_ = 0;
+        running = entryTicks_ != 0;
+        if (running) --entryTicks_;
+    }
+
+    // A hit can interrupt a held sidestep. Consume that gesture without
+    // changing the stick or native wake-up/guard commands. A second input
+    // during recovery must not restart the old step on the first free tick.
+    void InterruptStep()
+    {
+        tapDirection_ = stepDirection_ = depthMotion = 0;
+        released_ = false;
     }
 
     // A combat crouch consumes the first Down. Its release must not
@@ -124,6 +145,7 @@ struct PlayerControls
     }
 
 private:
+    unsigned entryTicks_ = 0;
     uint64_t forwardAt_ = 0;
     bool forwardHeld_ = false, forwardTapped_ = false, doubleRun_ = false;
     bool rbHeld_ = false, holdUsed_ = false, released_ = false;

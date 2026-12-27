@@ -131,6 +131,89 @@ void TestFocus()
     }
 }
 
+void TestRunEntry()
+{
+    using namespace tekken_force;
+    classic::AdvanceStride pace;
+    float along = 0;
+    for (unsigned i=1; i<=51; ++i)
+    {
+        const float delta = pace.Step(i,false);
+        assert(pace.Step(i,false) == delta && pace.frame == i);
+        along += delta;
+        if (i==36 || i==37) assert(along == 1189);
+    }
+    assert(along == 1655);
+    // Expanded's two Right taps have 6 and 85 pressed samples.
+    // Ignore the 6 units of idle pose drift before the second press.
+    pace = {};
+    along = 0;
+    for (unsigned i=1; i<=6; ++i) along += pace.Step(i,false);
+    for (unsigned i=12; i<=30; ++i) along += pace.Step(i,true);
+    assert(along == 1829);
+    Focus f;
+    f.selected = {0,1};
+    Candidates choices{};
+    choices[0] = {1,4685,0,true};
+    PlayerControls c;
+    c.LeaveAdvance(true,true);
+    for (int i=0; i<9; ++i)
+    {
+        c.EnterFight(1,0,false,f.OpenLane(choices));
+        assert(c.running && !c.freeMovement && !f.pinned);
+        along += pace.Step(31+i,true);
+    }
+    assert(std::abs(along-2742.f) < 2.f);
+    // Both GO sprint inputs become an ordinary forward run in combat.
+    // Letting go of the modifier must not cycle the target at the gate.
+    for (bool modifier : {false,true})
+    {
+        PlayerControls carry;
+        carry.SampleAdvance(10,1,false,modifier);
+        if (!modifier)
+        {
+            carry.SampleAdvance(40,0,false);
+            carry.SampleAdvance(90,1,false);
+        }
+        assert(carry.running);
+        carry.LeaveAdvance(modifier,carry.running);
+        assert(carry.Sample(120,false,0,false) == TargetAction::None);
+        carry.EnterFight(1,0,false,true);
+        assert(carry.running && !carry.freeMovement);
+        carry.EnterFight(0,0,false,true);
+        carry.EnterFight(1,0,false,true);
+        assert(!carry.running);
+    }
+    c.EnterFight(1,0,false,true);
+    assert(!c.running);
+    choices[3] = {2,-2130,10};
+    assert(!f.OpenLane(choices));
+    choices[3] = {};
+    choices[0].along = 2999;
+    assert(!f.OpenLane(choices));
+    choices[0].along = 4000;
+    f.pinned = true;
+    assert(!f.OpenLane(choices));
+    for (int i=0; i<4; ++i)
+    {
+        c.LeaveAdvance(false,true);
+        c.EnterFight(i==0 ? 0 : 1,i==1,i==2,i!=3);
+        c.EnterFight(1,0,false,true);
+        assert(!c.running);
+    }
+    for (int depth : {-1,1})
+    {
+        c.Sample(10,false,depth,false);
+        c.Sample(30,false,0,false);
+        c.Sample(50,false,depth,false);
+        assert(c.depthMotion == depth);
+        c.InterruptStep();
+        c.Sample(65,false,depth,false);
+        assert(!c.depthMotion);
+        c.Sample(90,false,0,false);
+    }
+}
+
 void TestSecondaryOverlap()
 {
     using namespace tekken_force;
@@ -175,6 +258,7 @@ int main()
 {
     TestSecondaryOverlap();
     TestFocus();
+    TestRunEntry();
     {
         PlayerControls c;
         c.SampleAdvance(0,1,false,true);

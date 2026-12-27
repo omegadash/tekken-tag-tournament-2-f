@@ -9,10 +9,14 @@ param(
     [ValidateRange(0,20)] [int]$RetryLimit = 6,
     [ValidateCount(0,4)] [string[]]$Completed = @(),
     [switch]$CaptureFinal,
+    [string]$RecordFinalWith,
     [switch]$AllowMixedBuilds
 )
 $ErrorActionPreference = 'Stop'
 $null = Get-Command $Python -CommandType Application
+if ($RecordFinalWith -and $Completed.Count -lt 4) {
+    $RecordFinalWith = (Get-Command $RecordFinalWith -CommandType Application -ErrorAction Stop).Source
+}
 if ($AllowMixedBuilds -and $Completed.Count -ne 4) {
     throw 'Mixed builds are allowed only when auditing four completed runs'
 }
@@ -32,6 +36,11 @@ for ($key = 0; $key -lt 4; ++$key) {
         }
         if ($previous) { $options.ResumeFrom = $previous }
         if ($CaptureFinal -and $key -eq 3) { $options.Capture = $true }
+        if ($RecordFinalWith -and $key -eq 3) {
+            $options.RecordWith = $RecordFinalWith
+            $options.RecordChapter = 4
+            $options.RecordSeconds = 120
+        }
         & "$PSScriptRoot\Smoke.ps1" @options | Tee-Object -Variable runLog
         $started = @($runLog -match '^QA folder ')
         if ($started.Count -ne 1) { throw 'Could not identify the completed QA run' }

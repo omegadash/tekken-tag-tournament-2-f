@@ -14,13 +14,23 @@ constexpr unsigned SoldierGuardLink(int action, bool second, unsigned link, unsi
     return action == 300 && !second && link == 44 && neutral >= 50 ? 50 : link;
 }
 
+// Context that survives the previous motion's return to idle.
+// Only use these options after the controller has won its normal turn.
+struct SoldierOpening
+{
+    bool afterLaunch = false;
+    bool coveringLow = false;
+    bool afterSweep = false;
+};
+
 // Both PS1 slots use Crow's move key 20. Slot two can choose a low
 // kick or uppercut independently of the lead soldier. The staged
 // Fortress pairs at 8192 and 16384 both opened with the long kick.
 constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank,
                           bool second, bool opening, bool dash = false,
                           unsigned chain = 1, int previous = 0,
-                          bool rising = false, bool stationary = false, bool guarded = false)
+                          bool rising = false, bool stationary = false, bool guarded = false,
+                          SoldierOpening context = {})
 {
     if (opening && !second)
     {
@@ -43,6 +53,28 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
     // Rising and crouching variants have their own recovery and reach.
     // The second right kick is only available through the first kick.
     if (previous == 376 && chain > 1) return 3805;
+    // Darkness 2-1: use the jab to test the distance after the opening
+    // launch. It can fall short and hand the next entry to the partner.
+    if (!second && chain == 1 && !rising && !stationary && context.afterLaunch &&
+        chapter == 2 && rank == 1 && range >= 960.f && range <= 1640.f && pick < 5) return 295;
+    // Fortress 3-1: the second Crow breaks off with a retreating kick
+    // after the long mid, kick, jab, kick string. Do not redirect a
+    // counter, guard or short low string into a free launcher.
+    if (second && chapter == 3 && !rank && chain >= 5 && previous == 300 &&
+        !guarded && !stationary && range > 920.f) return 3812;
+    // Fortress 3-18: the lead covers the low entry with a standing
+    // probe, rather than jumping straight through its partner.
+    if (!second && chapter == 3 && !rank && stationary && context.coveringLow &&
+        chain == 1 && range <= 1640.f && !rising) return 296;
+    if (!second && chapter == 3 && !rank && stationary && guarded && chain > 1)
+    {
+        if (previous == 296 && chain == 2 && pick >= 4) return 353;
+        if (previous == 353 && chain == 3) return 3812;
+    }
+    // After the rank-three partner's long sweep the lead can probe
+    // with a quick jab. Reserve a running kick for a genuine run.
+    if (!second && chapter == 3 && rank == 3 && context.afterSweep &&
+        chain == 1 && !stationary && range <= 1320.f && !dash && !rising) return 295;
     // The first Darkness soldier probes an upright guard twice
     // before the mid. Each link still needs its own block and roll.
     if (stationary && guarded && !second && chapter == 2 && rank == 1 && previous == 353 && chain > 1)

@@ -9,7 +9,10 @@ namespace tekken_force::classic::sound {
 // Gameplay posts only edges. The gameplay clock owns the 45-tick delay
 // between Pickup and Chicken, so pausing does not advance that delay.
 inline constexpr unsigned resetBit = 1u << 7, advanceBit = 1u << 8, clearBit = 1u << 9;
+inline constexpr unsigned koBit = 1u << 10, tallyBit = 1u << 11;
 inline std::atomic<unsigned> pending{0};
+inline void Knockout() { pending.fetch_or(koBit, std::memory_order_relaxed); }
+inline void Tally() { pending.fetch_or(tallyBit, std::memory_order_relaxed); }
 inline void Reset() { pending.store(resetBit, std::memory_order_relaxed); }
 inline void Advance() { pending.fetch_or(advanceBit, std::memory_order_relaxed); }
 inline void Clear() { pending.fetch_or(clearBit, std::memory_order_relaxed); }
@@ -69,6 +72,30 @@ class Mixer
         }
     } transition;
 
+    // Separate noise-only transients leave native impacts and voices
+    // running. A narrow wooden catch for the counter, then a lighter
+    // mechanical click for each of the three result columns.
+    struct Counter
+    {
+        unsigned age = 0, length = 0;
+        std::uint32_t seed = 0xc5917a8du;
+        float body = 0;
+        float Next()
+        {
+            if (age == length) return 0;
+            const bool click = length == 1680;
+            seed = seed*1664525u + 1013904223u;
+            const float white = float(seed >> 8) / 8388608.f - 1.f;
+            body += (white-body)*(click ? .56f : .135f);
+            const float ramp = std::min(age/24.f,1.f);
+            const float tail = float(length-1-age)/length;
+            const float tap = std::max(0.f,1.f-age/390.f);
+            const float value = click ? .114f*(white-body) : .27f*body + .063f*tap*(white-body);
+            ++age;
+            return value*ramp*tail*tail;
+        }
+    } counter;
+
     // As in 800753BC the announcer calls share a voice. A new digit
     // interrupts an earlier call. The pickup effect has its own channel.
     Voice effect, announcer;
@@ -78,7 +105,9 @@ public:
     {
         if (driver != 0x41550000u || channels < 2 || frames == 0) return false;
         const unsigned mask = pending.exchange(0, std::memory_order_relaxed);
-        if (mask & resetBit) { effect = {}; announcer = {}; transition = {}; }
+        if (mask & resetBit) { effect = {}; announcer = {}; transition = {}; counter = {}; }
+        if (mask & koBit) counter = {0,4560}; // 95 ms
+        else if (mask & tallyBit) counter = {0,1680}; // 35 ms
         if (mask & clearBit) transition = {Transition::Thud};
         else if (mask & advanceBit) transition = {Transition::Swish};
         if (mask & 1) effect = {&clips[0]};
@@ -87,8 +116,9 @@ public:
         bool audible = false;
         for (std::size_t i = 0; i < frames; ++i, output += channels)
         {
-            if (!effect.clip && !announcer.clip && transition.kind == Transition::Silent) break;
-            const float sample = effect.Next() + announcer.Next() + transition.Next();
+            if (!effect.clip && !announcer.clip && transition.kind == Transition::Silent &&
+                counter.age == counter.length) break;
+            const float sample = effect.Next() + announcer.Next() + transition.Next() + counter.Next();
             if (!sample) continue;
             audible = true;
             output[0] = std::clamp(output[0] + sample, -1.f, 1.f);

@@ -1,5 +1,11 @@
 # How the port works
 
+[Classic 21 through 30](CLASSIC-30.md) documents the changes in sustained attacks, paired movement, strike checks, command sequences, gate encounters, player movement, soldier rendering, camera, stage effects, HUD and validation.
+
+- Keep actual movement and weapon reach separate from display adjustments. The lateral gait chooses a validated Combot walk. The underlying path determines displacement. The sleeve transform is scoped to the model draw on live soldiers. It compensates at the next joint and restores the local rows after drawing. A different parent chain or invalid matrix skips the adjustment.
+- `QA/Smoke.ps1` can record the game window of its own QA process. It verifies window ownership and dimensions on each frame, stores frame times and sends a private MJPEG file to a local FFmpeg executable. Capture ends before game shutdown. The encoder may finish later. No microphone or desktop recording is used.
+- `QA/Highlights.py` exports labeled clips and a chaptered reel. The JSON shot list identifies private Smoke folders. The renderer checks for long sample gaps, pins the executable across all clips and decodes the outputs before publishing them in the local Highlights folder. Keep the reel, source files and manifest out of Git.
+
 [Classic 14 through 20](CLASSIC-20.md) compares all nine soldier openings and five gate fights. It covers guard and launch travel, the backward walk, target selection, camera framing, stage illustrations and transition sounds. See [verification](VERIFICATION.md) for the roster matrix and earned campaign.
 
 [Classic 8 through 13](CLASSIC-13.md) covers the follow-up on partner spacing, guarded links, recovery, gate bosses, the Doctor, locked steps and the key route. See [VERIFICATION.md](VERIFICATION.md) for test coverage.

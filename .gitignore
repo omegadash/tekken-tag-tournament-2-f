@@ -135,6 +135,7 @@ server/ttt2-server
 !/CLASSIC-7.md
 !/CLASSIC-13.md
 !/CLASSIC-20.md
+!/CLASSIC-30.md
 !/VERIFICATION.md
 !/Notices/
 /Notices/*
@@ -143,6 +144,10 @@ server/ttt2-server
 !/QA/
 /QA/*
 !/QA/Smoke.ps1
+!/QA/ForceWindowRecorder.cs
+!/QA/Highlights.py
+!/QA/VerifyRoster.py
+/Highlights/
 !/QA/Verify.py
 !/QA/Compare.py
 !/QA/Smoke-Moves.ps1

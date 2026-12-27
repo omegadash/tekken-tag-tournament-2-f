@@ -4,17 +4,67 @@
 
 namespace tekken_force::classic {
 
-// The two 304 kicks in Badlands and the opening 641 in Fortress
-// struck region 2. TU3 reported regions 8 and 9 on the opening palm.
-// Later palms hit several regions. Keep those, counters, blocks and
-// airborne hits exactly as reported by the live character.
+// Restrict region translations to the observed native move, power
+// and clean standing contact. Preserve blocks, counters and air hits.
 constexpr unsigned GateRegion(unsigned region, unsigned chapter, unsigned fighter, unsigned attacks,
-                              std::string_view move, int raw, unsigned flags)
+                              std::string_view move, int raw, unsigned flags, bool palmReset = false)
 {
-    if ((region != 8 && region != 9) || flags != 0x80400000u || !attacks) return region;
-    if (region == 8 && chapter == 1 && fighter == 11 && move == "Km_lk00F" && raw == 30) return 2;
-    if (chapter == 3 && fighter == 13 && attacks == 1 && move == "He_Gosyouha" && raw == 25) return 2;
+    if (flags != 0x80400000u || !attacks) return region;
+    // Lei's high kick following the floor sequence contacted region 8.
+    if (chapter == 0 && fighter == 2 && attacks > 1 && move == "Re_lk00F" && raw == 30 && region == 9)
+        return 8;
+    if (chapter == 1 && fighter == 11)
+    {
+        // Two 304 kicks, crouching 366 and the later low 338.
+        if (region == 8 && move == "Km_lk00F" && raw == 30) return 2;
+        if (region == 12 && move == "Km_t_slpX" && raw == 5) return 9;
+        if (region == 0 && move == "Km_t_slk" && raw == 12) return 5;
+    }
+    // Jin's advancing 357 met region 3, just below the native 4.
+    if (chapter == 2 && fighter == 9 && move == "Jz_t_slpF" && raw == 10 && region == 4) return 3;
+    if (chapter == 3 && fighter == 13 && move == "He_Gosyouha" && raw == 25)
+    {
+        // 641 opens against region 2. The palm following the first
+        // approach feint and the one after a block both struck 9.
+        if (attacks == 1 && (region == 8 || region == 9)) return 2;
+        if (palmReset && attacks > 1 && region == 8) return 9;
+    }
     return region;
+}
+
+constexpr bool ResetPalm(unsigned previous, float launchRange, bool landed, bool blocked)
+{
+    return previous == 0xc000 && ((landed && launchRange > 1536.f) || blocked);
+}
+
+// TU3 does not share the stance and throw transitions of the gate
+// opponents. Reserve their preparation before the native damaging
+// move. A turn, interruption or loss of range invalidates the input.
+constexpr unsigned GateSetup(unsigned chapter, unsigned fighter, unsigned count,
+                             unsigned previous, bool landed, float launchRange)
+{
+    // Lei rolls to the floor and rises into his low attack (107 ticks).
+    if (chapter == 0 && fighter == 2 && count == 1 && previous == 0x8000 && landed) return 107;
+    // Jin's 370 -> 352 has a non-damaging catch before 398. The
+    // crouching substitute already supplies ten ticks of startup.
+    if (chapter == 2 && fighter == 9 && !count) return 34;
+    // A clean return from 641 includes a short approach feint.
+    // Allow more time to settle after the long-reach opener.
+    if (chapter == 3 && fighter == 13 && previous == 0xc000 && landed)
+        return launchRange > 1536.f ? 37 : 29;
+    return 0;
+}
+
+// The first successful grab runs through 398 and 394 before the
+// next 45-frame stance. A blocked or missed punch has no grab hold.
+constexpr bool JinRecovery(unsigned chapter, unsigned fighter, unsigned count,
+                           unsigned command, bool landed, unsigned age)
+{
+    if (chapter != 2 || fighter != 9 || !landed) return false;
+    // 398 (88 frames), 394 (25), then the 45-frame stance before 357.
+    if (count == 1 && command == 0xc006) return age < 88 + 25 + 45;
+    // After 357 the second grab setup again precedes its damaging jab.
+    return count == 2 && command == 0x400a && age < 49 + 34;
 }
 
 // These gate starters entered their native animations as soon as
@@ -28,12 +78,17 @@ constexpr bool GateStarter(unsigned chapter, unsigned fighter, unsigned attacks)
 // Once a close gate duel has started, a native body can prevent
 // the last aligning step. Permit a turn after ten blocked attempts.
 // Recheck the normal close flank, life, generation and side at input.
+constexpr bool GateFlank(unsigned chapter, unsigned attacks, unsigned fighter)
+{
+    // Jin and Lei can remain outside the 180-unit approach corridor
+    // after their low attacks even when the private wait has elapsed.
+    return chapter == 4 || (attacks && (chapter == 3 || (chapter == 2 && fighter == 9) ||
+                                        (chapter == 0 && fighter == 2 && attacks >= 2)));
+}
+
 constexpr bool GateTurn(unsigned chapter, unsigned attacks, unsigned blocked, unsigned fighter = 0)
 {
-    // Jin can also remain blocked at a lateral offset of about 195,
-    // just outside the 180-unit approach corridor, even with a ready CPU.
-    return chapter == 4 || (attacks && blocked >= 10 &&
-        (chapter == 3 || (chapter == 2 && fighter == 9)));
+    return (chapter == 4 || blocked >= 10) && GateFlank(chapter,attacks,fighter);
 }
 
 // In Badlands the bear links its short crouching punch into 304 in
@@ -72,7 +127,12 @@ constexpr unsigned GateCommand(unsigned chapter, unsigned fighter, unsigned coun
     // The Darkness pair of crouching attacks ends in a 13-frame
     // forward low punch. TU3's neutral 1+2 starts a separate string.
     if (chapter == 2 && fighter == 9 && previous == 0xc006)
-        return count == 1 ? 0x400a : 0x4002;
+    {
+        if (count == 1) return 0x400a;
+        // A point-blank d+1 becomes a heavy standing body punch in
+        // TU3. The rear crouching jab keeps the short 398/440 exchange.
+        return range <= 820.f ? 0x4006 : 0x4002;
+    }
     // Heihachi returns to 641 repeatedly after the movement feints.
     // Replace the short poke at close range. Other draws stay live.
     if (chapter == 3 && fighter == 13 && previous == 0xc000 && choice == 0x400a)

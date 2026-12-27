@@ -143,6 +143,10 @@ constexpr unsigned OpeningWait(unsigned draw, unsigned chapter, int rank, bool s
 {
     if (chapter == 3 && !second && !strikes && rank >= 2 && action == 3812)
         return (draw + 4u - unsigned(rank)) & 3u;
+    // In 3-1 the second crouching punch reloads the lead's private
+    // wait to 60. The following jab keeps that wait through the handoff.
+    if (chapter == 3 && !rank && !second && !stationary && strikes == 3 && action == 353)
+        return draw ^ 2u;
     if (chapter == 3 && !rank && stationary &&
         ((!second && strikes < 2 && (action == 296 || action == 3812)) ||
          (second && !strikes && action == 355)))
@@ -223,12 +227,21 @@ struct StrikeLine
         // the standing guard. The native kick can reach past that gap.
         const float end = action == 295 ? 1384.f : action == 296 ? 1360.f :
                           action == 3812 ? 1450.f : 0.f;
-        return end && (range > end || forward <= 0.f || std::abs(across) > 760.f);
+        // A crouching probe and the front kick share the narrow
+        // forward corridor. Do not cap their radial reach. A lateral
+        // miss must be clear in both the root and the last swept pose.
+        const bool straight = action == 300 || action == 353 || action == 354;
+        return (end && range > end) ||
+               ((end || straight) && (forward <= 0.f || std::abs(across) > 760.f));
     }
 };
 
-inline bool MissedLine(int action, StrikeLine root, StrikeLine swept)
+inline bool MissedLine(int action, StrikeLine root, StrikeLine swept, bool riseProbe = false)
 {
+    // A standing probe after the first Darkness launch starts outside
+    // jab range. The substitute clip extends the shoulder by ~440.
+    // Keep a real step-in or a close pass across the swept pose legal.
+    if (riseProbe && action == 295 && root.range > 1384.f && swept.range > 1080.f) return true;
     return root.Outside(action) && swept.Outside(action);
 }
 
@@ -300,6 +313,40 @@ constexpr float OutsideGap(int rank, const CpuClock& cpu)
     return rank == 3 && (cpu.delay > 18 || cpu.partnerDelay > 20) ? 1500.f : 1130.f;
 }
 
+// The rank-two Fortress support crosses behind the player during the
+// lead's return. A short sidestep out of the attack line can reverse
+// this pass just before a partner hold preserves that direction.
+struct OutsidePass
+{
+    float x = 0.f, z = 0.f;
+    bool active = false;
+
+    // A held direction cannot turn. Brake when it would increase
+    // the remaining distance, including a last step past the lane.
+    constexpr bool Carry(float dx, float dz) const
+    {
+        return active && 2.f*(dx*x + dz*z) > dx*dx + dz*dz;
+    }
+};
+
+inline OutsidePass PassBehind(float x, float z, float leadX, float playerDepth, float limit,
+                              float previousX = 0.f)
+{
+    // Use the live bodies, even between turns when a cached support
+    // destination can be on the wrong side of the player.
+    if (std::abs(leadX) < 450.f || std::hypot(x,z) > 2700.f) return {};
+    // Finish the existing stride past the centre line. Stopping one
+    // step beyond it lets the next recoil put both enemies back together.
+    const bool crossed = x*leadX < 0.f;
+    if (crossed && (x*previousX <= 0.f || std::abs(x) >= 1130.f)) return {};
+    float lane = std::copysign(1150.f,z);
+    if (std::abs(playerDepth+lane) > limit) lane = -lane;
+    // Establish clearance before moving through the player's column.
+    const float goal = crossed || z*std::copysign(1.f,lane) >= 580.f ? -std::copysign(1130.f,leadX) :
+        std::copysign(std::min(std::abs(x),820.f),leadX);
+    return {goal-x,lane-z,true};
+}
+
 // In the later Fortress fights the lead gives the partner room to
 // finish. Stop backing up before the re-entry window. The normal
 // approach, reaction and attack clocks still decide when to strike.
@@ -359,6 +406,15 @@ constexpr float SoloBackstep(int action, float start, unsigned age)
 {
     if (action != 3812 || !age || age > 29 || start <= 0.f) return 0.f;
     return std::clamp((1100.f-start)/3.f,0.f,30.5f);
+}
+
+// The retreating end of a long support string starts farther out in
+// the Fortress recording. Make room during startup instead of warping
+// either actor or suppressing the strike when the player keeps up.
+constexpr float BreakOff(int action, unsigned chain, float start, unsigned age)
+{
+    if (action != 3812 || chain < 5 || !age || age > 22 || start <= 0.f) return 0.f;
+    return std::clamp((1525.f-start)/15.f,0.f,34.f);
 }
 
 // A low poke from the outside lane leaves a gap. The second

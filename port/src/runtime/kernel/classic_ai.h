@@ -226,6 +226,16 @@ constexpr float SupportSpeed(float range, float nearStep)
     return nearStep;
 }
 
+// Darkness 2-1: the opening kick launches the walker. The lead
+// brakes outside jab range and the partner closes on a separate line
+// before the get-up, even though its private attack wait is still live.
+constexpr bool LaunchPursuit(unsigned chapter, int rank, int action, unsigned attacks,
+                              bool stationary, bool landed, uint64_t age)
+{
+    return chapter == 2 && rank == 1 && action == 300 && attacks == 1 &&
+           !stationary && landed && age <= 135;
+}
+
 // Return a target offset from the player's depth. Two soldiers entering
 // the same lane separate across depth (moves 137/138, then 285/286).
 // Preserve opposite-side approaches and leave a clear path for the lead.

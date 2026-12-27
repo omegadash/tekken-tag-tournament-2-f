@@ -24,7 +24,7 @@ struct Camera { bool ready = true; } g_camera;
 struct Controller
 {
     int classicAttack = 0;
-    bool guardedKick = false;
+    bool guardedKick = false, palmBlocked = false, palmReset = false;
     unsigned attacks = 0, chain = 0;
     tekken_force::classic::SoldierSwing swing{};
 };
@@ -143,6 +143,17 @@ int main()
     static_assert(DamageRegion(9,56,3659,"Bv_kamikaze",25,Contact::guarded) == 9);
     static_assert(DamageRegion(10,56,3659,"Bv_kamikaze",25,0) == 10);
     constexpr uint32_t clean = 0x80400000;
+    static_assert(SoldierRegion(9,98,295,"Kz_lp00",7,clean,3,2,true,1,1)==8);
+    static_assert(SoldierRegion(9,7,295,"Kz_lp00",7,clean,3,2,true,1,1)==9);
+    static_assert(SoldierRegion(8,98,353,"Pl_t_slpF",13,clean,1,0,false,1,1)==3);
+    static_assert(SoldierRegion(8,98,353,"Pl_t_slpF",13,clean,3,3,false,5,2)==3);
+    static_assert(SoldierRegion(4,98,296,"Va_t_srpF",16,clean,1,0,false,2,2)==8);
+    static_assert(SoldierRegion(4,98,296,"Va_t_srpF",16,clean,1,0,false,2,1)==4);
+    static_assert(SoldierRegion(12,99,296,"Va_t_srpF",16,clean,3,0,true,1,1)==8);
+    static_assert(SoldierRegion(12,99,3808,"Va_t_slk00B",10,clean,3,3,true,1,1)==5);
+    static_assert(SoldierRegion(12,99,3808,"Va_t_slk00B",10,clean,3,3,false,1,1)==12);
+    for (auto extra : {Contact::guarded, Contact::chip, Contact::counter, Contact::airborne})
+        assert(SoldierRegion(8,98,353,"Pl_t_slpF",13,clean|extra,1,0,false,1,1)==8);
     static_assert(DamageRegion(7,99,301,"Aa_rk00F",14,clean) == 3);
     static_assert(DamageRegion(7,98,301,"Aa_rk00F",16,clean) == 7);
     static_assert(DamageRegion(7,7,301,"Aa_rk00F",14,clean) == 7);

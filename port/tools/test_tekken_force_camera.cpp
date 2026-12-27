@@ -196,6 +196,27 @@ static void TestClassicCamera()
         checkPair(15194,{2260*sign,1100,1904},{3403*sign,1100,1911});
     }
 
+    // Backstreets, right edge. The supporting body was 1,520 units
+    // from the player and 1,307 closer to the camera. Its projection
+    // must still influence the framing when another soldier has the turn.
+    arena.camera.pitch = Track::initialPitch;
+    for (float sign : {-1.f,1.f})
+    {
+        const Track::Point player{3011*sign,1100,-947};
+        const Track::Point owner{2130*sign,1100,-320};
+        const Track::Point wing{3786*sign,1100,360};
+        auto pose = arena.camera.View(0,{},1,0,8256.f,projectionY);
+        Framing pair, group;
+        auto single = pose;
+        pair.Apply(single,player,projectionX,projectionY,&owner);
+        group.Apply(pose,player,projectionX,projectionY,&owner,&wing);
+        assert((group.across-pair.across)*sign > 0 && std::abs(group.across) <= .035f);
+        // Do not snap home when a death or departure releases the offset.
+        assert(std::abs(Framing::Follow(.4f*sign,0,-.94f,.94f)-.365f*sign)<.0001f);
+        assert(Framing::Pair(0,0,1.1f*sign,1,-.94f,.94f,-1.3f*sign,1) ==
+               Framing::Pair(0,0,1.1f*sign,1,-.94f,.94f));
+    }
+
     // The pitch takes several ticks to settle after a sudden fall. These
     // are the actual Badlands and Darkness positions relative to scroll.
     arena.chapter = 1;
@@ -409,7 +430,45 @@ int main()
     assert(moved.ArrowShift() == 10);
     moved.advanceTick = 40;
     assert(moved.ArrowShift() == 0);
+    auto& sky = moved.scenery;
+    assert(!sky.left && !sky.right);
+    sky.Begin(120,1310);
+    sky.Protect(.5f,false);
+    assert(sky.left == .19f && sky.right == .19f && sky.seconds == 2 && sky.scroll == 1310);
+    sky.Protect(.30f,false);
+    assert(sky.left > .11f && sky.left < .13f);
+    sky.Protect(.77f,true);
+    assert(!sky.right);
+    sky.Protect(-.03f,true);
+    assert(!sky.left && !sky.right);
+    moved.rewardTicks = 45;
+    moved.resultTicks = 15;
     assert(moved.SameArtwork(StageHud{}));
+    assert(moved.RewardFraction() == 1 && moved.AwardFraction(0) == .5f);
+    for (unsigned i=0; i<=135; ++i)
+    {
+        moved.resultTicks = i;
+        unsigned complete = 0;
+        for (unsigned column=0; column<3; ++column)
+        {
+            const float fraction = moved.AwardFraction(column);
+            assert(fraction >= 0 && fraction <= 1);
+            if (fraction == 1) ++complete;
+        }
+        assert(complete == StageHud::ResultStep(i));
+    }
+    soldiers.frames = tekken_force::Stage::maxFrames;
+    soldiers.timeFlash = 45;
+    soldiers.timeGain = 2;
+    const auto capped = StageHud::From(soldiers,0,"");
+    assert(capped.clockFull && capped.RewardFraction() == 1);
+    soldiers.frames -= 8;
+    soldiers.timeFlash -= 8;
+    auto delayed = StageHud::From(soldiers,0,"");
+    assert(delayed.clockFull && delayed.SameArtwork(capped));
+    soldiers.timeFlash = 0;
+    delayed = StageHud::From(soldiers,0,"");
+    assert(!delayed.clockFull && !delayed.timeGain && !delayed.RewardFraction());
     {
         bool armed = false;
         using tekken_force::FreshContinue;

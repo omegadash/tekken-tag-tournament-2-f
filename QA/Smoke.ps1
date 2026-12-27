@@ -19,9 +19,23 @@ param(
     [ValidateSet(2,3)] [int]$RankPair,
     [ValidateSet('RIGHT','LEFT','NEUTRAL','UP','DOWN')] [string]$ObserveInput = 'RIGHT',
     [ValidateRange(0,4)] [int]$Chapter = 0,
-    [switch]$Capture
+    [switch]$Capture,
+    [string]$RecordWith,
+    [ValidateRange(1,1800)] [int]$RecordSeconds = 45,
+    [ValidateRange(0,4)] [int]$RecordChapter = 0
 )
 $ErrorActionPreference = 'Stop'
+$recorder = $null
+if ($RecordWith) {
+    $RecordWith = (Get-Command $RecordWith -CommandType Application -ErrorAction Stop).Source
+    if (!('ForceWindowRecorder' -as [type])) {
+        $refs = @((Get-ChildItem "$PSHOME\ref\*.dll").FullName)
+        $refs += @(Get-ChildItem $PSHOME -File -Filter 'System.Private.Windows.*.dll' | ForEach-Object FullName)
+        $refs += "$PSHOME\System.Drawing.Common.dll"
+        Add-Type -Path "$PSScriptRoot\ForceWindowRecorder.cs" -ReferencedAssemblies $refs
+    }
+    if (!$PSBoundParameters.ContainsKey('RecordChapter')) { $RecordChapter = $Chapter }
+}
 if ($RosterStep -and ($Xiaoyu -or $Goal -ne 'Observe')) { throw 'RosterStep needs a normal roster Observe start' }
 $menuProbe = $Difficulty -ne 'Normal' -or $RosterStep
 $levelIndex = @{ Easy = 0; Normal = 1; Hard = 2; VeryHard = 3 }[$Difficulty]
@@ -250,6 +264,10 @@ try {
         }
         $r = Read-LatestTick
         if (!$r -or $lastTick -eq $r.tick) { continue }
+        if ($RecordWith -and !$recorder -and $r.chapter -eq $RecordChapter) {
+            $recorder = [ForceWindowRecorder]::new($game,$RecordWith,$dir,$RecordSeconds)
+            Write-Output "Recording chapter $RecordChapter at tick $($r.tick)"
+        }
         $lastTick = $r.tick
         if ($null -eq $firstArena) {
             if ($menuProbe -and !$levelConfirmed) { throw 'Did not confirm requested difficulty' }
@@ -512,14 +530,30 @@ try {
             throw "Expected saved Progress=$progress"
         }
     }
-    Write-Output "PASS $Goal after $([int]$clock.Elapsed.TotalSeconds)s"
+    if ($RecordWith -and !$recorder) { throw "Never reached recording chapter $RecordChapter" }
 } finally {
-    if ($reader) { $reader.Dispose() }
-    if (!$game.HasExited) {
-        try { Save-GameFrame 'end' }
-        finally {
-            $null = $game.CloseMainWindow()
-            if (!$game.WaitForExit(5000)) { $game.Kill() }
+    try {
+        try {
+            if ($recorder) { $recorder.StopCapture() }
+        } finally {
+            if ($reader) { $reader.Dispose() }
+            if (!$game.HasExited) {
+                try { Save-GameFrame 'end' }
+                finally {
+                    $null = $game.CloseMainWindow()
+                    if (!$game.WaitForExit(5000)) { $game.Kill() }
+                }
+            }
+        }
+    } finally {
+        if ($recorder) {
+            try { $recorder.Dispose() }
+            catch {
+                if ($passed) { throw }
+                Write-Warning $_
+            }
         }
     }
 }
+if ($recorder) { Write-Output "Recorded $($recorder.Frames) frames in replay.mp4" }
+Write-Output "PASS $Goal after $([int]$clock.Elapsed.TotalSeconds)s"

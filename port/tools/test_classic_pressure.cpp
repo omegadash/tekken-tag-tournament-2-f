@@ -8,10 +8,37 @@ using namespace tekken_force::classic;
 
 int main()
 {
+    // 3-20: both soldiers on the same side when the lead regains
+    // its turn. Continue around the player instead of backing into it.
+    const auto pass = PassBehind(1391,711,1935,-2000,2300);
+    assert(pass.active && pass.x == -2521 && pass.z == 439);
+    const auto resume = PassBehind(901,648,1643,-1935,2300);
+    assert(resume.x == -2031 && resume.Carry(-76,16));
+    assert(!resume.Carry(76,-16));
+    const auto braking = PassBehind(640,1130,1436,-1878,2300);
+    assert(!braking.Carry(0,78) && braking.Carry(-78,0));
+    assert(!PassBehind(640,1328,1436,-1878,2300).Carry(0,78));
+    const auto mirror = PassBehind(-1391,-711,-1935,2000,2300);
+    assert(mirror.active && mirror.x == -pass.x && mirror.z == -pass.z);
+    const auto close = PassBehind(1002,94,1325,-1872,2300);
+    assert(close.active && close.x == -182 && close.z == 1056);
+    const auto wall = PassBehind(900,220,1100,2000,2300);
+    assert(wall.active && wall.z == -1370 && wall.x == -80);
+    assert(!PassBehind(-300,800,1200,0,2300).active);
+    assert(PassBehind(-22,833,1325,-1872,2300,-74).active);
+    assert(!PassBehind(-22,833,1325,-1872,2300,74).active);
+    assert(!PassBehind(-1130,833,1325,-1872,2300,-74).active);
+    assert(!PassBehind(1800,600,100,0,2300).active);
+    assert(!PassBehind(2710,0,1200,0,2300).active);
     assert(WalkFraction(1039,30) == .5f);
     assert(!WalkFraction(920,30) && WalkFraction(910,-30) == 1.f);
     assert(WalkFraction(1170,30) == 1.f && WalkFraction(900,0) == 1.f);
     static_assert(GuardStep(353,13,1060,79) == -20.f);
+    assert(MissedLine(353,{900,300,848},{880,300,827}));
+    assert(!MissedLine(353,{900,300,848},{880,800,367}));
+    assert(!MissedLine(300,{1490,1490,0},{1400,1400,0}));
+    assert(MissedLine(354,{800,-800,0},{710,-710,0}));
+    assert(!MissedLine(355,{800,-800,0},{710,-710,0}));
     static_assert(GuardStep(296,10,1200,68) == 30.f);
     static_assert(GuardLane(1120,2300) == 1180);
     static_assert(GuardLane(1121,2300) == -1180);
@@ -48,6 +75,12 @@ int main()
     static_assert(OpeningWait(1,3,0,true,0,true,355) == 3);
     static_assert(OpeningWait(1,3,0,true,0,false,355) == 1);
     static_assert(OpeningWait(1,3,2,false,2,false,3812) == 1);
+    static_assert(OpeningWait(3,3,0,false,3,false,353) == 1);
+    static_assert(OpeningWait(3,3,0,false,3,true,353) == 3);
+    static_assert(OpeningWait(3,3,0,true,3,false,353) == 3);
+    static_assert(OpeningWait(3,3,2,false,3,false,353) == 3);
+    static_assert(OpeningWait(3,3,0,false,2,false,353) == 3);
+    static_assert(OpeningWait(3,3,0,false,3,false,295) == 3);
     static_assert(PursueString(3,0,2,0,false,2630) && !PursueString(3,0,1,0,false,2630));
     static_assert(!PursueString(3,0,2,0,true,2630) && !PursueString(3,0,3,8,false,2630));
     static_assert(!PursueString(2,0,2,0,false,2630) && !PursueString(3,2,2,0,false,2630));
@@ -96,6 +129,11 @@ int main()
     assert(!MissedLine(295,{1367,1367,0},{1520,1520,0}));
     assert(!MissedLine(296,{1574,1574,0},{1263,1263,0}));
     assert(MissedLine(296,{1100,-75,1097},{950,250,916}));
+    assert(MissedLine(295,{1584,1584,0},{1141,1141,0},true));
+    assert(!MissedLine(295,{1584,1584,0},{1141,1141,0}));
+    assert(!MissedLine(295,{1584,1584,0},{1040,1040,0},true));
+    static_assert(BreakOff(3812,5,1047,22) > 30 && !BreakOff(3812,5,1047,23));
+    static_assert(!BreakOff(3812,4,1047,7) && !BreakOff(3812,5,1600,9));
     static_assert(StrikeTravel(3812,10,false,false,false,0,710) == -45.f);
     static_assert(StrikeTravel(3812,10,false,false,false,2,2010) == 0.f);
     static_assert(SoloBackstep(3812,710,29) == 30.5f && !SoloBackstep(3812,710,30));

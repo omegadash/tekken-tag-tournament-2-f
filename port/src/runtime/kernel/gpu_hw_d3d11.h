@@ -3034,6 +3034,88 @@ private:
     ComPtr<ID3D11Texture2D> stageTex_;
     ComPtr<ID3D11ShaderResourceView> stageSrv_;
     ComPtr<ID3D11PixelShader> stagePs_;
+    // Two narrow viewports outside the projected fighters. Both use the
+    // simulation clock and world scroll, never presentation frequency.
+    ComPtr<ID3D11PixelShader> sceneryPs_;
+    void DrawForceScenery(const tekken_force::StageHud& hud)
+    {
+        const auto& scene = hud.scenery;
+        if (!hud.wave || hud.loading || (scene.left <= 0 && scene.right <= 0)) return;
+        if (!sceneryPs_)
+            sceneryPs_ = PresentShader(R"(
+                float hashCell(float2 cell) {
+                    float3 p = frac(cell.xyx * float3(.1031,.1137,.0973));
+                    p += dot(p,p.yzx + 33.33);
+                    return frac((p.x+p.y)*p.z);
+                }
+                float4 main(float4 pos : SV_Position) : SV_Target {
+                    float2 uv = (pos.xy-origin)/dstSize;
+                    float d = min(uv.x,1-uv.x);
+                    float fade = (1-smoothstep(0,sharp,d))*saturate(sharp*10);
+                    fade *= smoothstep(.19,.34,uv.y)*(1-smoothstep(.68,.87,uv.y));
+                    float t = srcSize.x;
+                    float2 p = uv * float2(1280,720);
+                    p.x += srcSize.y * .065;
+                    float3 glow;
+                    float mist, fleck;
+                    if (mode == 0) {
+                        // Blue street light through passing rain.
+                        glow = float3(.22,.66,1);
+                        mist = .08+.08*pow(abs(cos(.009*p.x)),6);
+                        p.x += p.y*.16;
+                        p.y -= t*380;
+                        float2 q = p/float2(39,84);
+                        float n = hashCell(floor(q));
+                        float2 drop = frac(q)-float2(.15+.7*n,.5);
+                        fleck = .35*n*(1-smoothstep(.3,1,length(drop*float2(43,6))));
+                    } else {
+                        // Sand drifts horizontally, motes hang in the cave,
+                        // embers rise and shafts of light pass the vents.
+                        float2 drift;
+                        if (mode == 1) {
+                            glow = float3(1,.56,.18);
+                            drift = float2(-85,8);
+                            mist = .16+.055*sin(.032*p.y+.006*p.x+1.4*t);
+                        } else if (mode == 2) {
+                            glow = float3(.55,.34,1);
+                            drift = float2(-7,-9);
+                            mist = .11+.055*sin(.026*p.x+.015*p.y+.7*t);
+                        } else if (mode == 3) {
+                            glow = float3(1,.29,.08);
+                            drift = float2(20,-53);
+                            mist = .075+.08*uv.y;
+                        } else {
+                            glow = float3(.08,.92,.78);
+                            drift = float2(3,-23);
+                            mist = .05+.12*pow(abs(cos(.037*p.x+.006*p.y)),5);
+                        }
+                        float2 q = (p-drift*t)/float2(46,56);
+                        float n = hashCell(floor(q));
+                        float2 dotPos = frac(q)-.5+.32*sin(float2(17*n+t,41*n));
+                        float r = length(dotPos);
+                        fleck = n*(.42*(1-smoothstep(.012,.051,r))
+                                 +.12*(1-smoothstep(0,.22,r)));
+                    }
+                    float alpha = saturate(fade*(mist+fleck));
+                    return float4(lerp(glow,1,2*fleck)*alpha,alpha);
+                })","Force scenery");
+        context_->OMSetBlendState(OverlayBlend(), nullptr, 0xFFFFFFFF);
+        for (bool right : {false,true})
+        {
+            const float extent = right ? scene.right : scene.left;
+            if (extent <= 0) continue;
+            auto vp = pictureArea_;
+            vp.Width *= extent;
+            if (right) vp.TopLeftX += pictureArea_.Width - vp.Width;
+            vp.TopLeftY += pictureArea_.Height*.19f;
+            vp.Height *= .68f;
+            PresentCB cb{scene.seconds,scene.scroll,pictureArea_.Width,pictureArea_.Height,
+                         pictureArea_.TopLeftX,pictureArea_.TopLeftY,extent,uint32_t(hud.chapter)};
+            PostPass(backRtv_.Get(),vp,sceneryPs_.Get(),nullptr,cb);
+        }
+        context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    }
+
     void DrawStageHud()
     {
         namespace art = tekken_force::art;
@@ -3044,6 +3126,7 @@ private:
             hud = tekken_force::currentHud;
         }
         if (!hud.wave && !hud.loading && !hud.marked) return;
+        DrawForceScenery(hud);
         if (hud.loading)
         {
             // Animate at presentation time even while guest model loading stalls.
@@ -3109,7 +3192,20 @@ private:
             PostPass(backRtv_.Get(), vp, stagePs_.Get(), stageSrv_.Get(), cb);
         };
         if (hud.difficultyChoice >= 0 || hud.pauseChoice >= 0) strip(256, 216, 768, 288, 0);
-        else if (hud.loading || hud.phase == Phase::Clear || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);
+        else if (hud.loading || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);
+        else if (hud.phase == Phase::Clear)
+        {
+            // Settle the clear panel over twelve simulation ticks. The
+            // three meters complete exactly as each award is posted.
+            const float t = 1.f - std::min(hud.resultTicks,12u)/12.f;
+            const float y = 253 + 18*t*t;
+            strip(256,y,768,208,80);
+            for (unsigned i=0; i<3; ++i)
+            {
+                const float w = 204*hud.AwardFraction(i);
+                if (w >= 1.f) strip(303.f+235*i,y+105,w,4,20,32);
+            }
+        }
         else
         {
             for (unsigned i=0; i<hud.feet.size(); ++i)
@@ -3142,7 +3238,16 @@ private:
                 for (unsigned i=0; i<hud.ranks.size(); ++i)
                     if (hud.ranks[i] >= 0)
                         strip(i ? 685.f : 391.f,639,192,32,211,float(hud.ranks[i]*192));
-                strip(550, 44, 180, 116, 80, 228);
+                strip(550, 44, 180, 78, 80, 228);
+                if (hud.timeGain)
+                {
+                    // Tie the KO counter to the awarded seconds without
+                    // putting a transient label over the fallen fighter.
+                    const float remaining = hud.RewardFraction();
+                    const float settle = std::max(0.f,remaining*5-4);
+                    strip(550,122-6*settle*settle,180,38,158,228);
+                    strip(843,126,95*remaining,3,20,456);
+                }
                 if (hud.phase == Phase::Advance)
                 {
                     strip(990, 262, 111, 75, 80);

@@ -82,10 +82,26 @@ PPC_FUNC(sub_822E63E8)
         tekken_force::classic::DamageRegion(
             nativeRegion,GRead32(base,source+(action == 3659 ? 84 : 88)),action,
             MoveName(base,GRead32(base,source+280)),raw,flags,advancingChain) : nativeRegion;
-    const auto region = !friendly && source != PlayerFighter(base) && g_stage.Boss() ?
-        tekken_force::classic::GateRegion(mappedRegion, g_stage.chapter, GRead32(base,source+84),
-            g_enemies[tekken_force::Stage::bossSlot].attacks,
-            MoveName(base,GRead32(base,source+280)),raw,flags) : mappedRegion;
+    auto region = mappedRegion;
+    if (!friendly && !g_stage.Boss() && victim == PlayerFighter(base) && action &&
+        (g_attackOwner == 0 || g_attackOwner == 3) && Enemies(base)[g_attackOwner] == source)
+    {
+        const auto& turn = g_enemies[g_attackOwner];
+        if (turn.swing.action == action && turn.swing.move == GRead32(base,source+280))
+            region = tekken_force::classic::SoldierRegion(mappedRegion,GRead32(base,source+88),
+                action,MoveName(base,turn.swing.move),raw,flags,g_stage.chapter,
+                g_stage.actors[g_attackOwner].rank,g_attackOwner == 3,turn.attacks,turn.chain);
+    }
+    if (!friendly && source != PlayerFighter(base) && g_stage.Boss())
+    {
+        auto& boss = g_enemies[tekken_force::Stage::bossSlot];
+        const auto fighter = GRead32(base,source+84);
+        const std::string_view name = MoveName(base,GRead32(base,source+280));
+        if (g_stage.chapter == 3 && fighter == 13 && name == "He_Gosyouha" && raw == 25 &&
+            (flags & tekken_force::classic::Contact::guarded)) boss.palmBlocked = true;
+        region = tekken_force::classic::GateRegion(mappedRegion,g_stage.chapter,fighter,boss.attacks,
+                                                  name,raw,flags,boss.palmReset);
+    }
     const tekken_force::classic::Contact contact{
         ClassicPower(base, source, action, raw), region, flags,
         ClassicPower(base, victim, ClassicAction(base, victim), defendingPower),
