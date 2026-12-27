@@ -1,5 +1,56 @@
 # Verification
 
+## Classic 31 through 40
+
+The cumulative Windows executable has SHA-256 `9A3AA90ED7499C1475ADE30D9B6474FCCF0200EBBFAF1A041F6BC6DDF4C2137A`. All nine CTest targets and 121 Python tests passed. Import verification matched 770 powers across 35 fighters and all three local headers. The [comparison report](CLASSIC-40.md) gives the full table of results, including regressions.
+
+### Independent observations
+
+- Nine Normal Xiaoyu encounters shared 7,250 ticks with the Expanded and Classic 30 captures. There were no horizontal input mismatches, unexplained HP losses or unassigned contacts on those windows. The two stationary checks used neutral input.
+- Across the nine full traces there were 95 incoming contacts, 29 guards and five additional soldier-to-soldier contacts. The five gate traces added 19 incoming contacts. The independent damage calculation using the local US disc agreed on all 119 events. This checks damage at the observed flags and region. It cannot establish that a substitute attack selected the correct region or should have landed.
+- The soldier and gate traces contained 1,068 and 655 protected ticks respectively. There was no protected damage or fresh wake attack. Three soldier commands were continuations of missed strings. The draw logs confirmed four fitted limbs on both slots for each rank.
+- The Backstreets control probe covered 1,824 sprint units, a nine-tick upward step of 701 units, holding away, unlocking, reacquiring a target and a native jab with the same pinned generation. The verifier checks the held direction. It does not require an enemy strike to land. Separate Darkness Up and Down probes moved 713 and 567 units. Jab and forward jab passed.
+- The controlled move probe guarded 305, 376, 3805, 373 and 375. Sweep 364 landed at frame 23 for 18. Jun's X+A stayed paired for 93 ticks and produced one 35-damage event on a 15 HP soldier for 700 points. These probes are separate from ordinary attack choice.
+
+### Campaign and roster
+
+Jun cleared 17 stages on Easy over four consecutive starts. Each run read the previous run's saved settings. All four private executables matched the build hash. The fourth entry into Underground followed three key awards. Both retries were in Badlands. The separate Play profile remained at progress 0 and 72 percent pullback.
+
+| Run | Clears | Retries | Final stage | Score | Life | Saved progress |
+|---:|---:|---:|---|---:|---:|---:|
+| 1 | 4 | 1 | Fortress | 130,280 | 92 | 1 |
+| 2 | 4 | 0 | Fortress | 127,750 | 130 | 2 |
+| 3 | 4 | 0 | Fortress | 116,120 | 63 | 3 |
+| 4 | 5 | 1 | Underground | 147,540 | 94 | 4 |
+
+Across 84,420 trace ticks, 5,999 were protected. There was no protected damage, fresh attack during wake protection or attack lock violation. Nine of 230 starts were continuations. All 1,238 logged hit events matched the independent damage calculation, including 74 guards, 86 counter flags and 57 airborne flags. Categories can overlap.
+
+Both player and attacker torsos projected into view on all 230 attack starts. Player and locked target were together on 47,288 of 49,648 fight ticks. This measures projection and cannot detect an intervening model obscuring the view.
+
+Jun separately cleared Backstreets on Normal at 19,170 points and 78 HP with no retry. The roster verifier checked the following additional openings, including player and boss IDs, menu input, difficulty, model and first-encounter activity. These are short automated probes. Full clears on the other difficulties and human playtesting are still open.
+
+| Difficulty | Roster step | Player ID | Boss ID | Combat ticks | Attack starts |
+|---|---|---:|---:|---:|---:|
+| Easy | Up | 49 | 0 | 462 | 3 |
+| Normal | Down | 41 | 3 | 459 | 3 |
+| Hard | Left | 14 | 15 | 460 | 5 |
+| Very Hard | Right | 53 | 11 | 458 | 6 |
+
+### Repeating the new checks
+
+From PowerShell 7.4 or later, run the following commands from the separate worktree. Supply the local FFmpeg path for video and the QA folder printed by Smoke for replay validation.
+
+```powershell
+.\QA\Smoke.ps1 -Goal Observe -Xiaoyu -WithKeys -Chapter 0 -ControlProbe -TimeoutSec 300 -RecordWith $ffmpeg -RecordSeconds 32
+.\QA\VerifyControls.ps1 -Chapter 0 -Trace (Join-Path $folder 'gameplay.jsonl')
+.\QA\Progression.ps1 -Difficulty Easy -CaptureFinal -RecordFinalWith $ffmpeg -RetryLimit 18 -TimeoutSec 2400
+python -B QA/Highlights.py --plan shots40.json --ffmpeg $ffmpeg --out Highlights/Classic-31-40
+```
+
+Use the plan format in `QA/Highlights.py`. Plans and recordings are private. A full plan must cover 31 to 40 exactly once in order. Use `--only 37` for a preview. Each chapter and the combined MP4 are silent and use only captured game windows with editorial labels. They demonstrate the cumulative build. The separate folder preserves the earlier reel. An isolated Doctor test appears in Classic 36 and the linked route is featured in Classic 40. The earlier Classic 21 preview reproduced its original SHA-256 using the updated cutter.
+
+The reel has 3,313 frames at 30 fps and 10 seekable chapters. The video checks verify decode, source and chapter hashes, duration, chapter offsets and the absence of audio. The freeze and black-frame scans found no gaps at the configured thresholds. A small extra 60 is visible at the left of the stage-clear panel in the captures. The score and chapter progression checks passed.
+
 ## Classic 21 through 30
 
 The cumulative offline executable has SHA-256 `AD318DCDADF16498BB71AEE32204C33ED422F091F1C43FDA9538B13CC4CA29F7`. The build passed all nine CTest targets. All 118 Python tests passed. The importer matched 770 attack powers across 35 fighters and verified the three generated headers against the private Expanded and TU3 installation. The [comparison report](CLASSIC-30.md) separates improvements from regressions.

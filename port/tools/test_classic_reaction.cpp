@@ -5,6 +5,8 @@
 #include <array>
 #include <cassert>
 #include <limits>
+#include <cstdio>
+#include <cstdlib>
 
 using namespace tekken_force::classic;
 
@@ -16,12 +18,25 @@ static_assert(DoctorStep(18) > 29.f && !DoctorStep(19));
 namespace {
 // Host doubles for the same post-contact and end-of-tick path as the game.
 struct PPCContext {};
+void ClassicWalls(float&, float&) {}
 struct FloorPoint { float x, z; };
 struct Body { uint32_t fighter; FloorPoint position; };
 struct Prior { uint32_t fighter; float x, z; };
-struct Stage { int chapter = 0; bool Boss() const { return chapter != 0; } bool Finished() const { return false; } } g_stage;
+struct Stage {
+    int chapter = 0;
+    bool Boss() const { return chapter != 0; }
+    bool Finished() const { return false; }
+    float scroll=0, origin=0;
+    struct Camera { int WallCenter(int, int s) const { return s; } } camera;
+    struct Actor { int rank=0; } actors[4];
+} g_stage;
+struct CameraBasis { bool ready=false; float rightX=1, rightZ=0, centerX=0, centerZ=0; } g_camera;
+struct Controller { bool againstIdle=false; } g_enemies[4];
+int g_attackOwner = -1;
+float FloorDepth(float x, float z) { return z*g_camera.rightX-x*g_camera.rightZ; }
 constexpr unsigned kMaxEnemies = 4, kLife = 96, kPosture = 875, kFirstDownedPosture = 12;
 constexpr uint32_t player = 1024, soldier = 2048;
+constexpr std::array<uint32_t,4> Enemies(uint8_t*) { return {soldier,0,0,0}; }
 constexpr std::array<uint32_t,5> ArenaActors(uint8_t*) { return {player, soldier, 0, 0, 0}; }
 std::array<uint32_t,4096> memory{};
 std::array<Body,5> g_bodyMotion{};
@@ -105,6 +120,31 @@ static void TestMeasuredPush()
     check(Reaction::GuardMid,2,358);
     check(Reaction::LowKick,1,793);
     check(Reaction::LaunchKick,14,2606);
+    assert(BankSlide::Engages(545,-605,-340));
+    assert(!BankSlide::Engages(1400,-605,-340) && !BankSlide::Engages(545,-605,340));
+    assert(!BankSlide::Engages(0,0,0) && !BankSlide::Engages(300,605,-340));
+    float along=0, depth=0;
+    for (unsigned i=1; i<=38; ++i)
+    {
+        const auto v=BankSlide::Step(i);
+        along += v.along;
+        depth += v.depth;
+        if (i==8) assert(std::abs(std::hypot(along,depth)-728.f)<1.f);
+        if (i>32) assert(!v.along && !v.depth);
+    }
+    assert(std::abs(std::hypot(along,depth)-1485.f)<15.f);
+    Recoil poke{100,player,130,0,Reaction::Stationary};
+    poke.soldierAction = 353;
+    poke.lowDrift = true;
+    float drift = 0;
+    for (unsigned i=1; i<=25; ++i) {
+        assert(poke.Advance(100+i,player,121,42,i,0));
+        drift += poke.Distance(i);
+        if (i==8) assert(drift==524);
+        if (i==15) assert(std::abs(drift-604)<.01f);
+    }
+    assert(std::abs(drift-709)<.01f && !poke.Distance(26));
+    assert(!poke.NativeStep(10,5.f));
     check(Reaction::RetreatKick,14,2632,20);
     Recoil r{100,player,130,0,Reaction::GuardMid};
     assert(!r.Advance(101,player,125,42,1,300));

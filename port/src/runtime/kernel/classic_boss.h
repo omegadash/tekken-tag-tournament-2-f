@@ -29,19 +29,48 @@ constexpr unsigned GateRegion(unsigned region, unsigned chapter, unsigned fighte
         if (attacks == 1 && (region == 8 || region == 9)) return 2;
         if (palmReset && attacks > 1 && region == 8) return 9;
     }
+    // On both observed 3659 contacts the dive struck the torso.
+    // A returning TU3 dive sometimes clips the arm instead.
+    if (chapter == 4 && fighter == 56 && region == 12 && raw == 25 && move == "Bv_kamikaze")
+        return 4;
     return region;
 }
 
-constexpr bool ResetPalm(unsigned previous, float launchRange, bool landed, bool blocked)
+// A long native get-up can leave the gameplay roots and the visible
+// fighters on opposite bearings. Only trust paired, close poses at
+// matching distances. Never turn an attack that is already in flight.
+constexpr bool GatePoseFacing(unsigned chapter, unsigned fighter, unsigned command,
+                              float range, float visibleRange, float dot)
 {
-    return previous == 0xc000 && ((landed && launchRange > 1536.f) || blocked);
+    const bool palm = chapter == 3 && fighter == 13 && command == 0xc000;
+    const bool probe = chapter == 4 && fighter == 56 && command == 0x4006;
+    return (palm || probe) && dot < 0.f && range >= 420.f && range <= 1160.f &&
+           visibleRange >= 420.f && visibleRange <= 1160.f &&
+           visibleRange >= range - 90.f && visibleRange <= range + 90.f;
+}
+
+// Neutral 1+2 needs the native root bearing at input. Reversing it
+// first selects the back-turned attack. Once the palm is selected,
+// hold the original pose bearing for its twelve startup frames only.
+constexpr bool PalmStartup(unsigned age, std::string_view move)
+{
+    return age && age <= 12 && move == "He_Gosyouha";
+}
+
+// Expanded's post-rise palm followed a guard and struck region 9.
+// TU3 can stay wake-protected through that guard. Count the same
+// return when a landed palm required a fresh visible bearing.
+constexpr bool ResetPalm(unsigned previous, float launchRange, bool landed, bool blocked,
+                         bool realigned = false)
+{
+    return previous == 0xc000 && ((landed && (launchRange > 1536.f || realigned)) || blocked);
 }
 
 // TU3 does not share the stance and throw transitions of the gate
 // opponents. Reserve their preparation before the native damaging
 // move. A turn, interruption or loss of range invalidates the input.
 constexpr unsigned GateSetup(unsigned chapter, unsigned fighter, unsigned count,
-                             unsigned previous, bool landed, float launchRange)
+                             unsigned previous, bool landed, float launchRange, unsigned elapsed = 0)
 {
     // Lei rolls to the floor and rises into his low attack (107 ticks).
     if (chapter == 0 && fighter == 2 && count == 1 && previous == 0x8000 && landed) return 107;
@@ -51,7 +80,12 @@ constexpr unsigned GateSetup(unsigned chapter, unsigned fighter, unsigned count,
     // A clean return from 641 includes a short approach feint.
     // Allow more time to settle after the long-reach opener.
     if (chapter == 3 && fighter == 13 && previous == 0xc000 && landed)
+    {
+        // Two 45-tick stance windows may have already passed during
+        // a long wake. Keep a short turn instead of another full feint.
+        if (elapsed >= 2*45) return 6;
         return launchRange > 1536.f ? 37 : 29;
+    }
     return 0;
 }
 
@@ -100,6 +134,16 @@ constexpr bool BearLink(unsigned chapter, unsigned fighter, unsigned previous, u
 {
     return chapter == 1 && fighter == 11 && previous == 0x4002 && chain == 1 && landed &&
            range > 0.f && range <= 1300.f && depth >= -180.f && depth <= 180.f && sameSide > 0.f;
+}
+
+// After 357 the pair can settle just outside the 180-unit corridor.
+// Permit a new turn on a shallow angle before the second grab input,
+// retaining the normal chain roll, same side and launch checks.
+constexpr bool JinLink(unsigned chapter, unsigned fighter, unsigned previous, unsigned attacks,
+                       bool landed, float range, float depth, float sameSide)
+{
+    return chapter == 2 && fighter == 9 && previous == 0x400a && attacks == 2 && landed &&
+           range >= 420.f && range <= 820.f && depth >= -240.f && depth <= 240.f && sameSide > 0.f;
 }
 
 // Choose a native command after the previous motion, never a timed

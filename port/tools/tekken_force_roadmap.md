@@ -1,5 +1,11 @@
 # Tekken Force development plan
 
+## Classic 31 through 40 · 27 December 2026
+
+This cumulative pass on `tekken-force-classic` follows Classic 30 at 5c0350a. It covers paired spacing, sustained attacks, banked launches, contact limits, soldier choices, four gates and the Doctor, controls and framing, leg armor, HUD and sound, and integrated replay checks. Each chapter has a local silent highlight from the same build. See [measurements](../../CLASSIC-40.md) and [verification](../../VERIFICATION.md).
+
+The main remaining differences are Darkness timing after the launch, the last few ticks of the wall slide, how often the lead gets too close, and the bosses' late sequences. Repeat trials with different input and spawn timing before tuning around a single result. Preserve the separate offline profile and leave recordings and game files private.
+
 ## Classic 21 through 30 · 27 December 2026
 
 The separate `tekken-force-classic` branch follows Classic 20 at 20a75a6. This cumulative build covers sustained pressure, flanking, strike contacts, guard and attack sequences, all gates and the Doctor, movement and lock, soldier silhouettes and gait, stage effects and camera, score and time feedback, and linked regression runs. Per-version videos are local captures of this build. See [measurements](../../CLASSIC-30.md) and [verification](../../VERIFICATION.md).

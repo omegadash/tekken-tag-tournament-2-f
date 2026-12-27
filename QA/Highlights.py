@@ -3,7 +3,8 @@
 Call with --ffmpeg PATH --plan shots.json --out Highlights. The plan is a JSON
 array of objects with keys version, title, place, caption and shots. Each shot
 has a source folder (relative to the plan), start and duration in seconds.
-Use --only 27 for a preview. A full cut requires one entry per milestone.
+Use --only 27 or --only 37 for a preview. Full reels cover 21-30 or 31-40.
+Use a separate output directory for each reel to preserve its index.
 """
 
 import argparse
@@ -21,7 +22,15 @@ from PIL import Image, ImageDraw, ImageFont
 
 FPS = 30
 WIDTH, HEIGHT = 1280, 864
-FIRST, LAST = 21, 30
+SERIES = (21, 31)
+
+
+def series_start(version):
+    for first in SERIES:
+        if first <= version < first + 10:
+            return first
+    raise ValueError(f"Unsupported Classic number {version}")
+
 INK = "#0d141e"
 GOLD = "#ffbc48"
 WHITE = "#f3f6fb"
@@ -58,9 +67,9 @@ def matte(entry, dest):
     put(118, 36, str(version), 40, INK, 63, "seguibl")
     put(226, 36, entry["title"], 34, WHITE, 643, "segoeuib")
     put(1250, 26, entry["place"].upper(), 19, CYAN, 368, right=True)
-    for i in range(LAST - FIRST + 1):
+    for i in range(10):
         left = 1003 + 25 * i
-        tint = GOLD if i == version - FIRST else "#446175"
+        tint = GOLD if i == version - series_start(version) else "#446175"
         d.rectangle((left, 50, left + 20, 54), fill=tint)
     d.rectangle((0, 74, WIDTH, 75), fill="#30404e")
     d.rectangle((0, 796, WIDTH, 797), fill="#30404e")
@@ -156,17 +165,25 @@ def main():
     cli.add_argument("--plan", type=Path, required=True)
     cli.add_argument("--out", type=Path, default=Path("Highlights"))
     cli.add_argument("--ffmpeg", default="ffmpeg")
-    cli.add_argument("--only", type=int, choices=range(FIRST, LAST + 1))
+    cli.add_argument("--only", type=int, choices=range(SERIES[0], SERIES[-1] + 10))
     args = cli.parse_args()
     exe = shutil.which(args.ffmpeg)
     if not exe:
         cli.error("Provide a local FFmpeg executable with libx264")
     plan = json.loads(args.plan.read_text(encoding="utf-8-sig"))
-    wanted = [args.only] if args.only else list(range(FIRST, LAST + 1))
+    if not plan or not isinstance(plan, list):
+        cli.error("Supply a nonempty JSON array of chapters")
+    first = series_start(args.only or plan[0]["version"])
+    last = first + 9
+    wanted = [args.only] if args.only else list(range(first, last + 1))
     entries = [e for e in plan if not args.only or e["version"] == args.only]
     if [e["version"] for e in entries] != wanted:
         cli.error("Supply each requested chapter once in ascending order")
     out = args.out.resolve()
+    if not args.only and (out / "index.json").is_file():
+        previous = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        if not previous or previous[0]["file"] != f"Classic-{first}.mp4":
+            cli.error("Choose a different --out folder to preserve the existing reel")
     if args.only:
         out = out / "Previews"
     out.mkdir(parents=True, exist_ok=True)
@@ -174,7 +191,7 @@ def main():
         work = Path(tmp)
         index = []
         builds = set()
-        chapters = [";FFMETADATA1", f"title=Classic {FIRST} through {LAST}"]
+        chapters = [";FFMETADATA1", f"title=Classic {first} through {last}"]
         cursor = 0
         for entry in entries:
             item = render(exe, entry, args.plan.parent, work)
@@ -196,7 +213,7 @@ def main():
         if not args.only:
             meta = work / "chapters.txt"
             meta.write_text("\n".join(chapters) + "\n", encoding="utf-8")
-            reel = work / f"Classic-{FIRST}-{LAST}.mp4"
+            reel = work / f"Classic-{first}-{last}.mp4"
             join(exe, work, outputs, reel, meta)
             check(exe, reel, cursor)
             print(reel.name, cursor, "frames", digest(reel), flush=True)

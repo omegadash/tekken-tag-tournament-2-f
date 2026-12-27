@@ -361,7 +361,8 @@ inline void Result(Graphics& g, const StageHud& hud)
         if (ready)
         {
             std::swprintf(value, 64, L"TIME  +%u SEC", hud.timeBonus);
-            Label(g, value, 619, 170, 197, 15, gold);
+            Label(g, hud.seconds == 99 && !hud.timeBonus ? L"MAX TIME" : value,
+                  619, 170, 197, 15, gold);
         }
     }
     else
@@ -492,14 +493,15 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
 
     // Right-hand score and stage panel. The boss row takes the place of the
     // stage heading during a duel. Keep the score visible for the entire run.
-    Plate(g, 6, 5, 366, 34, hud.bossFight ? red : ice);
+    const auto chapterColor = chapterLights[hud.chapter].accent;
+    Plate(g, 6, 5, 366, 34, hud.bossFight ? red : chapterColor);
     if (hud.bossFight)
     {
         Label(g, L"BOSS", 61, 22, 73, 16, red);
         const std::wstring name(hud.boss.begin(), hud.boss.end());
         Label(g, name.empty() ? L"CHALLENGER" : name.c_str(), 230, 22, 235, 16);
     }
-    else Label(g, heading.c_str(), 189, 22, 323, 15, ice);
+    else Label(g, heading.c_str(), 189, 22, 323, 15, chapterColor);
     Plate(g, 15, 37, 116, 29, ice);
     std::swprintf(value, 64, L"K.O.  %02u", hud.defeated);
     Label(g, value, 73, 52, 88, 13, ice);
@@ -523,6 +525,11 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     Label(g,L"CHICKEN!",536,113,212,23,gold,true);
     SolidBrush white(Color(0xffffffff)), progress{Color(gold)};
     g.FillRectangle(&progress, 456, 20, 180, 4);
+    // One segment per remaining second, immediately below the digits.
+    // The render pass crops a single cached strip on each clock tick.
+    SolidBrush recess{Color(0xdf050913)}, warning{Color(red)};
+    g.FillRectangle(&recess,456,65,164,8);
+    for (int i=0;i<10;++i) g.FillRectangle(&warning,458+i*16,57,14,4);
     // One atlas, like the score and GO plates. Moving a marker only
     // changes the destination viewport, never the uploaded texture.
     const Point chevron[] = {{660,20},{681,27},{702,20},{681,44}};
@@ -558,11 +565,14 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
         Plate(g,25,174,154,26,gold);
         Label(g,L"RB + RIGHT   RUN",102,187,128,11,gold);
     }
-    else if (!hud.bossFight)
+    else if (hud.unlocked || !hud.bossFight)
     {
-        Plate(g, 438, 150, 296, 35, hud.movingFight ? gold : ice);
-        Label(g, hud.movingFight ? L"KEEP MOVING RIGHT  >>" : L"DEFEAT THE ENEMIES",
-              586, 167, 249, 14, hud.movingFight ? gold : ice);
+        const auto color = hud.unlocked ? ice : hud.movingFight ? gold : chapterColor;
+        Plate(g, 438, 150, 296, 35, color);
+        Label(g, hud.unlocked ? L"RB   LOCK ON" :
+              hud.movingFight ? L"KEEP MOVING RIGHT  >>" : L"DEFEAT THE ENEMIES",
+              586, 167, 249, 14, color);
+        if (hud.bossFight) return g.GetLastStatus() == Ok;
         SolidBrush track(Color(0xef07111a));
         g.FillRectangle(&track,494,189,184,8);
     }

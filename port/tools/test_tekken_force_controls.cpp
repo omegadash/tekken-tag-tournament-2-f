@@ -144,6 +144,30 @@ void TestRunEntry()
         if (i==36 || i==37) assert(along == 1189);
     }
     assert(along == 1655);
+    PlayerControls walk;
+    walk.LeaveAdvance(false,false,true);
+    for (unsigned i=52;i<=53;++i)
+    {
+        walk.EnterFight(1,0,false,true,17);
+        assert(walk.Steering() && !walk.running);
+        along += pace.Step(i,false);
+        assert(along == (i==52 ? 1687.f : 1714.f));
+    }
+    walk.EnterFight(1,0,false,true,17);
+    assert(!walk.Steering());
+    for (bool rb : {false,true})
+    {
+        walk.LeaveAdvance(rb,true);
+        // Releasing RB after the gate preserves forward momentum for
+        // either gesture. Replacing the target cannot inherit the run.
+        assert(walk.Sample(45,false,0,false)==TargetAction::None);
+        walk.EnterFight(1,0,false,true,17);
+        assert(walk.Steering() && walk.running);
+        walk.EnterFight(1,0,false,true,18);
+        assert(!walk.Steering());
+        walk.EnterFight(1,0,false,true,17);
+        assert(!walk.Steering());
+    }
     // Expanded's two Right taps have 6 and 85 pressed samples.
     // Ignore the 6 units of idle pose drift before the second press.
     pace = {};

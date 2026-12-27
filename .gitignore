@@ -136,6 +136,7 @@ server/ttt2-server
 !/CLASSIC-13.md
 !/CLASSIC-20.md
 !/CLASSIC-30.md
+!/CLASSIC-40.md
 !/VERIFICATION.md
 !/Notices/
 /Notices/*
@@ -147,6 +148,7 @@ server/ttt2-server
 !/QA/ForceWindowRecorder.cs
 !/QA/Highlights.py
 !/QA/VerifyRoster.py
+!/QA/VerifyControls.ps1
 /Highlights/
 !/QA/Verify.py
 !/QA/Compare.py

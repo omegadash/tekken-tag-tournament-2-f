@@ -274,6 +274,15 @@ constexpr bool YieldApproach(unsigned age, unsigned delay, float range, bool ali
     return delay || range >= crowRanges[1] || (age >= 12 && !aligned && partnerInReach);
 }
 
+// Once a late-pair support owns a ready approach it can be walking
+// slower than its target. Accelerate an unproductive walk, leaving
+// the normal facing, reach and attack decision to the next tick.
+constexpr bool PursueFlank(unsigned age, const CpuClock& clock, float reach)
+{
+    return age >= 12 && clock.decision && !clock.delay && clock.partnerDelay < 0 &&
+           clock.separation > reach && clock.separation < crowRanges[1] && clock.closing < 12.f;
+}
+
 constexpr bool CanRealign(unsigned ticks, float range, float depth, float side)
 {
     // Native neutral can publish its origin slightly outside the attack

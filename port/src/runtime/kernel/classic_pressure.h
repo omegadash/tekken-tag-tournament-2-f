@@ -143,6 +143,10 @@ constexpr unsigned OpeningWait(unsigned draw, unsigned chapter, int rank, bool s
 {
     if (chapter == 3 && !second && !strikes && rank >= 2 && action == 3812)
         return (draw + 4u - unsigned(rank)) & 3u;
+    // The opening sweep at 3-21 tick 122 reloads the support's
+    // private wait to 30 on Normal. Leave the lead's lock intact.
+    if (chapter == 3 && second && !strikes && rank == 3 && action == 3808 && !stationary)
+        return draw ^ 3u;
     // In 3-1 the second crouching punch reloads the lead's private
     // wait to 60. The following jab keeps that wait through the handoff.
     if (chapter == 3 && !rank && !second && !stationary && strikes == 3 && action == 353)
@@ -357,11 +361,66 @@ constexpr float LeadSpacing(unsigned chapter, int rank, unsigned delay)
     return chapter == 3 && rank == 2 && delay > 18 ? 1650.f : 0.f;
 }
 
+// In 2-21 the support stays about 2500 away through the lead's
+// fourth strike, then closes on the last part of its private wait.
+// Later, let a waiting soldier clear the close band between turns.
+// Leave first entries and the opening Fortress crossing alone.
+constexpr float ReserveSpacing(unsigned chapter, int rank, bool second, unsigned attacks,
+                               unsigned otherAttacks, bool ownsTurn, const CpuClock& clock)
+{
+    // The 2-1 lead opens space (~1650) after the probing jab.
+    // Give it room for a real run once the partner releases the lane.
+    if (chapter == 2 && rank == 1 && !second && attacks == 2 && otherAttacks <= 1 &&
+        !ownsTurn && clock.delay > 18) return 1490.f;
+    if (chapter == 2 && rank == 3 && second && !attacks && otherAttacks >= 3 && clock.delay > 14)
+        return 2460.f;
+    if (ownsTurn || !attacks || !otherAttacks || (attacks == 1 && otherAttacks == 1) ||
+        (clock.delay <= 18 && clock.partnerDelay <= 20)) return 0.f;
+    if (chapter == 2 && rank == 3) return 1800.f;
+    return chapter == 3 && rank >= 2 ? 1650.f : 0.f;
+}
+
+// Alternate CPU ticks can keep a withdrawal going inside strike
+// range. Brake once clear. Never create a new direction in a hold.
+constexpr bool CarryWithdrawal(float spacing, float range, float projection)
+{
+    return spacing > range && projection < 0.f;
+}
+
 // The second soldier closes during the last part of the shared lock.
 // It must still wait for its decision tick and an expired partner timer.
 constexpr bool PrepareFlank(const CpuClock& clock, bool canAttack)
 {
     return canAttack && clock.partnerHold <= 0 && clock.partnerDelay <= 20 && clock.delay <= 18;
+}
+
+// In 3-21 the sweep has recovered but the lead has not yet jabbed.
+// Let the support keep its outside stride. Accelerating across the
+// player's facing line here turns a forward walk into a guard.
+constexpr bool CoverSweep(unsigned chapter, int rank, unsigned attacks, int previous,
+                           unsigned leadAttacks)
+{
+    return chapter == 3 && rank == 3 && attacks == 1 && previous == 3808 && leadAttacks == 1;
+}
+
+// 2-1: a missed standing probe drains the private timer during
+// recovery (146 at +22 and 77 at +59). Do not unlock its body or
+// allow another strike until the original neutral frame.
+constexpr bool ProbeRecovery(unsigned chapter, int rank, bool second, unsigned attacks,
+                             const SoldierSwing& swing, uint64_t age, bool idle)
+{
+    return chapter == 2 && rank == 1 && !second && attacks == 2 && !idle &&
+           swing.action == 295 && !swing.contact && age > 18 && age > swing.activeEnd;
+}
+
+// The first 2-21 partner mid starts from a run (27) at 1111 units.
+// Accelerate the approach on the last few private decisions.
+// The normal dash, native contact and pressure checks still apply.
+constexpr bool RunIntoMid(unsigned chapter, int rank, unsigned attacks, unsigned leadAttacks,
+                          float range, unsigned delay)
+{
+    return chapter == 2 && rank == 3 && !attacks && leadAttacks >= 4 &&
+           delay <= 8 && range > 1160.f && range <= 1856.f;
 }
 
 inline bool CloseFlank(float along, float depth, float range)

@@ -10,7 +10,10 @@ namespace tekken_force::classic::sound {
 // between Pickup and Chicken, so pausing does not advance that delay.
 inline constexpr unsigned resetBit = 1u << 7, advanceBit = 1u << 8, clearBit = 1u << 9;
 inline constexpr unsigned koBit = 1u << 10, tallyBit = 1u << 11;
+inline constexpr unsigned gateBit = 1u << 12, lostBit = 1u << 13;
 inline std::atomic<unsigned> pending{0};
+inline void Gate() { pending.fetch_or(gateBit, std::memory_order_relaxed); }
+inline void Lost() { pending.fetch_or(lostBit, std::memory_order_relaxed); }
 inline void Knockout() { pending.fetch_or(koBit, std::memory_order_relaxed); }
 inline void Tally() { pending.fetch_or(tallyBit, std::memory_order_relaxed); }
 inline void Reset() { pending.store(resetBit, std::memory_order_relaxed); }
@@ -46,7 +49,7 @@ class Mixer
     // local to this voice, independent of the gameplay random streams.
     struct Transition
     {
-        enum Kind { Silent, Swish, Thud } kind = Silent;
+        enum Kind { Silent, Swish, Thud, Latch, Drop } kind = Silent;
         unsigned age = 0;
         std::uint32_t seed = 0x764b291du;
         float fast = 0, slow = 0;
@@ -54,6 +57,27 @@ class Mixer
         float Next()
         {
             if (kind == Silent) return 0;
+            if (kind == Latch || kind == Drop)
+            {
+                // A gate catches twice, with a faint second contact.
+                // A failed attempt gets one longer, muffled fall. Both
+                // use aperiodic filtered noise and the same reset path.
+                const bool gate = kind == Latch;
+                const unsigned duration = gate ? 10560u : 14400u;
+                const bool second = gate && age >= 4320;
+                const unsigned local = second ? age-4320 : age;
+                const unsigned span = second ? duration-4320 : gate ? 4320 : duration;
+                const float tail = float(span-1-local)/span;
+                const float rise = std::min(1.f,local/(gate ? 40.f : 280.f));
+                seed = seed*1664525u + 1013904223u;
+                const float raw = float(seed >> 8)/8388608.f-1.f;
+                fast += (gate ? .31f : .035f + .1f*tail)*(raw-fast);
+                slow += (gate ? .052f : .023f)*(fast-slow);
+                const float sound = gate ? (fast-slow)*(second ? .13f : .22f)
+                                         : slow*.64f + (fast-slow)*.085f*tail;
+                if (++age == duration) kind = Silent;
+                return sound*rise*tail*tail;
+            }
             const bool impact = kind == Thud;
             const unsigned frames = impact ? 10080u : 6720u; // 210 or 140 ms
             const float attack = std::min(1.f, age / (impact ? 48.f : 1536.f));
@@ -109,6 +133,8 @@ public:
         if (mask & koBit) counter = {0,4560}; // 95 ms
         else if (mask & tallyBit) counter = {0,1680}; // 35 ms
         if (mask & clearBit) transition = {Transition::Thud};
+        else if (mask & lostBit) transition = {Transition::Drop};
+        else if (mask & gateBit) transition = {Transition::Latch};
         else if (mask & advanceBit) transition = {Transition::Swish};
         if (mask & 1) effect = {&clips[0]};
         for (unsigned i = 6; i != 0; --i)

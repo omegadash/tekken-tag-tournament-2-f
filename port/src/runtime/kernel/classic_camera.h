@@ -80,25 +80,36 @@ struct CameraTrack
             return std::abs(offset) < .00001f ? 0.f : offset;
         }
 
+        // An approaching soldier can cross the 2500 unit engagement
+        // boundary in one stride while already outside the safe view.
+        // Open the margin over the last eight running strides. A distant
+        // spawn, even if selected, must never pull the camera away.
+        static float ApproachWeight(float range)
+        {
+            const float t = std::clamp((3300.f-range)/800.f,0.f,1.f);
+            return t*t*(3-2*t);
+        }
+
         // A melee opponent near the foreground can fall outside the
         // image even when the player's projection is well inside it.
         // Convert the second torso's safe interval to the player's
         // depth. Give the player priority if the intervals cannot fit.
         static float Pair(float prior, float player, float other, float ratio, float lo, float hi,
-                          float flank = 0, float flankRatio = 0)
+                          float flank = 0, float flankRatio = 0,
+                          float weight = 1, float flankWeight = 1)
         {
-            float minimum = (other - hi + .04f)*ratio;
-            float maximum = (other - lo - .04f)*ratio;
+            const float minimum = (other - hi + .04f)*ratio;
+            const float maximum = (other - lo - .04f)*ratio;
+            const float solo = player - std::clamp(player,lo+.04f,hi-.04f);
+            float goal = solo + weight*(std::clamp(solo,minimum,maximum)-solo);
             // Admit a second opponent only within the shared safe area.
             // If all three cannot fit, retain the player and primary threat.
             if (flankRatio > 0)
             {
                 const float a = std::max(minimum,(flank-hi+.04f)*flankRatio);
                 const float b = std::min(maximum,(flank-lo-.04f)*flankRatio);
-                if (a <= b) { minimum = a; maximum = b; }
+                if (a <= b) goal += flankWeight*(std::clamp(goal,a,b)-goal);
             }
-            const float solo = player - std::clamp(player,lo+.04f,hi-.04f);
-            const float goal = std::clamp(solo,minimum,maximum);
             // A change of attack owner must not snap the view.
             const float next = prior + std::clamp((goal-prior)*.2f,-.035f,.035f);
             return std::clamp(next,player-hi,player-lo);
@@ -106,7 +117,8 @@ struct CameraTrack
 
         // Called once per tick on a fresh script pose, never at publication.
         void Apply(Pose& pose, const Point& torso, float projectionX, float projectionY,
-                   const Point* opponent = nullptr, const Point* flank = nullptr)
+                   const Point* opponent = nullptr, const Point* flank = nullptr,
+                   float weight = 1, float flankWeight = 1)
         {
             const auto& u = pose.up;
             Point f{}, delta{};
@@ -138,9 +150,9 @@ struct CameraTrack
                 const float third = flank ? dot(f) : 0;
                 const float ratio = third > 100 ? third/depth : 0;
                 across = Pair(across,x,ox,second/depth,-.94f,.94f,
-                    ratio ? dot(right)*projectionX/third : 0.f,ratio);
+                    ratio ? dot(right)*projectionX/third : 0.f,ratio,weight,flankWeight);
                 vertical = Pair(vertical,y,oy,second/depth,-.79f,.73f,
-                    ratio ? dot(u)*projectionY/third : 0.f,ratio);
+                    ratio ? dot(u)*projectionY/third : 0.f,ratio,weight,flankWeight);
             }
             else
             {

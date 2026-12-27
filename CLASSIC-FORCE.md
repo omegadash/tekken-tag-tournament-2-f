@@ -18,6 +18,8 @@ Double-click **[Play-Classic-Force.cmd](Play-Classic-Force.cmd)**. At the title 
 
 This is a separate offline Windows build. It uses the local TTT2 game files in `C:\Codex\M12-New-PC\Game`. If that folder is moved, set `TTT2_GAME_DIR` to the new Game directory. Use the launcher so the executable gets the correct offline mode, settings and private profile.
 
+[Classic 31 through 40](CLASSIC-40.md) revises paired approaches, retreating kicks, wall reactions and the gate duels. Watch for the new leg armor on each rank, an earlier camera adjustment for approaching enemies and the ten-second countdown strip. When the HUD offers **RB LOCK ON**, tap RB to reacquire a target. Movement now carries the first walking steps across the GO boundary too.
+
 [Classic 21 through 30](CLASSIC-30.md) adds new attack choices and flanking behavior, revised contact and gate timing, rank-specific sleeve shapes, sideways walking, three-fighter camera adjustments, stage effects, KO time feedback and a staged result tally. The local build uses the original TTT2 rig and arenas. The move-by-move comparisons explain the remaining differences.
 
 A sprint can continue for up to nine ticks into a clear encounter while Right is held. Let go of Right to stop it immediately. Once combat begins, RB controls targeting. Releasing the sprint modifier at the boundary will not cycle targets. See [Verification](VERIFICATION.md) for private gameplay recording.

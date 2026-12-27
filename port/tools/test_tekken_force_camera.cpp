@@ -196,6 +196,23 @@ static void TestClassicCamera()
         checkPair(15194,{2260*sign,1100,1904},{3403*sign,1100,1911});
     }
 
+    // Smooth the transition to full melee framing on both sides.
+    assert(Framing::ApproachWeight(5000)==0 && Framing::ApproachWeight(3300)==0);
+    assert(Framing::ApproachWeight(2900)==.5f && Framing::ApproachWeight(2500)==1);
+    for (float sign : {-1.f,1.f})
+    {
+        float previous = 0;
+        for (int d=3300; d>=2400; d-=100)
+        {
+            const float weight = Framing::ApproachWeight(float(d));
+            const float pan = Framing::Pair(0,.35f*sign,1.02f*sign,1,-.94f,.94f,0,0,weight);
+            assert(pan*sign >= previous && pan*sign <= .035f);
+            previous = pan*sign;
+            assert(Framing::Pair(0,0,.30f,1,-.94f,.94f,0,0,weight)==0);
+        }
+        assert(previous > .02f);
+    }
+
     // Backstreets, right edge. The supporting body was 1,520 units
     // from the player and 1,307 closer to the camera. Its projection
     // must still influence the framing when another soldier has the turn.
@@ -469,6 +486,27 @@ int main()
     soldiers.timeFlash = 0;
     delayed = StageHud::From(soldiers,0,"");
     assert(!delayed.clockFull && !delayed.timeGain && !delayed.RewardFraction());
+    soldiers.frames = 601;
+    assert(!StageHud::From(soldiers,0,"").warningTicks);
+    soldiers.frames = 600;
+    auto warning = StageHud::From(soldiers,0,"");
+    assert(warning.WarningWidth() == 160.f);
+    soldiers.frames = 570;
+    auto half = StageHud::From(soldiers,0,"");
+    assert(half.WarningWidth() == 152.f && half.SameArtwork(warning));
+    half.unlocked = true;
+    assert(!half.SameArtwork(warning));
+    // Badlands on the Classic 30 route. The clock only has ten
+    // displayed seconds available at the last bonus step.
+    soldiers.phase = tekken_force::Phase::Clear;
+    soldiers.chapter = 1;
+    soldiers.resultTicks = 119;
+    soldiers.frames = 5298;
+    soldiers.bossFrames = 429;
+    soldiers.Results();
+    const auto result = StageHud::From(soldiers,0,"");
+    assert(soldiers.bonusTime == 2571 && soldiers.creditedFrames == 642);
+    assert(result.seconds == 99 && result.timeBonus == 10 && !result.warningTicks);
     {
         bool armed = false;
         using tekken_force::FreshContinue;

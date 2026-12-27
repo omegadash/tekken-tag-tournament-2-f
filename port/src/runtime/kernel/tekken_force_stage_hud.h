@@ -45,7 +45,9 @@ struct StageHud
     int chapter = 0, arena = Stage::firstArena;
     bool bossFight = false, movingFight = false, timedOut = false;
     unsigned seconds = 0, timeGain = 0;
-    bool clockFull = false;
+    bool clockFull = false, unlocked = false;
+    unsigned warningTicks = 0;
+    float WarningWidth() const { return 160.f * std::min(warningTicks,600u)/600.f; }
     // These counters move cached strips. Only the actual amount awarded
     // changes the text, so presentation cannot advance the simulation.
     unsigned rewardTicks = 0, resultTicks = 0;
@@ -112,7 +114,7 @@ struct StageHud
         return defeated == other.defeated && score == other.score &&
                chapter == other.chapter && bossFight == other.bossFight && movingFight == other.movingFight &&
                seconds == other.seconds && timeGain == other.timeGain && clockFull == other.clockFull &&
-               timedOut == other.timedOut &&
+               timedOut == other.timedOut && unlocked == other.unlocked &&
                keys == other.keys && saveFailed == other.saveFailed && next == other.next &&
                resultStep == other.resultStep && lifeBonus == other.lifeBonus && timeBonus == other.timeBonus &&
                phase == other.phase && boss == other.boss && arena == other.arena && loading == other.loading &&
@@ -162,7 +164,11 @@ struct StageHud
         hud.saveFailed = saveFailed;
         hud.next = stage.CanContinue();
         hud.lifeBonus = stage.bonusLife;
-        hud.timeBonus = (stage.bonusTime + 59) / 60;
+        // Report the difference between the two displayed clocks. A
+        // 43-second nominal award may add only ten seconds near the cap.
+        hud.timeBonus = hud.seconds - (stage.frames - std::min(stage.creditedFrames,stage.frames) + 59)/60;
+        if (!stage.Finished() && !hud.timeGain && stage.frames <= 600)
+            hud.warningTicks = stage.frames;
         // Rebuild the result panel only as each award becomes visible.
         hud.resultTicks = stage.resultTicks;
         hud.resultStep = ResultStep(stage.resultTicks);

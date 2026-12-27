@@ -23,6 +23,34 @@ def tick(lead=0, partner=0, *, axis=1, hp=100, contacts=()):
 
 
 class PressureReport(unittest.TestCase):
+    def test_travel_from_contact(self):
+        rows = [tick(), tick(contacts=((2, "hit", 23),))] + [tick() for _ in range(38)]
+        for i, row in enumerate(rows):
+            row.x, row.z = 3 * i, -4 * i
+        self.assertEqual(compare["reaction_distances"](rows, 1), [5, 40, 75, 125, 160, 190])
+
+    def test_reactions_stop_at_contact_health_or_truncation(self):
+        rows = [tick(contacts=((1, "hit", 10),))] + [tick() for _ in range(40)]
+        travel = compare["reaction_distances"]
+        partial = [0, None, None, None, None, None]
+        self.assertEqual(travel(rows[:8], 0), partial)
+        rows[8].life -= 1
+        self.assertEqual(travel(rows, 0), partial)
+        rows[8] = tick(contacts=((2, "guard", 0),))
+        self.assertEqual(travel(rows, 0), partial)
+        rows[0].contacts += rows[8].contacts
+        self.assertEqual(travel(rows, 0), [None] * 6)
+        rows[0] = tick(hp=0, contacts=((1, "hit", 10),))
+        self.assertEqual(travel(rows, 0), [None] * 6)
+
+    def test_unattributed_reaction_has_no_guessed_action(self):
+        rows = [tick(contacts=((0, "hit", 12),)), tick()]
+        rows[0].fighters[1].action = 300
+        buf = StringIO()
+        with redirect_stdout(buf):
+            compare["reactions"]([("Test", rows)], 1)
+        self.assertIn("Test | 0 | ? | ? | hit | 12 | - | -", buf.getvalue())
+
     def test_button_edges(self):
         # Holding the button, turning and releasing part of a chord
         # are not additional commands. A newly added button is.

@@ -1,21 +1,22 @@
-# Classic 30
+# Classic 40
 
-The standalone offline build is on `tekken-force-classic`, following Classic 20 at 20a75a6. See CLASSIC-FORCE.md for play, CLASSIC-30.md for comparisons against the Expanded recordings and VERIFICATION.md for the tests and private recording commands.
+Continue on `tekken-force-classic` from this local milestone after Classic 30 at 5c0350a. See CLASSIC-FORCE.md for play, CLASSIC-40.md for comparisons, and VERIFICATION.md for testing.
 
-## Build and play
+## Build and run
 
-Use your own US disc, Expanded 1.6.0 and TTT2 TU3 files. Generate the local tables with Import-Force.py and verify them with --check. Run Build.ps1 and launch Play-Classic-Force.cmd. The build preserves Play settings. Use Smoke.ps1 for isolated QA. Keep each run folder with its own executable, profile, trace and capture.
+Use your own US disc, Expanded 1.6.0 and TTT2 TU3 files. Generate the ignored headers with Import-Force.py, verify with --check, then run Build.ps1 and Play-Classic-Force.cmd. Use the private profiles created by QA/Smoke.ps1 for testing. Preserve the Play profile.
 
-## Current build
+## Verified
 
-- Classic 21–24 change private attack waits, flanking, hit regions, post-launch probes, guard branches and the retreat from a long support string. Average absolute error in the first partner input decreased from 24.86 to 12.86 ticks in seven paired samples. Remaining health error across nine openings increased from 9.22 to 12.11 HP.
-- Classic 25 revises preparation and recovery for the four gate fighters. Check all hits in order. The first three palms line up within one tick and the fourth is absent. The Doctor still misses two light hits. A test change disrupted the later dive and was reverted.
-- Classic 26–29 change stride, lock, recovery, native gait, temporary sleeve shaping, camera correction, arena effects and the time and score displays. Both GO run inputs can carry for up to nine ticks with forward held. Rank silhouettes reuse Combot. Underlying arenas, models and animations come from the installed game.
-- Classic 30 adds roster verification and opt-in private replay recording. The same build passed nine CTest targets, 118 Python tests, import verification of 770 powers across 35 fighters and 25 separate live probes. Four roster openings exercised all four settings. The Right selection is a draw. Check the guest roster masks and loaded models, never a previous fighter ID.
-- Four linked Jun runs on Easy earned three keys and cleared Underground. The 17 clears took six retries. The final run ended at 140,490 points and 85 HP. The separate Normal Backstreets clear had 17,490 points and 62 HP. All 1,416 campaign damage events passed an independent check. No new enemy start or incoming hit occurred during 8,782 protected ticks. The private video set has ten annotated clips and a combined silent reel with chapter markers.
+- SHA-256 `9A3AA90ED7499C1475ADE30D9B6474FCCF0200EBBFAF1A041F6BC6DDF4C2137A`. Nine CTest targets, 121 Python tests and 770 attack power comparisons across 35 fighters passed.
+- Nine Xiaoyu openings shared 7,250 ticks across Expanded, Classic 30 and Classic 40. Average longest-pause error fell to 13.89 ticks, time with both enemies close to 70 ticks and first partner command error to 8.29 ticks. Mean remaining health error rose to 14.00 HP. See the report for each measurement.
+- Four gates and the Doctor were checked through 500 ticks. Heihachi landed four palms within one tick of the observed times with matching damage. The last palm needs the saved launch direction after move resolution. The Doctor's opening matches. Later probes and dives diverge.
+- Jun earned three keys and cleared Underground with 147,540 points and 94 HP. All 17 clears used one build on Easy. Two Badlands retries. There was no damage during 5,999 protected ticks and both torsos projected into view at all 230 attack starts.
+- One Normal stage clear, four roster openings, mixed controls, both depth steps, jab, forward jab, throw and six controlled attacks passed. VerifyControls.ps1 checks held back and the lock generation of the native attack. The human play experience remains untested.
+- Ten private chapters plus the integrated silent reel are in Highlights/Classic-31-40. They show the cumulative build. Use --reactions with QA/Compare.py for player displacement. Keep the earlier reel separate.
 
-## Remaining differences
+## Next comparisons
 
-Repeat both Darkness encounters and the Fortress pairs. The ordinary Fortress pair still fails to cross on the moving sample, and both higher ranks crowd the player. Improve later recovery and threat distance without changing the explicit damage and wake checks. Measure real player inputs and more end-to-end fighter and difficulty combinations. Camera projection does not rule out a body blocking the view. The game uses native substitutes and original procedural effects.
+Watch the moving Darkness pair after the jab, over-close pressure from the lead, the end of the sloped-wall slide, the Darkness boss's catch, and the Doctor's later sequence. Collect repeated trials and varied player inputs. Treat the visible armor and stage lighting as TU3 presentation choices. Keep the single attack owner and recovery protections intact.
 
-Keep footage, profiles, builds, original assets and data private. Preserve earlier handover ZIPs, include a documentation-only handover in each commit and check the private recovery archive. Keep this branch separate unless authorized to integrate it.
+Keep all recordings, saves, generated data and game files private. Preserve prior handovers, include an updated documentation-only ZIP with every commit and verify the private post-commit archive. Do not push or merge without authorization.

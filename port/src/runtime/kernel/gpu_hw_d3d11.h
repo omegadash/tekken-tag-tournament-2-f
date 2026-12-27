@@ -3227,7 +3227,8 @@ private:
                 const float x = hud.markerX*1280;
                 float top = x < 200 ? 182.f : x < 550 ? 130.f : 0.f;
                 if (hud.wave && x >= 800) top = hud.bossFight ? 140.f : 194.f;
-                if (hud.wave && x >= 550 && x < 750) top = hud.timeGain ? 160.f : 122.f;
+                if (hud.wave && x >= 550 && x < 750)
+                    top = hud.timeGain ? 160.f : hud.warningTicks ? 130.f : 122.f;
                 strip(x-27, std::max(hud.markerY*720-40, top), 54, 46, 6, 654);
             }
             if (hud.selectedGauge >= 0) strip(hud.selectedGauge-4, 697, 204, 12, 37, 453);
@@ -3248,6 +3249,11 @@ private:
                     strip(550,122-6*settle*settle,180,38,158,228);
                     strip(843,126,95*remaining,3,20,456);
                 }
+                else if (hud.warningTicks)
+                {
+                    strip(558,120,164,8,65,456);
+                    strip(560,122,std::max(1.f,hud.WarningWidth()),4,57,458);
+                }
                 if (hud.phase == Phase::Advance)
                 {
                     strip(990, 262, 111, 75, 80);
@@ -3255,10 +3261,10 @@ private:
                     strip(990, 337, 212, 53, 155);
                     if (hud.progress) strip(1001, 342, hud.progress*1.8f, 4, 20, 456);
                 }
-                else if (!hud.bossFight)
+                else if (hud.unlocked || !hud.bossFight)
                 {
                     strip(858, 138, 320, 58, 144, 426);
-                    if (hud.progress) strip(928, 185, hud.progress*1.8f, 4, 20, 456);
+                    if (!hud.bossFight && hud.progress) strip(928, 185, hud.progress*1.8f, 4, 20, 456);
                 }
             }
         }

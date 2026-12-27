@@ -166,6 +166,25 @@ int main()
     assert(!YieldApproach(12,0,1265,false,false));
     assert(!YieldApproach(20,0,1100,true,true));
     assert(YieldApproach(1,20,1010,true,false));
+    {
+        CpuClock flanker;
+        flanker.Tick(true,2,1320,false,false,false);
+        flanker.Tick(true,4,1328,false,false,false);
+        assert(PursueFlank(42,flanker,1160));
+        assert(!PursueFlank(11,flanker,1160));
+        flanker.Tick(true,5,1330,false,false,false);
+        assert(!PursueFlank(43,flanker,1160));
+        flanker.Tick(true,6,1300,false,false,false);
+        assert(!PursueFlank(44,flanker,1160));
+        flanker.Tick(true,8,1300,false,false,false);
+        flanker.partnerDelay = 0;
+        assert(!PursueFlank(46,flanker,1160));
+        flanker.partnerDelay = -1;
+        flanker.delay = 1;
+        assert(!PursueFlank(46,flanker,1160));
+        flanker.delay = 0;
+        assert(!PursueFlank(46,flanker,1300));
+    }
     assert(CanTakeLead(second,late,true,1610));
     assert(!CanTakeLead(second,pace,false,910));
     assert(!CanTakeLead(second,late,true,1856));

@@ -14,6 +14,7 @@ param(
     [switch]$CameraTrace,
     [switch]$Sustained,
     [switch]$MoveProbe,
+    [switch]$ControlProbe,
     [switch]$Xiaoyu,
     [switch]$GateBoss,
     [ValidateSet(2,3)] [int]$RankPair,
@@ -44,6 +45,10 @@ if ($ObserveInput -ne 'RIGHT' -and ($Goal -ne 'Observe' -or ($Chapter -lt 2 -and
 }
 if ($Sustained -and ($Goal -ne 'Observe' -or $GateBoss -or $Chapter -eq 4 -or $ObserveInput -in 'UP','DOWN')) {
     throw 'Sustained needs an Observe soldier encounter and a held direction or neutral'
+}
+if ($ControlProbe -and ($Goal -ne 'Observe' -or !$Xiaoyu -or $Chapter -notin 0,2 -or
+                        $Sustained -or $MoveProbe -or $GateBoss -or $RankPair -or $ObserveInput -ne 'RIGHT')) {
+    throw 'ControlProbe needs -Goal Observe -Xiaoyu -Chapter 0 or 2 without other probe or input overrides'
 }
 if ($MoveProbe -and (!$Sustained -or !$Xiaoyu -or $Chapter -ne 3 -or $RankPair -or $ObserveInput -ne 'NEUTRAL')) {
     throw 'MoveProbe requires a sustained neutral Xiaoyu Fortress opening'
@@ -207,6 +212,8 @@ try {
     $sawGo = $false
     $observeStart = $null
     $holdQueued = $false
+    $gesture = 'approach'
+    $nextGesture = 0
     $nextGetUp = 0
     # Observation length is in guest ticks. A slow load or render can
     # exhaust a fixed wall-clock hold before the final comparison tick.
@@ -239,7 +246,7 @@ try {
         if ((Test-Path -LiteralPath $pad) -and $null -eq $observeStart) { continue }
         # Queue the long hold during the stage load. Immediate waves and
         # the Doctor should see the same input on their first tick as Expanded.
-        if ($Goal -eq 'Observe' -and $selection -eq 6 -and !$holdQueued) {
+        if ($Goal -eq 'Observe' -and !$ControlProbe -and $selection -eq 6 -and !$holdQueued) {
             if ($ObserveInput -in 'LEFT','RIGHT') { Send-GamePad "$ObserveInput $observeHoldMs 0" }
             $holdQueued = $true
         }
@@ -302,6 +309,43 @@ try {
             $lastState = $state
             Start-Sleep -Milliseconds 100
             Save-GameFrame "tick-$lastTick-$state"
+        }
+        if ($ControlProbe) {
+            if ($r.chapter -ne $Chapter -or $r.phase -notin 0,1 -or $r.hp -le 0) {
+                throw "Control probe left the opening encounter at $lastTick"
+            }
+            if ($null -eq $observeStart) { $observeStart = $lastTick }
+            if ($lastTick - $observeStart -gt 400) { throw "Control probe stalled in $gesture. See $trace" }
+            if ($lastTick - $observeStart -lt 15 -or $clock.ElapsedMilliseconds -lt $nextGesture -or
+                (Test-Path -LiteralPath $pad)) { continue }
+            if ($gesture -eq 'approach') {
+                # Repeat short bursts only in GO. The number of guest ticks
+                # per pad pulse varies with shader compilation and capture.
+                if ($r.phase -eq 1) {
+                    Send-GamePad 'RB+RIGHT 410 0'
+                    $nextGesture = $clock.ElapsedMilliseconds + 505
+                    continue
+                }
+                if ($r.axes[0] -or $r.run -or !$r.canWalk -or $r.target -lt 0) { continue }
+                Write-Output "Control probe up at tick $lastTick"
+                Send-GamePad 'UP 115 0'
+                $stepTick = $lastTick
+                $gesture = 'step'
+            } elseif ($gesture -eq 'step') {
+                # Leave the full nine-tick sidestep clear of other commands.
+                if ($lastTick - $stepTick -lt 19 -or !$r.canWalk -or $r.target -lt 0) { continue }
+                $back = if ($r.enemies[$r.target].along -lt 0) { 'RIGHT' } else { 'LEFT' }
+                Write-Output "Control probe $back, release lock, relock and jab at tick $lastTick"
+                Send-GamePad @("$back 240 145",'RB 510 180','RB 115 215','X 130 0')
+                $nextGesture = $clock.ElapsedMilliseconds + 1950
+                $sequenceTick = $lastTick
+                $gesture = 'finish'
+            } elseif ($lastTick - $sequenceTick -ge 45) {
+                # Verify every tick in the saved trace after closing it.
+                $passed = $true
+                break
+            }
+            continue
         }
         if ($Goal -eq 'Throw') {
             if ($r.chapter -ne $Chapter -or $r.phase -eq 3) { throw 'Throw replay left the selected fight' }
@@ -556,4 +600,5 @@ try {
     }
 }
 if ($recorder) { Write-Output "Recorded $($recorder.Frames) frames in replay.mp4" }
+if ($ControlProbe) { & "$PSScriptRoot\VerifyControls.ps1" -Trace $trace -Chapter $Chapter }
 Write-Output "PASS $Goal after $([int]$clock.Elapsed.TotalSeconds)s"

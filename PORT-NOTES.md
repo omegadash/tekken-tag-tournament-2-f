@@ -1,5 +1,13 @@
 # How the port works
 
+[Classic 31 through 40](CLASSIC-40.md) measures movement, reactions and contact timing in nine soldier encounters and five duels. See [verification](VERIFICATION.md) for live runs.
+
+- The attacker's clock and the right to start a move are separate. The late recovery of a missed Darkness jab can drain delay. It cannot make the body walkable, skip a partner lock or interrupt a native recovery. The retreat after crossing checks the previous missed string, turn, side, depth and range.
+- The banked kick uses the stage basis. Clamp the proposed point before sweeping from the last accepted position. Preserve interruption on an invalid native frame, life change, changed actor or obstruction. Use `QA/Compare.py --reactions` to compare displacement, including the recovery tail.
+- A pre-command turn for Heihachi can select the wrong move. Resolve the palm first, confirm the native animation, then apply the saved facing only during startup. An unconfirmed command must never inherit a previous turn.
+- Keep the leg fit within the render pass. Validate both chains and the terminal links, compensate at each joint and restore every modified matrix. Check `[tf-armor]` for `limbs=4`. A different rig can retain the arm-only fit.
+- Use separate reel directories to preserve earlier private manifests. The clipper checks an entire series for one executable hash and requires an ordered plan.
+
 [Classic 21 through 30](CLASSIC-30.md) documents the changes in sustained attacks, paired movement, strike checks, command sequences, gate encounters, player movement, soldier rendering, camera, stage effects, HUD and validation.
 
 - Keep actual movement and weapon reach separate from display adjustments. The lateral gait chooses a validated Combot walk. The underlying path determines displacement. The sleeve transform is scoped to the model draw on live soldiers. It compensates at the next joint and restores the local rows after drawing. A different parent chain or invalid matrix skips the adjustment.

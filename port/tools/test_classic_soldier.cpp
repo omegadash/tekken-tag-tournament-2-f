@@ -16,7 +16,7 @@ static void TestSleeves()
     const Joint a{{{1,0,0},{0,1,0},{0,0,1},{4,0,-1}}};
     const Joint b{{{0,1,0},{-1,0,0},{0,0,1},{3,1,2}}};
     const Joint c{{{1,0,0},{0,0,1},{0,-1,0},{1,4,-1}}};
-    auto world = [](const Arm& arm,Row v,int index) {
+    auto world = [](const Limb& arm,Row v,int index) {
         for (int j=index; j>=0; --j)
         {
             const auto in = v;
@@ -25,11 +25,17 @@ static void TestSleeves()
         }
         return v;
     };
-    const Arm original{a,b,c};
+    const Limb original{a,b,c};
+    for (bool leg : {false,true})
     for (unsigned rank=0; rank<4; ++rank)
     {
         auto arm = original;
-        assert(Fit(arm,rank) && arm != original);
+        assert(Fit(arm,rank,leg) && arm != original);
+        if (leg)
+        {
+            auto upper = original;
+            assert(Fit(upper,rank) && upper != arm);
+        }
         for (int joint=0; joint<3; ++joint)
             for (const Row pt : {Row{},Row{1,2,3},Row{-2,0,1}})
             {
@@ -39,9 +45,9 @@ static void TestSleeves()
             }
     }
     auto arm = original;
-    assert(!Fit(arm,4) && arm==original);
+    assert(!Fit(arm,4) && !Fit(arm,4,true) && arm==original);
     arm[2][3] = {};
-    assert(!Fit(arm,0) && arm[0]==a);
+    assert(!Fit(arm,0) && !Fit(arm,0,true) && arm[0]==a);
 }
 
 static void TestRetreat()
@@ -166,6 +172,20 @@ int main()
     static_assert(SoldierMove(1152,7,3,3,false,false,false,1,0,false,false,false,{false,false,true}) == 295);
     static_assert(SoldierMove(1450,4,3,0,false,false,false,2,296,false,true,true) == 353);
     static_assert(SoldierMove(1234,0,3,0,false,false,false,3,353,false,true,true) == 3812);
+    static_assert(ShortRetreat(3812,1267,1242) && !ShortRetreat(3812,1267,958));
+    static_assert(!ShortRetreat(3812,798,1400) && !ShortRetreat(300,1267,1242));
+    static_assert(RetreatAcross(3,0,true,true,300,4,-1,-549,1525));
+    static_assert(!RetreatAcross(3,0,true,true,300,4,1,-549,1525));
+    static_assert(!RetreatAcross(3,0,true,true,300,4,-1,-721,1525));
+    static_assert(!RetreatAcross(3,0,true,true,300,4,-1,0,1731));
+    static_assert(!RetreatAcross(3,0,true,false,300,4,-1,0,1525));
+    static_assert(!RetreatAcross(3,0,false,true,300,4,-1,0,1525));
+    static_assert(PairedMid(2,3,true,296,1,true,false) && PairedMid(2,3,true,296,2,false,true));
+    static_assert(!PairedMid(2,3,true,296,1,false,false) && !PairedMid(2,3,false,296,1,true,false));
+    static_assert(!PairedMid(2,2,true,296,1,true,false) && !PairedMid(3,3,true,296,1,true,false));
+    static_assert(SoldierMove(1314,0,3,3,false,false,false,2,295) == 353);
+    static_assert(SoldierMove(1432,7,2,3,true,false,false,2,296) == 296);
+    static_assert(SoldierMove(1295,7,2,3,true,false,false,3,296,false,false,true) == 3812);
     TestSleeves();
     TestRetreat();
     static_assert(SoldierGuardLink(300,false,44,55) == 50);

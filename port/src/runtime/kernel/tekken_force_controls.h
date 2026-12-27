@@ -17,23 +17,35 @@ struct PlayerControls
     bool nativeVerticalHold = false;
     bool running = false;
 
-    void LeaveAdvance(bool rb, bool carry = false)
+    bool Steering() const { return running || entryWalk_; }
+
+    void LeaveAdvance(bool rb, bool carry = false, bool walk = false)
     {
         *this = {};
         // Expanded's second forward tap keeps its run through the first
         // nine enemy ticks, before the automatic close-range action.
-        entryTicks_ = carry ? 9 : 0;
+        // Going from a corridor into the first locked walk leaves two
+        // samples before native root deltas are available. Keep the same
+        // walking loop across that gap (1,655 -> 1,687 -> 1,714).
+        entryRun_ = carry;
+        entryTicks_ = carry ? 9 : walk ? 2 : 0;
         // An RB sprint carried across the gate must not unlock the new fight.
         rbHeld_ = holdUsed_ = rb;
     }
 
     // Called once per fight tick, after reacquiring a live opponent.
     // A brake or command permanently hands this approach to native combat.
-    void EnterFight(int horizontal, int depth, bool interrupt, bool clear)
+    void EnterFight(int horizontal, int depth, bool interrupt, bool clear, unsigned generation = 0)
     {
-        if (horizontal <= 0 || depth || interrupt || !clear || freeMovement) entryTicks_ = 0;
-        running = entryTicks_ != 0;
-        if (running) --entryTicks_;
+        if (horizontal <= 0 || depth || interrupt || !clear || freeMovement ||
+            (entryTarget_ && entryTarget_ != generation)) entryTicks_ = 0;
+        running = entryTicks_ && entryRun_;
+        entryWalk_ = entryTicks_ && !entryRun_;
+        if (entryTicks_)
+        {
+            entryTarget_ = generation;
+            --entryTicks_;
+        }
     }
 
     // A hit can interrupt a held sidestep. Consume that gesture without
@@ -145,7 +157,8 @@ struct PlayerControls
     }
 
 private:
-    unsigned entryTicks_ = 0;
+    unsigned entryTicks_ = 0, entryTarget_ = 0;
+    bool entryRun_ = false, entryWalk_ = false;
     uint64_t forwardAt_ = 0;
     bool forwardHeld_ = false, forwardTapped_ = false, doubleRun_ = false;
     bool rbHeld_ = false, holdUsed_ = false, released_ = false;

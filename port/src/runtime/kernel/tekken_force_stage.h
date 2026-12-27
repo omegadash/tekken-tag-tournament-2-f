@@ -93,6 +93,7 @@ struct Stage
     Phase phase = Phase::Advance;
     unsigned score = 0, defeated = 0, attacks = 0, wave = 0;
     unsigned frames = 3600, bossFrames = 0, resultTicks = 0, bonusTime = 0, bonusLife = 0;
+    unsigned creditedFrames = 0; // Presentation only. The nominal award can exceed the clock cap.
     unsigned active = 0, spawned = 0;
     int cursor = 0, mode = 0, wait = 0, sequence = -1, until = 0;
     float origin = 0, scroll = 0, bossOrigin = 0, gate = 0;
@@ -230,7 +231,9 @@ struct Stage
         {
             const unsigned target = classic::stageSeconds[chapter]*60;
             bonusTime = target > bossFrames ? target-bossFrames : 0;
+            const unsigned before = frames;
             frames = std::min(maxFrames, frames+bonusTime);
+            creditedFrames = frames-before;
         }
     }
     void Tick(float x, float z, uint32_t life, unsigned removed, const std::array<uint32_t,4>& hp)

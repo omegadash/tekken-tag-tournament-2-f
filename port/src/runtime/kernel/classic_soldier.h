@@ -14,6 +14,33 @@ constexpr unsigned SoldierGuardLink(int action, bool second, unsigned link, unsi
     return action == 300 && !second && link == 44 && neutral >= 50 ? 50 : link;
 }
 
+// 3812 connected at about 800 units in 3-21. The retreating leg
+// passed outside at 1308..1429 in 2-21 and 1-1. Both the actor and
+// the published pose must be clear before rejecting the native query.
+constexpr bool ShortRetreat(int action, float root, float swept)
+{
+    return action == 3812 && root > 1180.f && swept > 1180.f;
+}
+
+// In 3-1 the player was already upright across the support's attack
+// line when the second kick ended. Allow the retreat on this side only
+// after the missed string finishes, with the same turn and target.
+constexpr bool RetreatAcross(int chapter, int rank, bool support, bool missedString,
+                             int action, unsigned chain, float side, float depth, float range)
+{
+    return chapter == 3 && !rank && support && missedString && action == 300 && chain == 4 &&
+        side < 0 && depth >= -720.f && depth <= 720.f && range > 920.f && range <= 1730.f;
+}
+
+// A clean high-rank support entry in 2-21 can repeat the mid, then
+// retreat after a block. It still needs the chain, lane and clock gates.
+constexpr bool PairedMid(unsigned chapter, int rank, bool second, int action,
+                          unsigned chain, bool hit, bool blocked)
+{
+    return chapter == 2 && rank == 3 && second && action == 296 &&
+        ((chain == 1 && hit) || (chain == 2 && blocked));
+}
+
 // Context that survives the previous motion's return to idle.
 // Only use these options after the controller has won its normal turn.
 struct SoldierOpening
@@ -75,6 +102,15 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
     // with a quick jab. Reserve a running kick for a genuine run.
     if (!second && chapter == 3 && rank == 3 && context.afterSweep &&
         chain == 1 && !stationary && range <= 1320.f && !dash && !rising) return 295;
+    // A landed jab in 3-21 branches to the crouch punch, including
+    // the long entry after the support's sweep. Do not change a block.
+    if (!second && chapter == 3 && rank == 3 && previous == 295 && !guarded &&
+        !stationary && !rising && chain == 2 && range <= 1700.f) return 353;
+    if (second && chapter == 2 && rank == 3 && previous == 296 && !stationary)
+    {
+        if (chain == 2 && !guarded) return 296;
+        if (chain == 3 && guarded) return 3812;
+    }
     // The first Darkness soldier probes an upright guard twice
     // before the mid. Each link still needs its own block and roll.
     if (stationary && guarded && !second && chapter == 2 && rank == 1 && previous == 353 && chain > 1)

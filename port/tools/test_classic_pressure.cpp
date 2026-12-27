@@ -71,6 +71,16 @@ int main()
     static_assert(!PartnerMid(true,3,296,1,true,4) && !PartnerMid(true,3,295,1,true,2));
     static_assert(OpeningWait(1,3,2,false,0,false,3812) == 3);
     static_assert(OpeningWait(1,3,3,false,0,false,3812) == 2);
+    static_assert(OpeningWait(3,3,3,true,0,false,3808) == 0);
+    static_assert(OpeningWait(3,3,3,true,1,false,3808) == 3);
+    static_assert(OpeningWait(3,3,2,true,0,false,3808) == 3);
+    static_assert(OpeningWait(3,3,3,true,0,true,3808) == 3);
+    {
+        CpuClock lead, support;
+        const auto& pace = Pace(tekken_force::Difficulty::Normal,3);
+        support.Strike(pace,OpeningWait(3,3,3,true,0,false,3808),lead);
+        assert(support.delay == 30 && lead.partnerHold == 40 && lead.partnerDelay == 60);
+    }
     static_assert(OpeningWait(1,3,0,false,0,true,296) == 0);
     static_assert(OpeningWait(1,3,0,true,0,true,355) == 3);
     static_assert(OpeningWait(1,3,0,true,0,false,355) == 1);
@@ -173,6 +183,24 @@ int main()
     CpuClock clock{};
     clock.partnerDelay = 15;
     assert(PrepareFlank(clock,true) && !PrepareFlank(clock,false));
+    static_assert(CoverSweep(3,3,1,3808,1));
+    static_assert(!CoverSweep(3,3,1,3808,2) && !CoverSweep(3,3,1,295,1));
+    static_assert(!CoverSweep(3,2,1,3808,1) && !CoverSweep(2,3,1,3808,1));
+    static_assert(RunIntoMid(2,3,0,4,1812,7) && RunIntoMid(2,3,0,4,1345,0));
+    static_assert(!RunIntoMid(2,3,0,4,1812,9) && !RunIntoMid(2,3,0,4,1141,0));
+    static_assert(!RunIntoMid(2,3,0,4,1857,1) && !RunIntoMid(2,3,1,4,1345,0));
+    static_assert(!RunIntoMid(3,3,0,4,1345,1) && !RunIntoMid(2,3,0,3,1345,1));
+    {
+        SoldierSwing probe{};
+        probe.action = 295;
+        probe.activeEnd = 12;
+        assert(!ProbeRecovery(2,1,false,2,probe,18,false));
+        assert(ProbeRecovery(2,1,false,2,probe,19,false));
+        assert(!ProbeRecovery(2,1,true,2,probe,19,false));
+        assert(!ProbeRecovery(2,1,false,2,probe,19,true));
+        probe.contact = true;
+        assert(!ProbeRecovery(2,1,false,2,probe,19,false));
+    }
     assert(!clock.CanStart(cpuRows[1][3],true,4095));
     clock.partnerHold = 1;
     assert(!PrepareFlank(clock,true));
@@ -228,6 +256,30 @@ int main()
     static_assert(!LeadSpacing(2,2,100) && !LeadSpacing(3,1,100));
     static_assert(!LeadSpacing(3,2,18) && LeadSpacing(3,2,19) == 1650.f);
     static_assert(!LeadSpacing(3,3,100));
+    {
+        CpuClock waiting;
+        waiting.delay = 43;
+        assert(ReserveSpacing(2,1,false,2,1,false,waiting) == 1490.f);
+        assert(!ReserveSpacing(2,1,false,2,1,true,waiting));
+        assert(!ReserveSpacing(2,1,false,3,1,false,waiting));
+        assert(!ReserveSpacing(2,1,false,2,2,false,waiting));
+        assert(!ReserveSpacing(2,3,true,0,2,false,waiting));
+        assert(ReserveSpacing(2,3,true,0,4,false,waiting) == 2460.f);
+        assert(!ReserveSpacing(2,1,true,0,4,false,waiting));
+        assert(!ReserveSpacing(3,2,true,0,1,false,waiting));
+        assert(!ReserveSpacing(3,3,true,1,1,false,waiting));
+        assert(!ReserveSpacing(3,3,false,3,1,true,waiting));
+        assert(ReserveSpacing(3,2,true,4,2,false,waiting) == 1650.f);
+        assert(ReserveSpacing(2,3,false,4,1,false,waiting) == 1800.f);
+        waiting.delay = 14;
+        assert(!ReserveSpacing(2,3,true,0,4,true,waiting));
+        assert(!ReserveSpacing(3,3,true,1,2,false,waiting));
+        waiting.partnerDelay = 30;
+        assert(ReserveSpacing(3,3,true,1,2,false,waiting) == 1650.f);
+    }
+    static_assert(CarryWithdrawal(1650,909,-32000));
+    static_assert(!CarryWithdrawal(1650,909,0) && !CarryWithdrawal(1650,909,32000));
+    static_assert(!CarryWithdrawal(1650,1650,-32000) && !CarryWithdrawal(0,909,-32000));
     float travel = 0;
     for (unsigned age=1; age<=36; ++age)
     {

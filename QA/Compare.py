@@ -435,6 +435,37 @@ def aligned_count(samples, limit=None, through_ko=False):
     return count
 
 
+REACTION_AGES = (1, 8, 15, 25, 32, 38)
+
+
+def reaction_distances(rows, start):
+    """Player displacement from the contact tick, including any voluntary steps."""
+    origin = rows[start]
+    result = [None] * len(REACTION_AGES)
+    if len(origin.contacts) != 1 or origin.life <= 0:
+        return result
+    for age, row in enumerate(rows[start + 1:start + REACTION_AGES[-1] + 1], 1):
+        if row.contacts or row.life != origin.life:
+            break
+        if age in REACTION_AGES:
+            result[REACTION_AGES.index(age)] = round(math.hypot(row.x - origin.x, row.z - origin.z))
+    return result
+
+
+def reactions(samples, count):
+    print("Player travel from contact in floor units, including voluntary movement. "
+          "Stop at the next contact, HP change or sample end. ? means uncertain source.")
+    print("Run | Tick | CPU | Action | Kind | Damage | " + " | ".join(f"+{age}" for age in REACTION_AGES))
+    for label, series in samples:
+        rows = series[:count]
+        for i, row in enumerate(rows):
+            for slot, kind, damage in row.contacts:
+                actor = row.fighters[slot-1] if 1 <= slot <= len(row.fighters) else None
+                action = actor.action if actor and actor.action else "?"
+                values = [str(d) if d is not None else "-" for d in reaction_distances(rows, i)]
+                print(label, i, slot if actor else "?", action, kind, damage, *values, sep=" | ")
+
+
 def travel(samples, count):
     # Compare displacement, so a two-unit difference in the initial floor
     # origin cannot be mistaken for movement. Stop on contact or release.
@@ -468,6 +499,7 @@ def main():
     parser.add_argument("--gate-boss", "--boss", action="store_true", help="use the chapter's final duel")
     parser.add_argument("--gate-summary", action="store_true",
                         help="report the first command, contact and HP timeline (implies --gate-boss)")
+    parser.add_argument("--reactions", action="store_true", help="report player travel after each contact")
     parser.add_argument("--travel", action="store_true", help="compare uninterrupted horizontal movement")
     parser.add_argument("--pressure", action="store_true", help="compare both CPU commands, clip timing and contacts")
     parser.add_argument("--sustained", action="store_true", help="summarize both CPU slots through the first KO")
@@ -475,7 +507,7 @@ def main():
     args = parser.parse_args()
     boss = args.gate_boss or args.gate_summary or args.chapter == 4
     args.sustained = args.sustained or args.spacing
-    details = args.pressure or args.sustained or args.gate_summary
+    details = args.pressure or args.sustained or args.gate_summary or args.reactions
     samples = [("Expanded", list(reference(args.reference, args.chapter, boss, details)))]
     for folder in args.runs:
         log = (folder / "game.log").read_text(errors="replace")
@@ -490,6 +522,10 @@ def main():
     if args.travel:
         travel(samples, count)
         if not details:
+            return
+    if args.reactions:
+        reactions(samples, count)
+        if not (args.gate_summary or args.pressure or args.sustained):
             return
     if args.gate_summary:
         print(f"Chapter {args.chapter}, boss, {samples[0][1][0].actor_hp} HP.")

@@ -155,6 +155,29 @@ constexpr Reaction ReactionFor(bool fromBoss, int chapter, int action, uint32_t 
     return Reaction::None;
 }
 
+// A launch across the tilted rear edge of Fortress first compresses
+// into the bank, then sheds its normal velocity. Work in stage space.
+// The nominal wall in Stage::Constrain has slope -375/1000. The
+// additional margin for the fighter origin is not open flying room.
+struct BankSlide
+{
+    float along = 0.f, depth = 0.f;
+    static bool Engages(float gap, float along, float depth)
+    {
+        const auto length = std::hypot(along,depth);
+        return gap >= 0.f && gap <= 720.f && length >= 1.f && std::isfinite(length) &&
+               along < -.45f*length && depth < -.28f*length;
+    }
+
+    static constexpr BankSlide Step(unsigned age)
+    {
+        if (!age || age > 32) return {};
+        if (age == 1) return {-254.f,-282.f};
+        const float slide = age == 2 ? 157.f : age == 3 ? 102.f : age == 4 ? 63.f : age == 32 ? 18.f : 31.f;
+        return {.375f*slide + (age == 2 ? 88.f : 0.f),-slide};
+    }
+};
+
 struct Recoil
 {
     uint64_t tick = 0;
@@ -164,6 +187,7 @@ struct Recoil
     float axisX = 0, axisZ = 0;
     bool reverseSlide = false;
     int soldierAction = 0;
+    bool banked = false, lowDrift = false;
 
     bool AwayFromSource() const
     {
@@ -180,6 +204,9 @@ struct Recoil
 
     unsigned Duration() const
     {
+        // The low reaction travels another ~185 units in 1-1 and 3-1
+        // after the initial eight steps, then control begins to return.
+        if (lowDrift && kind == Reaction::Stationary && soldierAction == 353) return 25;
         switch (kind)
         {
         case Reaction::LaunchKick:
@@ -246,6 +273,7 @@ struct Recoil
         // 11.8 on entry, 16.7 on the second tick and 3.1 afterwards.
         if (kind == Reaction::Stationary)
         {
+            if (frame > 8) return lowDrift && soldierAction == 353 && length <= 4.f;
             if (frame == 1 && length > 12.f) kind = Reaction::Standing;
             else return length >= 0 && length <= (frame == 1 ? 12.f : frame == 2 ? 17.f : 4.f);
         }
@@ -298,7 +326,11 @@ struct Recoil
             constexpr float right[] = {421,196,94,95,44,34,13,13};
             if (soldierAction == 301) return right[frame-1];
             if (soldierAction == 296) return mid[frame-1];
-            if (soldierAction == 353) return low[frame-1];
+            if (soldierAction == 353)
+            {
+                if (frame <= 8) return low[frame-1];
+                return lowDrift && frame <= 25 ? (frame <= 15 ? 80.f/7.f : 10.5f) : 0.f;
+            }
         }
         constexpr float standing[] = {199, 199, 99, 99, 49, 39, 19, 19};
         constexpr float kick[] = {350, 249, 149, 100};
