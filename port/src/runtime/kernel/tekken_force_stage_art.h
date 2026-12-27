@@ -100,6 +100,52 @@ inline void Drumstick(Graphics& g)
     g.FillEllipse(&glint,428,17,5,4);
 }
 
+// Four independent strips in unused gameplay atlas space. Drawing a
+// different rank never triggers a texture upload or accesses the guest.
+inline void RankBadges(Graphics& g)
+{
+    constexpr ARGB colors[] = {silver,ice,gold,red};
+    static_assert(std::size(classic::soldierNames) == std::size(colors));
+    for (unsigned rank=0; rank<std::size(colors); ++rank)
+    {
+        const int x = 192*rank;
+        const auto color = colors[rank];
+        Plate(g,float(x+4),214,184,26,color);
+        SolidBrush stripe{Color(color)};
+        for (unsigned i=0;i<=rank;++i)
+        {
+            const int at=x+int(i)*7+17;
+            const Point p[]={{at,233},{at+5,221},{at+10,221},{at+5,233}};
+            g.FillPolygon(&stripe,p,4);
+        }
+        const std::string_view label = classic::soldierNames[rank];
+        const std::wstring name(label.begin(),label.end());
+        Label(g,name.c_str(),float(x+89),226,79,13,color);
+        wchar_t reward[12];
+        std::swprintf(reward,12,L"+%ds",classic::koSeconds[rank]);
+        Label(g,reward,float(x+154),226,33,11,gold);
+    }
+}
+
+// Three brass keys under the stage banner. A dark outline identifies
+// an empty slot without implying another reward after Underground.
+inline void KeyRing(Graphics& g, unsigned count, int x, int y)
+{
+    for (unsigned i=0; i<3; ++i)
+    {
+        const int a=x+int(i)*34;
+        Pen outline(Color(0xff080d17),6.f);
+        Pen metal(Color(i<count ? gold : 0xff8c9ba4),3.f);
+        for (auto* pen : {&outline,&metal})
+        {
+            g.DrawEllipse(pen,a,y,10,10);
+            g.DrawLine(pen,a+10,y+5,a+25,y+5);
+            g.DrawLine(pen,a+19,y+5,a+19,y+9);
+            g.DrawLine(pen,a+24,y+5,a+24,y+10);
+        }
+    }
+}
+
 inline void Result(Graphics& g, const StageHud& hud)
 {
     const bool won = hud.phase == Phase::Clear;
@@ -239,6 +285,7 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     {
         Plate(g, 52, 97, 664, 115, ice);
         Label(g, number.c_str(), 384, 124, 400, 18, gold);
+        KeyRing(g,hud.keys,579,118);
         Label(g, stage.c_str(), 384, 173, 586, 43, ice, true);
         Plate(g, 151, 220, 466, 41, silver);
         Label(g, L"LOADING", 267, 240, 176, 15);
@@ -280,6 +327,8 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
         Label(g, value, 318, 175, 144, 18, ice, true);
     }
     Drumstick(g);
+    RankBadges(g);
+    KeyRing(g,hud.keys,12,262);
     Label(g,L"CHICKEN!",536,113,212,23,gold,true);
     SolidBrush white(Color(0xffffffff)), progress{Color(gold)};
     g.FillRectangle(&progress, 456, 20, 180, 4);

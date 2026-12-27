@@ -111,7 +111,35 @@ def run_events(log):
     return starts, saves
 
 
-def verify(directory, expected, strict, soldiers=False, initial_progress=None, allow_retries=False):
+def record_framing(stats, row, live):
+    """Count projected pairs and flag close foreground alignments for visual review."""
+    if row['phase'] != 0 or not row['hp']:
+        return
+    for slot in live:
+        enemy = row['enemies'][slot]
+        if 'inFrame' not in enemy:
+            continue
+        together = bool(row['playerInFrame'] and enemy['inFrame'])
+        if slot == row.get('target') and enemy.get('gen') == row.get('generation'):
+            stats['locks'] += 1
+            stats['locked_in'] += together
+        if enemy.get('strike') or enemy.get('sent'):
+            stats['starts'] += 1
+            stats['start_in'] += together
+            if not together:
+                stats.setdefault('first_miss', row['tick'])
+        # Enemy offsets are relative to P1. Positive depth is toward the
+        # camera. One body-contact distance along the stage is a review
+        # threshold only. Projected torsos do not prove mesh visibility.
+        if together and 'along' in enemy and 'depth' in enemy:
+            stats['pairs'] += 1
+            if enemy['depth'] > 0 and abs(enemy['along']) < 420:
+                stats['aligned'] += 1
+                stats.setdefault('first_alignment', row['tick'])
+
+
+def verify(directory, expected, strict, soldiers=False, initial_progress=None, allow_retries=False,
+           legacy_underground=False):
     if initial_progress is not None:
         require(initial_progress in range(4), 'Invalid initial progress')
         require(expected == (5 if initial_progress == 3 else 4), 'Key count does not match route')
@@ -128,6 +156,7 @@ def verify(directory, expected, strict, soldiers=False, initial_progress=None, a
     retries = failed_misses = failed_outside = 0
     retry_entry = None
     selections = []
+    framing = Counter()
     stats = []
     # Independent expected values taken from the US overlay.
     names = ['Backstreets', 'Badlands', 'Darkness', 'Mishima Fortress', 'Underground']
@@ -158,7 +187,11 @@ def verify(directory, expected, strict, soldiers=False, initial_progress=None, a
                     f'{name} retry did not restart the stage')
             require(entry['tick'] > last_defeat, f'{name} retry tick regressed')
             retry_entry = None
-        require(entry['arena'] == (11, 5, 17, 15, 16)[chapter], f'{name} arena')
+        arena = (11, 5, 17, 15, 17)[chapter]
+        if legacy_underground and chapter == 4 and entry['arena'] == 16:
+            print('Archived Heavenly Garden capture. Fighter visibility was unreliable in this arena.')
+        else:
+            require(entry['arena'] == arena, f'{name} arena')
         require(entry['hp'] == 130, f'{name} initial HP')
         require(entry['frames'] == (3600 if chapter == 4 else frames), f'{name} clock carry')
         require(entry['score'] == score, f'{name} score carry')
@@ -187,6 +220,7 @@ def verify(directory, expected, strict, soldiers=False, initial_progress=None, a
             if r['wait']:
                 seen.add(r['event'])
             live = [i for i,e in enumerate(r['enemies']) if e['live'] and e['hp']]
+            record_framing(framing, r, live)
             peaks = max(peaks,len(live))
             allowed = {1} if r['boss'] else {0,3}
             require(set(live) <= allowed, f'{name} slot mix at tick {r["tick"]}')
@@ -299,6 +333,14 @@ def verify(directory, expected, strict, soldiers=False, initial_progress=None, a
         print(f'{name} | {end["arena"]} | {picks[chapter][2]} | {hp[chapter]} | {len(ticks)} | '
               f'{start_score} | {score} | {clear["hp"]} | {heals} | {misses}')
     require(len(stats) == expected, f'Expected {expected} clears, found {len(stats)}')
+    if framing:
+        print(f"Torso projection during fights | Player and lock {framing['locked_in']}/{framing['locks']} ticks "
+              f"| Player and attacker {framing['start_in']}/{framing['starts']} starts "
+              f"| First missed start {framing.get('first_miss', '-')}")
+        if framing['pairs']:
+            print(f"Visual review only | Enemy in foreground with along gap <420 on "
+                  f"{framing['aligned']}/{framing['pairs']} projected pair ticks "
+                  f"| First tick {framing.get('first_alignment', '-')} | Occlusion unknown")
     if soldiers:
         require(selections, "No direct soldier attacks observed")
         for slot in (0, 3):
@@ -328,11 +370,13 @@ if __name__ == '__main__':
                         help='Check entry.ini, route, one reward on final clear and committed progress')
     parser.add_argument('--allow-retries', action='store_true',
                         help='Accept same-stage retries after a KO or timeout and check their resets')
+    parser.add_argument('--legacy-underground', action='store_true',
+                        help='Accept archived Doctor runs in arena 16')
     args = parser.parse_args()
     print('Stage | Arena | Boss ID | Boss HP | Ticks | Starting score | Last score | Life | Heals | Outside view')
     try:
         verify(args.directory, args.clears, args.strict, args.soldiers,
-               args.initial_progress, args.allow_retries)
+               args.initial_progress, args.allow_retries, args.legacy_underground)
     except (ValueError, OSError, IndexError, KeyError, StopIteration, configparser.Error) as exc:
         sys.exit('FAIL ' + str(exc))
     print('PASS', args.clears, 'live stage clears')

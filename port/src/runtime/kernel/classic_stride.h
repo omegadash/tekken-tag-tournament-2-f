@@ -60,6 +60,8 @@ inline bool WalkDelta(float length, float along, int intent, bool consecutive)
 // Consuming a direction in a command disarms it until the stick centres.
 struct DepthTap
 {
+    static constexpr unsigned tapTicks = 9;
+
     int Sample(uint64_t tick, int depth, bool available)
     {
         if (!available)
@@ -73,7 +75,7 @@ struct DepthTap
         {
             if (!depth)
             {
-                if (armed && tick - pressed <= 9)
+                if (armed && tick - pressed <= tapTicks)
                 {
                     step = held;
                     end = tick + 9;
@@ -92,6 +94,13 @@ struct DepthTap
         return step;
     }
 
+    // Down enters a crouch (59 to 40) after ten startup frames in
+    // Backstreets. A release inside the tap window still evades.
+    bool Crouch(uint64_t tick) const
+    {
+        return armed && held > 0 && tick - pressed > tapTicks;
+    }
+
     int held = 0, step = 0;
     uint64_t pressed = 0, end = 0;
     bool armed = false;
@@ -101,26 +110,45 @@ struct DepthTap
 // Keep a slower continuous strafe if the player holds the second input.
 struct LateralStride
 {
-    float Step(uint64_t tick, int depth)
+    float Step(uint64_t tick, int depth, unsigned generation = 0)
     {
-        if (depth != direction || last + 1 != tick) frame = 0;
+        if (depth != direction || (last != tick && last + 1 != tick)) frame = 0;
+        if (!frame) target = generation;
+        if (!frame || last != tick) ++frame;
         last = tick;
         direction = depth;
+        // The two directions have different plants. In three separate
+        // Up steps (283) the penultimate stride reached 123 units.
+        if (target && frame <= 9)
+        {
+            constexpr float up[] = {28,51,82,82,94,96,87,123,95};
+            constexpr float down[] = {38,50,65,84,74,81,88,90,89};
+            return depth < 0 ? up[frame-1] : down[frame-1];
+        }
         using Knot = AdvanceStride::Knot;
         constexpr Knot up[] = {{1,29},{3,82},{6,96},{8,100},{9,92},{11,24}};
         constexpr Knot down[] = {{1,38},{4,82},{6,80},{9,88},{11,24}};
-        ++frame;
         return depth < 0 ? AdvanceStride::Speed(frame,up) : AdvanceStride::Speed(frame,down);
     }
 
-    // Both steps bend toward the initial target by about three degrees
-    // per tick. Keep the original side even when the opponent crosses.
-    // Ease out of the turn if the second tap is held for a long strafe.
+    // Keep the last accepted perpendicular if a switch or crossing
+    // would redirect the gesture. Even at the steepest turn (0.291 rad)
+    // the step must still move in the requested screen-depth direction.
+    bool Track(unsigned generation, float along, float range) const
+    {
+        return frame && frame <= 9 && target && target == generation &&
+               along > 50.f && along > .35f * range;
+    }
+
+    // In Expanded, travel starts on action frame two. The angle from
+    // the live perpendicular grows by about 1.67 degrees per frame.
+    // Ease back into a straight strafe on a held second tap.
     void Turn(float& x, float& z, float side) const
     {
         if (!frame || frame >= 18) return;
-        const float angle = 0.055f * float(frame > 9 ? 18-frame : frame) *
-                            float(direction) * side;
+        const float arc = float(frame > 9 ? 18-frame : frame);
+        const float turn = target ? .0291f * (arc+1.f) : .055f * arc;
+        const float angle = turn * float(direction) * side;
         const float s = std::sin(angle), c = std::cos(angle);
         const float initial = x;
         x = c*x + s*z;
@@ -129,7 +157,7 @@ struct LateralStride
 
     uint64_t last = 0;
     int direction = 0;
-    unsigned frame = 0;
+    unsigned frame = 0, target = 0;
 };
 
 } // namespace tekken_force::classic

@@ -2,6 +2,7 @@
 import json
 import runpy
 import unittest
+from collections import Counter
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -10,6 +11,37 @@ from tempfile import TemporaryDirectory
 
 checks = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'QA' / 'Verify.py'))
 verify = checks['verify']
+
+
+class CameraReview(unittest.TestCase):
+    def setUp(self):
+        self.stats = Counter()
+        self.enemy = dict(inFrame=1, along=-419, depth=1, gen=7, sent=1, strike=1)
+        self.row = dict(tick=24, phase=0, hp=1, playerInFrame=1, target=0,
+                        generation=7, enemies=[self.enemy])
+
+    def record(self, **changes):
+        checks['record_framing'](self.stats, dict(self.row, **changes), [0])
+
+    def test_start_is_counted_once_and_matches_active_lock(self):
+        self.record()
+        self.assertEqual(self.stats, dict(starts=1, start_in=1, pairs=1, aligned=1,
+                                         first_alignment=24, locks=1, locked_in=1))
+        self.record(generation=8, playerInFrame=0, tick=25)
+        self.assertEqual(self.stats['locks'], 1)
+        self.assertEqual(self.stats['starts'], 2)
+        self.assertEqual(self.stats['start_in'], 1)
+        self.assertEqual(self.stats['first_miss'], 25)
+
+    def test_review_requires_a_live_projected_foreground_enemy(self):
+        self.record(hp=0)
+        self.record(phase=2)
+        self.assertFalse(self.stats)
+        for along, depth in ((0, -1), (0, 0), (420, 1), (-420, 1)):
+            self.enemy.update(along=along, depth=depth)
+            self.record()
+        self.assertEqual(self.stats['pairs'], 4)
+        self.assertEqual(self.stats['aligned'], 0)
 
 
 class CampaignProgress(unittest.TestCase):
@@ -32,7 +64,7 @@ class CampaignProgress(unittest.TestCase):
                  (6, 9, 12, 19), (3, 9, 12, 19, 22, 24, 29, 32, 37), ()]
         score, clock = 0, 3600
         for chapter in range(self.stages):
-            arena = (11, 5, 17, 15, 16)[chapter]
+            arena = (11, 5, 17, 15, 17)[chapter]
             boss = (22, 14, 6, 13, 56)[chapter]
             final_event = (82, 101, 22, 39, 0)[chapter]
             self.log.append(f'[tf-select] fighter=42 stage={chapter+1} boss={boss} costume=1')
@@ -82,13 +114,13 @@ class CampaignProgress(unittest.TestCase):
                      ready=elapsed == 120 and chapter < self.stages-1)
         self.log.append(f'[classic] progress={initial+1} saved=1')
 
-    def check_run(self, allow=True, soldiers=False):
+    def check_run(self, allow=True, soldiers=False, legacy=False):
         (self.folder / 'game.log').write_text('\n'.join(self.log)+'\n')
         (self.folder / 'gameplay.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in self.trace))
         output = StringIO()
         with redirect_stdout(output):
             verify(self.folder, self.stages, True, soldiers=soldiers,
-                   initial_progress=self.initial, allow_retries=allow)
+                   initial_progress=self.initial, allow_retries=allow, legacy_underground=legacy)
         return output.getvalue()
 
     def test_interleaved_native_start_and_wake_protection(self):
@@ -138,6 +170,17 @@ class CampaignProgress(unittest.TestCase):
             with self.subTest(progress=progress):
                 self.campaign(progress)
                 self.assertIn('Underground' if progress == 3 else 'Fortress', self.check_run(False))
+
+    def test_archived_doctor_arena_requires_opt_in(self):
+        self.campaign(3)
+        for row in self.trace:
+            if row['chapter'] == 4:
+                row['arena'] = 16
+        start = max(i for i, line in enumerate(self.log) if '[tf-run]' in line)
+        self.log[start] = self.log[start].replace('arena=17 ', 'arena=16 ')
+        with self.assertRaisesRegex(ValueError, 'Underground arena'):
+            self.check_run()
+        self.assertIn('Archived Heavenly Garden', self.check_run(legacy=True))
 
     def test_interleaved_diagnostics(self):
         self.campaign(0)

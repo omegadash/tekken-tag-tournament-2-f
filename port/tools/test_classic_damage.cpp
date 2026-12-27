@@ -2,6 +2,9 @@
 #undef NDEBUG
 #endif
 #include "../src/runtime/kernel/classic_damage.h"
+#include "../src/runtime/kernel/classic_boss.h"
+#include "../src/runtime/kernel/classic_soldier.h"
+#include "../src/runtime/kernel/classic_pressure.h"
 #include "../src/runtime/kernel/tekken_force_stage.h"
 #include <array>
 #include <cassert>
@@ -18,11 +21,18 @@ namespace {
 struct Reg { uint32_t u32 = 0; };
 struct Call { Reg r3, r4, r5, r20, r24; uint32_t lr = 0; };
 struct Camera { bool ready = true; } g_camera;
-struct Controller { int classicAttack = 0; bool guardedKick = false; };
+struct Controller
+{
+    int classicAttack = 0;
+    bool guardedKick = false;
+    unsigned attacks = 0, chain = 0;
+    tekken_force::classic::SoldierSwing swing{};
+};
 int g_attackOwner = -1;
 std::array<Controller, 4> g_enemies{};
 tekken_force::Stage g_stage;
-const char* MoveName(uint8_t*, uint32_t) { return ""; }
+const char* moveName = "";
+const char* MoveName(uint8_t*, uint32_t) { return moveName; }
 constexpr unsigned kLife = 96, player = 4096, enemy = 8192, second = 12288;
 constexpr uint64_t g_cameraTick = 0;
 bool force = true;
@@ -58,10 +68,10 @@ extern "C" PPC_FUNC(__imp__sub_824D09B0)
 #undef PPC_FUNC
 
 static unsigned Strike(uint32_t source, uint32_t target, unsigned raw, unsigned native,
-                       uint32_t flags = 0, unsigned index = 0)
+                       uint32_t flags = 0, unsigned index = 0, unsigned region = 0)
 {
     uint32_t at = target + 2652 + index * 64;
-    GWrite32(nullptr, at + 36, 0);
+    GWrite32(nullptr, at + 36, region);
     GWrite32(nullptr, at + 40, raw);
     GWrite32(nullptr, at + 44, 2); // Preserve accumulated damage in the guest record.
     GWrite32(nullptr, at + 60, flags);
@@ -106,6 +116,14 @@ int main()
     assert(FighterPower(56, "Co_t_slk00B", 10, 3650) == 10);
     assert(FighterPower(56, "Bv_kamikaze", 25, 3659) == 25);
     using tekken_force::classic::DamageRegion;
+    static_assert(DamageRegion(4,98,301,"Aa_rk00F",14,0x80400000,3) == 3);
+    static_assert(DamageRegion(4,98,301,"Aa_rk00F",14,0x80400000,2) == 4);
+    static_assert(DamageRegion(8,99,353,"Pl_t_slpF",13,0x80400000,4) == 3);
+    static_assert(DamageRegion(8,99,353,"Pl_t_slpF",13,0x80400000) == 8);
+    static_assert(DamageRegion(8,99,353,"Pl_t_slpF",13,0x80600000,4) == 8);
+    static_assert(DamageRegion(8,99,353,"Pl_t_slpF",13,0x90000000,4) == 8);
+    static_assert(DamageRegion(8,99,353,"Pl_t_slpF",13,0x80440000,4) == 8);
+    static_assert(DamageRegion(8,99,353,"other",13,0x80400000,4) == 8);
     static_assert(DamageRegion(10,98,300,"Ak_lk00",25,0) == 8);
     static_assert(DamageRegion(10,99,300,"Ak_lk00",25,0) == 8);
     static_assert(DamageRegion(10,99,300,"Ak_lk00",25,Contact::counter) == 10);
@@ -120,7 +138,18 @@ int main()
     static_assert(DamageRegion(8,56,3659,"Bv_kamikaze",25,Contact::airborne) == 8);
     static_assert(DamageRegion(8,56,3659,"Bv_kamikaze",25,Contact::guarded) == 8);
     static_assert(DamageRegion(8,56,3659,"unrelated",25,0) == 8);
-    static_assert(DamageRegion(9,56,3659,"Bv_kamikaze",25,0) == 9);
+    static_assert(DamageRegion(9,56,3659,"Bv_kamikaze",25,0) == 4);
+    static_assert(DamageRegion(9,56,3659,"Bv_kamikaze",25,Contact::counter) == 4);
+    static_assert(DamageRegion(9,56,3659,"Bv_kamikaze",25,Contact::guarded) == 9);
+    static_assert(DamageRegion(10,56,3659,"Bv_kamikaze",25,0) == 10);
+    constexpr uint32_t clean = 0x80400000;
+    static_assert(DamageRegion(7,99,301,"Aa_rk00F",14,clean) == 3);
+    static_assert(DamageRegion(7,98,301,"Aa_rk00F",16,clean) == 7);
+    static_assert(DamageRegion(7,7,301,"Aa_rk00F",14,clean) == 7);
+    static_assert(DamageRegion(7,98,301,"La_t_srkF",14,clean) == 7);
+    static_assert(DamageRegion(4,98,301,"Aa_rk00F",14,clean) == 4);
+    for (auto extra : {Contact::guarded, Contact::airborne, Contact::counter, 0x2000u})
+        assert(DamageRegion(7,98,301,"Aa_rk00F",14,clean | extra) == 7);
     assert(SoldierPower(353, 13) == 10);
     assert(SoldierPower(3812, 25) == 15);
     assert(SoldierPower(353, 0x4000) == 0x4000);
@@ -183,6 +212,15 @@ int main()
     // power without awarding the player contact or fallback points.
     const auto saved = g_stage;
     g_attackOwner = 0;
+    g_enemies[0].classicAttack = 300;
+    auto& swing = g_enemies[0].swing;
+    swing.action = 300;
+    swing.move = 1234;
+    swing.window = Recovery(300,false);
+    GWrite32(nullptr, enemy + 280, 1234);
+    assert(Strike(enemy,player,25,33,clean,0,8) == 23 && swing.window.link == 44);
+    assert(!Strike(enemy,player,25,0,Contact::guarded,0,8));
+    assert(swing.window.link == 50 && swing.window.neutral == 55 && !g_enemies[0].guardedKick);
     g_enemies[0].classicAttack = 296;
     assert(Strike(enemy, second, 20, 24) == 12 && g_stage.actors[3].credited);
     assert(Strike(second, enemy, 20, 24) == 24 && !g_stage.actors[0].credited);
@@ -196,6 +234,15 @@ int main()
     g_stage.Tick(0,0,life,0,{0,0,0,hpB-(12u<<16)});
     assert(!g_stage.score && g_stage.defeated == 1 && g_stage.timeGain);
     g_stage = saved;
+    GWrite32(nullptr, enemy + 88, 98);
+    moveName = "Aa_rk00F";
+    g_attackOwner = 0;
+    g_enemies[0].classicAttack = 301;
+    assert(Strike(enemy, player, 14, 18, clean, 0, 7) == 14);
+    assert(GRead32(nullptr, player + 2652 + 36) == 7); // native hit record is untouched
+    assert(Strike(enemy, second, 14, 18, clean, 0, 7) == 19);
+    g_stage = saved;
+    moveName = "";
     g_attackOwner = -1;
     g_enemies = {};
     assert(Strike(enemy, player, 20, 24) == 18 && !g_stage.score);
@@ -209,6 +256,17 @@ int main()
     assert(Strike(enemy, player, 0, 0) == 0 && !g_stage.score);
     g_stage.SetMode(2);
     assert(Strike(enemy, player, 20, 24) == 18 && !g_stage.score);
+    g_stage.chapter = 3;
+    GWrite32(nullptr, enemy + 84, 13);
+    moveName = "He_Gosyouha";
+    auto& boss = g_enemies[tekken_force::Stage::bossSlot];
+    boss.attacks = 1;
+    const auto palm = FighterPower(13,moveName,25);
+    assert(Strike(enemy, player, 25, 33, clean, 0, 8) == unsigned(Contact{palm,2}.Damage(33)));
+    boss.attacks = 2;
+    assert(Strike(enemy, player, 25, 33, clean, 0, 8) == unsigned(Contact{palm,8}.Damage(33)));
+    g_stage.chapter = 0;
+    moveName = "";
     g_stage.SetMode(0);
     assert(Strike(player, enemy, 20, 24) == 18); // only 15 HP remain
     assert(Strike(player, second, 10, 0, Contact::guarded, 1) == 0);

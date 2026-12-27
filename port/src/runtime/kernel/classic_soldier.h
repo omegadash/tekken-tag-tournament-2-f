@@ -5,6 +5,14 @@
 
 namespace tekken_force::classic {
 
+// The lead's blocked left kick in Darkness 2-18 and Fortress 3-18
+// branched at +50, six ticks later than a hit or a miss. Keep the
+// ordinary return to neutral, link decision and partner timing.
+constexpr unsigned SoldierGuardLink(int action, bool second, unsigned link, unsigned neutral)
+{
+    return action == 300 && !second && link == 44 && neutral >= 50 ? 50 : link;
+}
+
 // Both PS1 slots use Crow's move key 20. Slot two can choose a low
 // kick or uppercut independently of the lead soldier. The staged
 // Fortress pairs at 8192 and 16384 both opened with the long kick.
@@ -113,6 +121,10 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
     }
     if (previous == 372 && chain > 1 && pick < 5) return 300;
     constexpr int secondMoves[] = {295, 296, 300, 301, 354, 355, 295, 3812};
+    // The Fortress partner opens low against a standing defender,
+    // then returns to a standing kick on the next close entry.
+    if (stationary && chapter == 3 && !rank && chain <= 1 && secondMoves[pick] == 355)
+        return 301;
     return secondMoves[pick];
 }
 

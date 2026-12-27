@@ -128,6 +128,22 @@ constexpr bool PartnerMid(bool second, int rank, int action, unsigned chain,
     return second && rank >= 2 && action == 296 && chain == 1 && hit && nextMove < 4;
 }
 
+// The two Fortress long-kick openings reload with different waits.
+// A guard also changes the opening roll relative to a forward walk.
+// Rotate the four table indices, retaining their odds and exactly one
+// draw per command. Never assign a delay outside the difficulty row.
+constexpr unsigned OpeningWait(unsigned draw, unsigned chapter, int rank, bool second,
+                               unsigned strikes, bool stationary, int action)
+{
+    if (chapter == 3 && !second && !strikes && rank >= 2 && action == 3812)
+        return (draw + 4u - unsigned(rank)) & 3u;
+    if (chapter == 3 && !rank && stationary &&
+        ((!second && strikes < 2 && (action == 296 || action == 3812)) ||
+         (second && !strikes && action == 355)))
+        return draw ^ (second ? 2u : 1u);
+    return draw;
+}
+
 // The two later Fortress leads brake before their opening long
 // kick. Measured command distances were 2057 and 2083 floor units.
 constexpr bool LongProbe(unsigned chapter, unsigned slot, int rank, unsigned attacks)
@@ -241,6 +257,16 @@ constexpr bool PursueString(unsigned chapter, int rank, unsigned chain, unsigned
 {
     return chapter == 3 && !rank && chain >= 2 && !delay && !idle &&
            range >= crowRanges[0] && range < 3400.f;
+}
+
+// In the later Fortress fights the lead gives the partner room to
+// finish. Stop backing up before the re-entry window. The normal
+// approach, reaction and attack clocks still decide when to strike.
+constexpr float LeadSpacing(unsigned chapter, int rank, unsigned delay)
+{
+    // Rank three stays engaged. Backing up there pulled the target
+    // lock behind the player in the middle of the lead's string.
+    return chapter == 3 && rank == 2 && delay > 18 ? 1650.f : 0.f;
 }
 
 // The second soldier closes during the last part of the shared lock.

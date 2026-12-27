@@ -1,5 +1,13 @@
 # Tekken Force development plan
 
+## Classic 8 through 13 · 27 December 2026
+
+The standalone `tekken-force-classic` build follows Classic 7 at 9a22808. The completed passes cover enemy coordination, recovery and damage, all four gate bosses and the Doctor, locked movement and crouch, rank and key displays, and full campaign validation. See CLASSIC-13.md and VERIFICATION.md.
+
+Four linked Jun runs on Easy earned all keys and defeated the Doctor on one executable. All 17 clears and two retries passed strict checks. The Doctor uses Fallen Garden because the previous arena obscured the fight. Preserve the distinct chapter index and check real frames during any change of arena. All nine compiled test targets and 115 Python tests passed.
+
+Future fidelity work can focus on enemy intersections and pauses, boss sequences after the opening, knockdown follow-ups and differences between native hit volumes and the recorded contact regions. Keep side-by-side checks of spacing and outcome. Closer flanking alone did not reduce the mean HP difference in this sample. Retain the wake, points, profile continuity and same-build checks.
+
 ## Classic 7 · 26 December 2026
 
 The separate build on `tekken-force-classic` follows Classic 6 at 9963970. It changes locked walking distance, pressure decisions, the approach to a standing guard, the timing of linked attacks and how later Fortress pairs move around the player. Validated soldier swings can catch a nearby partner without crediting the player. See CLASSIC-7.md for all nine Normal Xiaoyu comparisons and VERIFICATION.md for actual test coverage.

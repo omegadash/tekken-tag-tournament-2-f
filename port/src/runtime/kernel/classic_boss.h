@@ -4,6 +4,67 @@
 
 namespace tekken_force::classic {
 
+// The two 304 kicks in Badlands and the opening 641 in Fortress
+// struck region 2. TU3 reported regions 8 and 9 on the opening palm.
+// Later palms hit several regions. Keep those, counters, blocks and
+// airborne hits exactly as reported by the live character.
+constexpr unsigned GateRegion(unsigned region, unsigned chapter, unsigned fighter, unsigned attacks,
+                              std::string_view move, int raw, unsigned flags)
+{
+    if ((region != 8 && region != 9) || flags != 0x80400000u || !attacks) return region;
+    if (region == 8 && chapter == 1 && fighter == 11 && move == "Km_lk00F" && raw == 30) return 2;
+    if (chapter == 3 && fighter == 13 && attacks == 1 && move == "He_Gosyouha" && raw == 25) return 2;
+    return region;
+}
+
+// These gate starters entered their native animations as soon as
+// their CPU waits expired, without another two ticks of anticipation.
+constexpr bool GateStarter(unsigned chapter, unsigned fighter, unsigned attacks)
+{
+    return !attacks && ((chapter == 0 && fighter == 2) || (chapter == 1 && fighter == 11) ||
+                        (chapter == 2 && fighter == 9));
+}
+
+// Once a close gate duel has started, a native body can prevent
+// the last aligning step. Permit a turn after ten blocked attempts.
+// Recheck the normal close flank, life, generation and side at input.
+constexpr bool GateTurn(unsigned chapter, unsigned attacks, unsigned blocked)
+{
+    return chapter == 4 || (chapter == 3 && attacks && blocked >= 10);
+}
+
+// The first Fortress palm begins at 2045, before the usual close
+// approach. Keep the long start exclusive to an aligned, closing pair.
+constexpr bool OpeningPalm(unsigned chapter, unsigned fighter, unsigned attacks, float depth, float range)
+{
+    return chapter == 3 && fighter == 13 && !attacks && depth >= -540.f && depth <= 540.f &&
+           range > 1536.f && range <= 2050.f;
+}
+
+// Expanded 641 advances 636 units in its twelve startup frames.
+// The native He_Gosyouha root stays fixed until impact.
+constexpr float PalmStep(unsigned age)
+{
+    constexpr float steps[] = {2,27,31,34,35,39,43,41,124,112,84,64};
+    return age && age <= 12 ? steps[age-1] : 0.f;
+}
+
+// Both Underground runs include a crouching probe after a landed
+// dive. Preserve the regular draw on a whiff, block or retreat.
+constexpr int DoctorPressure(int choice, unsigned previousCommand, bool landed, float range)
+{
+    if (previousCommand == 0x6008 && landed && range <= 1160.f) return 3650;
+    return choice;
+}
+
+// A later 3650 can advance too. Keep about one body width free
+// once close, and never let the poke track an opponent crossing it.
+constexpr float DoctorAdvance(float step, float reach, float side)
+{
+    if (reach <= 770.f || side < -540.f || side > 540.f) return 0.f;
+    return step < reach - 770.f ? step : reach - 770.f;
+}
+
 // Original roster order in src/tekken3_t3_roster.h. TTT2 gives Panda and
 // Tiger their own slots and substitutes JACK-6 for the older Jack models.
 inline constexpr int t3ToTag[] = {

@@ -31,6 +31,8 @@ bool g_fullRoster = true, blocked = false;
 uint32_t GRead32(uint8_t*, uint32_t at) { return memory.at(at); }
 uint8_t GRead8(uint8_t*, uint32_t at) { return uint8_t(memory.at(at)); }
 bool SolidBody(uint8_t*, uint32_t actor) { return memory.at(actor + kLife) != 0; }
+bool canWalk = false;
+bool CanWalk(uint8_t*, uint32_t) { return canWalk; }
 const char* moveName = "Fu_lp00";
 const char* MoveName(uint8_t*, uint32_t) { return moveName; }
 FloorPoint root;
@@ -75,8 +77,61 @@ float Step(unsigned frame, float distance)
 }
 } // namespace
 
+static void TestFallRecovery()
+{
+    constexpr Contact kick{18,8,0x80400000u}, runner{20,6,0x80400000u};
+    static_assert(FallRecovery::Matches(300,"Ak_lk00",kick,23));
+    static_assert(FallRecovery::Matches(305,"Co_jpRlk00F",runner,24));
+    static_assert(!FallRecovery::Matches(300,"Ak_lk00",kick,0));
+    static_assert(!FallRecovery::Matches(305,"Ak_lk00",runner,24));
+    static_assert(!FallRecovery::Matches(300,"Ak_lk00",Contact{18,8,0x80600000u},27));
+    static_assert(!FallRecovery::Matches(300,"Ak_lk00",Contact{18,8,0x80440000u},18));
+    static_assert(!FallRecovery::Matches(300,"Ak_lk00",Contact{18,8,0x90000000u},0));
+
+    // The native rise has attack shapes despite being the same uninterrupted
+    // recovery. Retiring that protection never forces an early wake-up.
+    constexpr unsigned launch = 0x40000;
+    moveName = "Ak_lk00";
+    memory[player+kLife] = 130u << 16;
+    memory[player+kPosture] = 1;
+    ClassicBeginReaction(nullptr,player,soldier,300,kick,23);
+    assert(!ClassicProtectFall(nullptr,player));
+    memory[player+kLife] = 107u << 16;
+    for (unsigned age = 1; age <= 96; ++age)
+    {
+        ++g_cameraTick;
+        canWalk = age >= 91;
+        memory[player+280] = launch + 112 * (age <= 40 ? 0 : age <= 43 ? 100 :
+                                            age <= 70 ? 101 : age <= 90 ? 102 : 400);
+        memory[player+212] = age <= 40 ? age : age <= 90 ? age-40 : age-90;
+        memory[player+kPosture] = age <= 40 ? 14 : age <= 43 ? 20 : age <= 70 ? 14 : 1;
+        memory[player+890] = age >= 71 && age <= 90 ? 2 : 0;
+        assert(ClassicProtectFall(nullptr,player) == (age < 96));
+        if (age == 71)
+        {
+            auto interrupted = g_classicFall;
+            assert(!interrupted.Protect(g_cameraTick+1,player,107u<<16,42,1,1,2,false));
+            assert(!interrupted.fighter);
+        }
+    }
+    assert(!g_classicFall.fighter);
+    for (auto actor : {player,soldier})
+    {
+        FallRecovery failed{0,player,100};
+        assert(!failed.Protect(1,actor,actor == player ? 100 : 77,launch,1,14,0,false));
+        assert(!failed.fighter);
+    }
+    FallRecovery interrupted{0,player,100};
+    assert(interrupted.Protect(1,player,77,launch,1,14,0,false));
+    assert(!interrupted.Protect(2,player,76,launch,2,14,0,false));
+    assert(!interrupted.fighter);
+    canWalk = false;
+    moveName = "Fu_lp00";
+}
+
 int main()
 {
+    TestFallRecovery();
     static_assert(StandingJab(295, 0, "Kz_lp00", Contact{8}, 8));
     static_assert(StandingJab(0, 7, "Fu_lp00F", Contact{5, 8, Contact::counter}, 7));
     static_assert(StandingJab(0, 42, "Ju_lp00", Contact{4}, 4));
@@ -183,12 +238,12 @@ int main()
     memory[player + 280] = 100;
     memory[player + kPosture] = 14;
     root = {};
-    constexpr float launch[] = {515, 365, 215, 125};
+    constexpr float launchTravel[] = {515, 365, 215, 125};
     for (unsigned frame = 1; frame <= 38; ++frame)
     {
         ++g_cameraTick;
         g_motion[0] = {player, root.x, root.z};
-        root.x -= frame <= 4 ? launch[frame - 1] : 65.f;
+        root.x -= frame <= 4 ? launchTravel[frame - 1] : 65.f;
         memory[player + 212] = frame;
         ClassicApplyReaction(ctx, nullptr, player, 0);
         if (frame == 1) assert(root.x == -189);

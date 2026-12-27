@@ -393,6 +393,18 @@ def soldier_clips(game):
         yield action, index, json.dumps(name), hit, native, level, start, last
 
 
+def soldier_labels(exe):
+    """The four consecutive HUD name records in the supported US executable."""
+    labels = []
+    for rank in range(4):
+        start = 0x12B98 + 20*rank
+        name = exe[start:start+8].partition(b"\0")[0]
+        if len(exe) < start+8 or exe[start-8] != 22+rank or not re.fullmatch(b"[A-Z]{3,7}", name):
+            raise ValueError("Unexpected Force soldier label record")
+        labels.append(name.decode("ascii"))
+    return labels
+
+
 def generate(root, overlay, scripts, exe, blocks, game):
 
     def read(address, fmt):
@@ -446,6 +458,7 @@ def generate(root, overlay, scripts, exe, blocks, game):
     stages = [" ".join(label(ptr) for ptr in read(0x800B6558 + i * 8, "II")).strip()
               for i in range(5)]
     out.append("inline constexpr const char* stageNames[] = " + braces(map(json.dumps, stages)) + ";")
+    out.append("inline constexpr const char* soldierNames[] = " + braces(map(json.dumps, soldier_labels(exe))) + ";")
     out.append("inline constexpr const char* fighterNames[] = " + braces(map(json.dumps, names(root))) + ";")
     out.append("// Route index = T3 fighter ID * 4 + outfit. -1 uses the default outfit.")
     routes = []

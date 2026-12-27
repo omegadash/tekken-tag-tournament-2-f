@@ -19,6 +19,12 @@ int main()
     static_assert(!PartnerMid(true,3,296,1,false,2) && !PartnerMid(true,1,296,1,true,2));
     static_assert(!PartnerMid(false,3,296,1,true,2) && !PartnerMid(true,3,296,2,true,2));
     static_assert(!PartnerMid(true,3,296,1,true,4) && !PartnerMid(true,3,295,1,true,2));
+    static_assert(OpeningWait(1,3,2,false,0,false,3812) == 3);
+    static_assert(OpeningWait(1,3,3,false,0,false,3812) == 2);
+    static_assert(OpeningWait(1,3,0,false,0,true,296) == 0);
+    static_assert(OpeningWait(1,3,0,true,0,true,355) == 3);
+    static_assert(OpeningWait(1,3,0,true,0,false,355) == 1);
+    static_assert(OpeningWait(1,3,2,false,2,false,3812) == 1);
     static_assert(PursueString(3,0,2,0,false,2630) && !PursueString(3,0,1,0,false,2630));
     static_assert(!PursueString(3,0,2,0,true,2630) && !PursueString(3,0,3,8,false,2630));
     static_assert(!PursueString(2,0,2,0,false,2630) && !PursueString(3,2,2,0,false,2630));
@@ -149,6 +155,9 @@ int main()
     assert(!PressureLine(-1537,-758,1714,690));
     assert(!PressureLine(1840,500,1907,690));
     assert(!PressureLine(55,260,266,690));
+    static_assert(!LeadSpacing(2,2,100) && !LeadSpacing(3,1,100));
+    static_assert(!LeadSpacing(3,2,18) && LeadSpacing(3,2,19) == 1650.f);
+    static_assert(!LeadSpacing(3,3,100));
     float travel = 0;
     for (unsigned age=1; age<=36; ++age)
     {

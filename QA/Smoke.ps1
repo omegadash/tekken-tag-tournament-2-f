@@ -9,6 +9,7 @@ param(
     [ValidateSet('Easy','Normal','Hard','VeryHard')] [string]$Difficulty = 'Normal',
     [ValidateSet('LEFT','RIGHT','UP','DOWN')] [string]$RosterStep,
     [string]$ResumeFrom,
+    [switch]$AllowBuildChange,
     [ValidateRange(0,20)] [int]$RetryLimit = 0,
     [switch]$CameraTrace,
     [switch]$Sustained,
@@ -62,6 +63,14 @@ if ($ResumeFrom) {
 if ($WithKeys -and $Goal -eq 'Run') { $Stages = 5 }
 if (!$WithKeys -and $Stages -eq 5) { throw 'Underground needs -WithKeys in the test profile' }
 $play = (Resolve-Path "$PSScriptRoot\..\Play").Path
+# Catch a rebuild before replaying an entire chapter sequence. Single
+# profile migration tests can opt in. Progression always audits the copies.
+if ($ResumeFrom -and !$AllowBuildChange) {
+    $priorExe = Join-Path $source.FullName ($source.Name.Substring(16) + '.exe')
+    if ((Get-FileHash -LiteralPath $priorExe).Hash -ne (Get-FileHash -LiteralPath "$play\ClassicForce.exe").Hash) {
+        throw 'Build changed since ResumeFrom. Start a fresh campaign or use -AllowBuildChange for a migration test.'
+    }
+}
 $image = (Resolve-Path "$GameDir\tekken.img").Path
 $tag = 'CF' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $dir = (New-Item -ItemType Directory -Path "$PSScriptRoot\$(Get-Date -Format yyyyMMdd-HHmmss)-$tag").FullName
@@ -247,7 +256,18 @@ try {
             $firstArena = $r.arena
         }
         if ($null -ne $awaitingArena) {
-            if ($r.arena -eq $awaitingArena) { continue }
+            if ($r.arena -eq $awaitingArena) {
+                # A previous attack sequence can still own the A button
+                # when the tally first becomes ready. Require 180 more
+                # actual result ticks before trying a fresh edge. A frozen
+                # trace during stage loading never queues another press.
+                if ($r.phase -eq 2 -and $r.ready -and $r.tick - $confirmedAt -ge 180) {
+                    Write-Output "Confirming the chapter $($r.chapter) tally again at $($r.tick)"
+                    Send-GamePad 'A 250 260'
+                    $confirmedAt = $r.tick
+                }
+                continue
+            }
             $awaitingArena = $null
             if ($Goal -eq 'Transfer' -and $r.arena -ne $firstArena -and $r.hp -gt 0) { $passed = $true }
         }
@@ -347,6 +367,10 @@ try {
                 $passed = $true
                 break
             }
+            if ($Capture -and $r.phase -eq 0 -and $r.tick - $observeStart -ge 115 -and
+                !(Test-Path -LiteralPath "$dir\fight.png")) {
+                Save-GameFrame 'fight'
+            }
             # The move fixture includes a knockdown. Without a direction
             # the neutral defender may stay down for the rest of the test.
             # Tap forward only on the floor. Leave wake protection intact.
@@ -400,8 +424,9 @@ try {
             if ($Goal -eq 'Clear' -or ($Goal -eq 'Run' -and $clears -ge $Stages)) { $passed = $true }
             if ($passed) { break }
             $awaitingArena = $r.arena
+            $confirmedAt = $r.tick
             Start-Sleep -Milliseconds 200
-            Send-GamePad 'A 150 180'
+            Send-GamePad 'A 250 260'
             continue
         }
         if ($passed) { break }

@@ -78,7 +78,10 @@ struct ExtraDefeat
 // scroll and gate count belong to the simulation, never to a render pass.
 struct Stage
 {
-    static constexpr int arenas[] = {11, 5, 17, 15, 16};
+    // Heavenly Garden's foreground hides the whole Underground duel
+    // from the Force camera. Use the open lower level for that fight.
+    // Chapter, spawn, opponent and reward still use the fifth route.
+    static constexpr int arenas[] = {11, 5, 17, 15, 17};
     static constexpr int firstArena = arenas[0];
     static constexpr unsigned bossSlot = 1;
     static constexpr unsigned maxFrames = 99*60, fullLife = 130u << 16;

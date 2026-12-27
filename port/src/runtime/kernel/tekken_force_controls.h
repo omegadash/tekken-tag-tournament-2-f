@@ -24,6 +24,15 @@ struct PlayerControls
         rbHeld_ = holdUsed_ = rb;
     }
 
+    // A combat crouch consumes the first Down. Its release must not
+    // turn a later Down into the second half of a sidestep gesture.
+    void BeginCrouch()
+    {
+        nativeVerticalHold = true;
+        released_ = false;
+        tapDirection_ = 0;
+    }
+
     // Only the empty GO corridor owns this gesture. In combat the native
     // command history must still receive ordinary dashes and running attacks.
     void SampleAdvance(uint64_t now, int horizontal, bool attack, bool rb = false)
@@ -80,6 +89,7 @@ struct PlayerControls
         }
         if (depth != previousDepth_)
         {
+            nativeVerticalHold = false;
             if (previousDepth_ && tapDirection_ == previousDepth_)
                 released_ = now - tapAt_ <= kDoubleTapMs;
             if (depth)
@@ -109,7 +119,7 @@ struct PlayerControls
         }
         if (stepDirection_ && depth != stepDirection_ && now >= stepUntil_) stepDirection_ = 0;
         depthMotion = stepDirection_;
-        nativeVerticalHold = depth && !depthMotion && now - heldAt_ >= kDoubleTapMs;
+        nativeVerticalHold = depth && !depthMotion && (nativeVerticalHold || now - heldAt_ >= kDoubleTapMs);
         return action;
     }
 

@@ -1,5 +1,59 @@
 # Verification
 
+## Classic 8 through 13
+
+The standalone Windows build in Play has SHA-256 `5A864DD18894E60F3F271C5157A62B4445E0BF7F011ABEFFA8FBC03366FD20C4`. The importer verified all three private headers and matched 770 powers for 35 fighters. The nine compiled test targets and 115 Python tests passed. The test profiles, game inputs and generated data stay local.
+
+[Comparison with Expanded](CLASSIC-13.md) covers nine soldier encounters, four gate openings and the Doctor. All measurements below use the same executable. The earlier tests that revealed the wake and arena failures are described separately.
+
+### Play and controls
+
+- Normal Jun cleared Backstreets without a retry. The 4,717 recorded stage ticks ended at 13,960 points after the tally, 35 HP and one heal. The player remained in view. Both the player and the attacker projected inside the view on 12 of 14 attack starts.
+- The Hard and Very Hard roster probes selected different fighters and reached the first encounter. They checked the difficulty settings, roster changes and startup. They did not test complete campaigns on those settings.
+- Xiaoyu's Up and Down taps in Darkness moved 717 and 575 units respectively in the requested depth direction. Standing and forward jab probes passed. Jun's X+A throw paired the animations for 93 ticks, dealt 35 timed damage to a soldier with 15 HP remaining and awarded 700 points.
+- The isolated move probe exercised 305, 376, 3805, 373, 375 and 364. All six reached the live collision query. Five were guarded. The last hit at frame 23 for 18 damage. Forced move probes test motion and contact. They are excluded from ordinary CPU choice statistics.
+
+### Earned key route
+
+The four Easy runs used Jun and ordinary controller inputs. They started at zero progress and earned the three keys, with one reward saved at the end of each run. The fourth crossed from Fortress to Underground with 123,780 points, full life and 60 seconds. Defeating the Doctor saved progress 4. The independent Play profile stayed at 0 with camera pullback 72.
+
+| Run | Entry → saved | Clears | Retries | Last stage | HP | Score after tally |
+| ---: | --- | ---: | ---: | --- | ---: | ---: |
+| 1 | 0 → 1 | 4 | 1 | Fortress | 84 | 129,640 |
+| 2 | 1 → 2 | 4 | 0 | Fortress | 81 | 127,560 |
+| 3 | 2 → 3 | 4 | 1 | Fortress | 45 | 118,430 |
+| 4 | 3 → 4 | 5 | 0 | Underground | 110 | 137,350 |
+
+Both retries occurred in Fortress. All 17 successful stage clears and both failed attempts passed the strict checks. The saved INI matched the following entry INI byte for byte at all three handoffs. All four executable copies matched the Play build.
+
+Across 81,764 recorded ticks, 7,205 had wake protection. No fresh enemy attack or incoming contact occurred during those protected ticks. The traces include 224 enemy starts, ten of them committed follow-throughs. All 1,187 logged direct contacts matched the local Expanded damage calculation, including 68 guards, 86 counters and 55 airborne contacts. Categories can overlap. This check uses the actual reported power and hit region. It does not test whether the same attack would have connected in Expanded.
+
+The two lost attempts had 315 raw framing flags after KO. The independent torso projection was inside the view for all recorded ticks. Player and attacker projected together on all 224 starts. A separate Normal Backstreets run had two starts with one actor outside view. Direct Doctor captures and the linked clear screen were checked visually.
+
+Nine separate soldier probes produced 7,486 matched ticks across three versions. Each window had equal starting HP and no horizontal input mismatch, lost HP without a contact or unassigned player contact. Across their complete traces 92 contacts with the player and three contacts between soldiers matched the reference damage calculation. All 106 enemy starts used direct native entries. The five separate gate and Doctor openings recorded 17 contacts, all matching the calculation, with no incoming hit or new attack in 547 protected ticks.
+
+### Issues caught during testing
+
+- An earlier run completed all four chapters but failed verification. A soldier's automatic running attack dealt 10 damage 63 ticks after the first soldier launched the player. No fresh CPU command was necessary. Both incoming contact paths now respect wake protection. The player can attack during recovery. The verifier still rejects incoming contact or fresh enemy input while protected.
+- The previous Underground arena obscured both fighters in captures even though their projected torsos were in view. Fallen Garden now hosts Underground as well as Darkness. The fifth encounter has its own chapter index, clock and opponent. A direct replay confirmed a visible floor and both fighters. Captures and projection statistics answer different questions.
+- A confirmation press was missed after a tally during a development run. The replay now waits for another 180 live ticks at the same completed tally before pressing A again. It leaves a frozen loading trace alone.
+
+### Repeating the checks
+
+Use PowerShell 7.4 and your local game files. Run the importer before compiling if upgrading from Classic 7. The first command assumes local headers are present.
+
+```powershell
+python -B Import-Force.py --check
+.\Build.ps1
+python -B -m unittest discover -s port/tools -p "test_force_*.py"
+.\QA\Progression.ps1 -Difficulty Easy -RetryLimit 18 -TimeoutSec 2400 -CaptureFinal
+.\QA\Smoke-Moves.ps1
+.\QA\Smoke.ps1 -Goal Throw -TimeoutSec 240
+python -B QA/VerifyThrow.py $throwFolder
+```
+
+For a repeat audit, pass four completed QA directories in order to `QA/Progression.ps1 -Completed $folders`. Each directory contains a copy of the executable used. The verifier requires identical SHA-256 values. Only use `-AllowMixedBuilds` to examine four completed historical runs. This also allows the old Underground arena. A separate `Smoke.ps1 -ResumeFrom` migration test may opt into `-AllowBuildChange`. The standard run starts with no keys, copies only the preceding earned settings and uses no progression override.
+
 ## Classic 7
 
 The standalone Play executable has SHA-256 `6D463CD1CD9E40DBF6D17EA9A91D30B8E57A20CF9EDF01D69ED8B6759A21D137`. Two earlier Classic 7 builds used `EF9C9D1B67DFE09B1332137C1EF2584B21CEC4906BDE64365AB851394F1C322D` and `E43791D170200891CFCF6F7E5E1EA4D6E17F15951152D3CAFA1FF7412D8A64DC`. All three passed all nine CTest targets. All 109 Python tests passed. Import-Force.py --check reproduced the three private headers and verified 770 attack powers across 35 fighters against the local files.

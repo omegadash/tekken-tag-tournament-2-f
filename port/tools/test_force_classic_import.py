@@ -8,6 +8,31 @@ importer = runpy.run_path(str(Path(__file__).resolve().parents[2] / "Import-Forc
 match = importer["matched_attacks"]
 
 
+class RankLabels(unittest.TestCase):
+    def setUp(self):
+        self.data = bytearray(0x12B98 + 4*20)
+        self.labels = ['RED', 'BLUE', 'GREEN', 'VIOLET']
+        for index, label in enumerate(self.labels):
+            at = 0x12B98 + index*20
+            self.data[at-8] = 22+index
+            self.data[at:at+len(label)] = label.encode('ascii')
+
+    def test_reads_in_rank_order(self):
+        self.assertEqual(importer['soldier_labels'](self.data), self.labels)
+
+    def test_rejects_missing_or_incomplete_record(self):
+        for end in (0, 0x12B98, 0x12B98 + 3*20 + 6):
+            with self.assertRaises(ValueError):
+                importer['soldier_labels'](self.data[:end])
+
+    def test_rejects_wrong_slot_and_non_labels(self):
+        for at, value in ((0x12B98-8, 23), (0x12B98+20, 0), (0x12B98+40, 0xff)):
+            invalid = self.data.copy()
+            invalid[at] = value
+            with self.assertRaises(ValueError):
+                importer['soldier_labels'](invalid)
+
+
 class MotionTiming(unittest.TestCase):
     def setUp(self):
         self.local = bytearray(16384)

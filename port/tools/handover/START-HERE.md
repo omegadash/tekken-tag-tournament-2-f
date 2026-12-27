@@ -1,22 +1,23 @@
-# Classic 7
+# Classic 13
 
-Continue on `tekken-force-classic` after Classic 6 at 9963970. This is the standalone offline port. Start with CLASSIC-FORCE.md for the launcher, CLASSIC-7.md for measured results and VERIFICATION.md for the tested builds. The older parent branch history in port/tools/tekken_force_roadmap.md belongs to the two-arena project.
+Continue on `tekken-force-classic` after Classic 7 at 9a22808. This branch is the standalone offline mode. Start with CLASSIC-FORCE.md for the launcher, CLASSIC-13.md for measurements and VERIFICATION.md for the current test procedure.
 
 ## Build and play
 
-Use your own Expanded 1.6.0 installation, supported US disc and TTT2 TU3 files. Run Import-Force.py with the Expanded folder, then repeat with --check. Use --tag-game for a nondefault Game folder. Run Build.ps1 and open Play-Classic-Force.cmd. Pick TEKKEN FORCE. Rebuilding preserves Play settings and keys. The source distribution excludes game data, generated headers and executables.
+Use your own supported US disc, Expanded 1.6.0 installation and TTT2 TU3 game files. Regenerate the three ignored headers with Import-Force.py and repeat with --check. Use --tag-game if the game directory differs from the default. The current build checks for the new rank labels. Run Build.ps1 and open Play-Classic-Force.cmd. Select TEKKEN FORCE. Rebuilds preserve the settings and progress in Play.
 
-## Current checks
+## What to check
 
-All nine CTest targets and 109 Python tests passed. The importer verified three private headers and 770 attack powers across 35 fighters. Use PowerShell 7.4 and Python on PATH.
+- The new rank tabs identify each active soldier and show the seconds awarded for a KO. The key ring tracks campaign progress. Underground now shares Fallen Garden with Darkness. Heavenly Garden hid the entire fight. Check actual captures alongside projected torsos.
+- Normal Xiaoyu observations cover nine soldier fights and all five bosses. The first four contacts in the late Darkness pair matched the reference ticks and damage. The late Fortress pair held opposite sides for 680 of 948 shared ticks against 686 in Expanded. The Doctor's opening dive dealt 25 at tick 83 in both games. Its later moves diverge.
+- The independent input and damage checks matter. A prior build cleared all the stages but took an uncommanded entry hit while rising. Protect incoming collision as well as CPU decisions and leave the player's get-up inputs active. Test standing guard, follow-throughs, allied damage and timed throw scoring separately.
+- Native tests passed on all nine targets and the Python suite passed 115 tests. The importer matched 770 powers for 35 fighters. The Normal Backstreets clear used Jun. Hard and Very Hard were opening checks only.
+- Four linked Jun runs on Easy earned progress 1, 2, 3 and 4 using one executable. All 17 clears passed verification, including the Doctor. Two Fortress retries occurred across the first three runs. The last run finished without retries at 137,350 points and 110 HP.
 
-- Compare an Expanded recording and private Classic traces with QA/Compare.py --chapter 3 --spacing --pressure --ticks 1100. Get a new trace with QA/Smoke.ps1 -Goal Observe -Xiaoyu -WithKeys -Sustained -Chapter 3 -TimeoutSec 240. Add -ObserveInput NEUTRAL for guard or -RankPair 3 for a late pair. Check matching input and starting HP. CLASSIC-7.md covers all nine samples.
-- The late Darkness opening matched the first four commands and contact ticks. The Fortress guard matched one hit, 13 blocks and 118 HP. The rank-three Fortress pair stood on opposite sides for 394 of 838 shared ticks, up from zero in Classic 6. Expanded recorded 655.
-- Confirm actual enemy interceptions in the classic-friendly events. They can produce a soldier KO and time gain but must award zero score. Never count them as incoming player hits. The neutral Fortress reference includes three partner KOs that were absent in Classic 7.
-- Jun cleared Backstreets on Normal without retries, finishing with 86 HP, one heal and 20,700 points after the tally. Strict verification passed over 4,478 stage ticks with no framing misses. The separate Play profile stayed at zero. The complete linked three-key and Doctor clear was on Classic 6. QA/Progression.ps1 -Difficulty Easy runs the longer campaign sequence. Supply the previous QA folders in order with -Completed to resume or check them. QA/Smoke-Moves.ps1 checks selected motions. For a live throw use QA/Smoke.ps1 -Goal Throw -TimeoutSec 240 and QA/VerifyThrow.py.
+## Recheck
 
-## Remaining work
+Use PowerShell 7.4 and Python. QA/Progression.ps1 -Difficulty Easy -RetryLimit 18 -TimeoutSec 2400 -CaptureFinal runs the complete linked route. To audit earlier completed runs, supply the folders in order with -Completed. For observations use QA/Smoke.ps1 -Goal Observe -Xiaoyu -WithKeys -Sustained -Chapter 3 -TimeoutSec 240 and QA/Compare.py --spacing --pressure --ticks 1100. See CLASSIC-13.md for the other probe options.
 
-Look at the later partner sequences and the depth and timing of the approach. The first right kick in late Darkness hit a different body region. The standing Darkness replay had nine blocks against twelve in Expanded. Native animation, hit shapes and turn decisions can diverge even when the first inputs match. A torso projection check does not detect occlusion.
+Areas for further measurement include the timing of later attacks after a knockdown, late gate boss sequences, enemy interceptions, the excess time spent close to the player and attack pauses against idle players. Native TTT2 models and arenas remain in use. Comparisons reflect specific characters, difficulties and inputs.
 
-Keep game files, generated headers, builds, logs, profiles, recordings and Git recovery archives private. Preserve previous handovers. Include a fresh documentation-only handover ZIP in each commit and verify the private recovery archive. Do not push or merge without authorization.
+Keep local game files, generated content, builds, recordings, profiles, logs and recovery archives private. Preserve older handovers. Include a new documentation-only handover ZIP in each commit and verify the private recovery archive. Do not push or merge without authorization.

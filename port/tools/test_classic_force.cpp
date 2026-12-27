@@ -5,7 +5,43 @@
 #include "../src/runtime/kernel/classic_boss.h"
 #include <cassert>
 #include "../src/runtime/kernel/classic_stride.h"
+#include "../src/runtime/kernel/tekken_force_arena.h"
 using tekken_force::classic::RouteBoss;
+namespace gateChecks {
+using namespace tekken_force::classic;
+static_assert(GateRegion(8,1,11,1,"Km_lk00F",30,0x80400000) == 2);
+static_assert(GateRegion(8,1,11,3,"Km_lk00F",30,0x80400000) == 2);
+static_assert(GateRegion(8,3,13,1,"He_Gosyouha",25,0x80400000) == 2);
+static_assert(GateRegion(8,3,13,2,"He_Gosyouha",25,0x80400000) == 8);
+static_assert(GateRegion(8,3,13,1,"He_Gosyouha",25,0x80600000) == 8);
+static_assert(GateRegion(8,3,13,1,"He_Gosyouha",25,0x90000000) == 8);
+static_assert(GateRegion(8,3,13,1,"He_Gosyouha",25,0x80440000) == 8);
+static_assert(GateRegion(9,3,13,1,"He_Gosyouha",25,0x80400000) == 2);
+static_assert(GateRegion(9,3,13,2,"He_Gosyouha",25,0x80400000) == 9);
+static_assert(GateRegion(9,1,11,1,"Km_lk00F",30,0x80400000) == 9);
+static_assert(GateRegion(8,1,43,1,"Km_lk00F",30,0x80400000) == 8);
+static_assert(GateRegion(8,1,11,1,"Km_lk00F",35,0x80400000) == 8);
+static_assert(GateTurn(4,1,0) && GateTurn(3,1,10));
+static_assert(!GateTurn(3,0,10) && !GateTurn(3,1,9) && !GateTurn(2,1,20));
+static_assert(GateStarter(0,2,0) && GateStarter(1,11,0) && GateStarter(2,9,0));
+static_assert(!GateStarter(0,2,1) && !GateStarter(1,43,0) && !GateStarter(3,13,0));
+static_assert(OpeningPalm(3,13,0,0,2045) && OpeningPalm(3,13,0,-540,1820));
+static_assert(!OpeningPalm(3,13,1,0,2045) && !OpeningPalm(3,13,0,541,2045));
+static_assert(!OpeningPalm(3,13,0,0,2051) && !OpeningPalm(3,13,0,0,1536));
+static_assert(!OpeningPalm(3,11,0,0,2045) && !OpeningPalm(2,13,0,0,2045));
+static_assert(PalmStep(0) == 0 && PalmStep(13) == 0);
+static_assert([] {
+    float travel = 0;
+    for (unsigned age = 1; age <= 12; ++age) travel += PalmStep(age);
+    return travel == 636.f;
+}());
+static_assert(DoctorPressure(336,0x6008,true,721) == 3650);
+static_assert(DoctorPressure(336,0x6008,false,721) == 336);
+static_assert(DoctorPressure(3659,0x6008,true,1201) == 3659);
+static_assert(DoctorPressure(336,0x4006,true,721) == 336);
+static_assert(DoctorAdvance(30,775,420) == 5 && DoctorAdvance(30,1200,0) == 30);
+static_assert(DoctorAdvance(30,-500,0) == 0 && DoctorAdvance(30,1200,-541) == 0);
+}
 static_assert(RouteBoss(9,0).fighter == 0 && RouteBoss(9,1).fighter == 5);
 static_assert(RouteBoss(9,2).fighter == 6 && RouteBoss(9,3).fighter == 13);
 static_assert(RouteBoss(42,0).fighter == 22 && RouteBoss(42,1).fighter == 14);
@@ -53,14 +89,56 @@ void TestStride()
     assert(tap.Sample(13,0,true) == -1);
     assert(!tap.Sample(14,0,true));
     assert(!tap.Sample(16,1,true));
+    assert(!tap.Crouch(25) && tap.Crouch(26));
     assert(!tap.Sample(27,0,true)); // A held direction keeps crouch/jump.
+    assert(!tap.Crouch(27));
     assert(!tap.Sample(29,1,false));
+    assert(!tap.Crouch(39));
     assert(!tap.Sample(30,1,true));
     assert(!tap.Sample(31,0,true)); // Direction consumed in an attack.
     assert(!tap.Sample(32,1,true));
     assert(tap.Sample(36,0,true) == 1);
     assert(!tap.Sample(37,0,false));
     assert(!tap.Sample(38,0,true));
+    // Expanded, first nine moving ticks of 283 and 285. Each input is
+    // the target's floor position relative to the player's starting point.
+    // Recompute the bearing using the simulated player, on both sides.
+    const auto stepArc = [](int direction, const FloorPoint (&targets)[9], float x, float z)
+    {
+        for (float sign : {1.f,-1.f})
+        {
+            classic::LateralStride step;
+            FloorPoint player{};
+            unsigned tick = 0;
+            for (const auto target : targets)
+            {
+                const float speed = step.Step(++tick,direction,7);
+                assert(step.Step(tick,direction,7) == speed && step.frame == tick);
+                const float dx = sign*target.x-player.x, dz = -target.z-player.z;
+                assert(step.Track(7,sign*dx,std::hypot(dx,dz)));
+                auto axis = StepAxis(dx,dz,1,0);
+                step.Turn(axis.x,axis.z,sign);
+                assert(axis.z > 0.f);
+                player.x += direction*speed*axis.x;
+                player.z += direction*speed*axis.z;
+            }
+            assert(std::hypot(player.x-sign*x,player.z+z) < 3.f);
+            assert(!step.Track(8,1200,1250)); // Replacement or manual cycle.
+            assert(!step.Track(7,-1200,1250)); // Crossed the player.
+            assert(!step.Track(7,200,1250)); // Almost entirely in depth.
+            step.Step(10,direction,7);
+            assert(!step.Track(7,1200,1250)); // Held strafe.
+            assert(step.Step(11,direction,7) == 24.f);
+            step.Step(14,direction,8);
+            assert(step.Track(8,1200,1250) && step.frame == 1);
+        }
+    };
+    stepArc(-1,{{4200,1039},{4183,1022},{4156,995},{4122,965},{4085,934},
+                {4047,902},{4010,871},{3979,845},{3955,849}},39,732);
+    stepArc(-1,{{1175,245},{1188,247},{1204,251},{1216,253},{1226,255},
+                {1233,257},{1235,257},{1235,257},{1235,257}},178,697);
+    stepArc(1,{{3468,-190},{3364,-184},{3260,-179},{3158,-173},{3015,-166},
+               {2901,-159},{2799,-154},{2727,-150},{2661,-147}},154,-633);
     classic::LateralStride side;
     float travel = 0;
     for (int t=1; t<=9; ++t) travel += side.Step(t,-1);
@@ -283,6 +361,7 @@ void PlayChapter(Run& run, bool last)
     Stage s;
     run.Enter(s, -100);
     assert(s.chapter == c && s.arena == Stage::arenas[c]);
+    static_assert(Stage::arenas[4] == 17 && Stage::arenas[4] != Stage::arenas[3]);
     assert(s.score == run.entryScore && s.frames == run.entryFrames);
     if (c == 4) assert(s.Boss() && s.frames == 3600 && s.actors[Stage::bossSlot].along == 2517);
     else

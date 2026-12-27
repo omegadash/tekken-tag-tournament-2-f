@@ -10,6 +10,11 @@ using namespace tekken_force::classic;
 
 int main()
 {
+    static_assert(SoldierGuardLink(300,false,44,55) == 50);
+    static_assert(SoldierGuardLink(300,true,44,55) == 44);
+    static_assert(SoldierGuardLink(300,false,0,55) == 0);
+    static_assert(SoldierGuardLink(300,false,44,48) == 44);
+    static_assert(SoldierGuardLink(301,false,44,54) == 44);
     static_assert(SoldierMove(1200,0,2,1,false,true,false,1,0,false,true) == 353);
     static_assert(SoldierMove(1200,0,2,0,false,true) == 300);
     static_assert(SoldierMove(1050,2,2,1,false,false,false,2,353,false,true,true) == 353);
@@ -20,6 +25,9 @@ int main()
     static_assert(SoldierMove(1200,0,2,3,true,true) == 296);
     static_assert(SoldierMove(1200,0,3,3,true,true) == 3808);
     static_assert(SoldierMove(950,1,3,0,true,true,false,1,0,false,true) == 355);
+    static_assert(SoldierMove(950,5,3,0,true,false,false,1,0,false,true) == 301);
+    static_assert(SoldierMove(950,5,3,0,true,false,false,1,0,false,false) == 355);
+    static_assert(SoldierMove(950,5,2,0,true,false,false,1,0,false,true) == 355);
     static_assert(SoldierPower(3808,10) == 10 && SoldierCommand(3808) == 0x1006u);
     static_assert(SoldierPower(354, 20) == 20 && SoldierPower(355,13) == 12);
     static_assert(SoldierPower(356, 11) == 10 && SoldierCommand(356) == 0x2002u);

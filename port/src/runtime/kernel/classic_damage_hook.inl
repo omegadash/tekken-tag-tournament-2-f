@@ -62,12 +62,30 @@ PPC_FUNC(sub_822E63E8)
     const auto nativeRegion = GRead32(base, hit + 36), flags = GRead32(base, hit + 60);
     // The direct clip is cleared on the way back to idle. Keep the
     // actual block result until the next strike or the decision expires.
-    if (!friendly && action == 3812 && (flags & tekken_force::classic::Contact::guarded) &&
+    if (!friendly && (action == 3812 || action == 300) && (flags & tekken_force::classic::Contact::guarded) &&
         g_attackOwner >= 0 && Enemies(base)[g_attackOwner] == source)
-        g_enemies[g_attackOwner].guardedKick = true;
-    const auto region = (action == 3659 || action == 300) ? tekken_force::classic::DamageRegion(
-        nativeRegion,GRead32(base,source+(action == 300 ? 88 : 84)),action,
-        MoveName(base,GRead32(base,source+280)),raw,flags) : nativeRegion;
+    {
+        auto& enemy = g_enemies[g_attackOwner];
+        if (action == 3812) enemy.guardedKick = true;
+        else if (enemy.swing.action == action && enemy.swing.move == GRead32(base,source+280))
+        {
+            auto& window = enemy.swing.window;
+            window.link = tekken_force::classic::SoldierGuardLink(action,g_attackOwner != 0,
+                window.link,window.neutral);
+        }
+    }
+    const auto advancingChain = !friendly && !g_stage.Boss() && g_stage.chapter == 2 &&
+        g_attackOwner == 0 && g_stage.actors[0].rank == 3 && source == Enemies(base)[0] &&
+        g_enemies[0].swing.move == GRead32(base,source+280) ? g_enemies[0].chain : 0u;
+    const auto mappedRegion = (action == 3659 || action == 300 || (!friendly && action == 301) ||
+        (advancingChain && action == 353)) ?
+        tekken_force::classic::DamageRegion(
+            nativeRegion,GRead32(base,source+(action == 3659 ? 84 : 88)),action,
+            MoveName(base,GRead32(base,source+280)),raw,flags,advancingChain) : nativeRegion;
+    const auto region = !friendly && source != PlayerFighter(base) && g_stage.Boss() ?
+        tekken_force::classic::GateRegion(mappedRegion, g_stage.chapter, GRead32(base,source+84),
+            g_enemies[tekken_force::Stage::bossSlot].attacks,
+            MoveName(base,GRead32(base,source+280)),raw,flags) : mappedRegion;
     const tekken_force::classic::Contact contact{
         ClassicPower(base, source, action, raw), region, flags,
         ClassicPower(base, victim, ClassicAction(base, victim), defendingPower),

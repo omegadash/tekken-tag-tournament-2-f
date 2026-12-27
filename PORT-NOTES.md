@@ -1,5 +1,7 @@
 # How the port works
 
+[Classic 8 through 13](CLASSIC-13.md) covers the follow-up on partner spacing, guarded links, recovery, gate bosses, the Doctor, locked steps and the key route. See [VERIFICATION.md](VERIFICATION.md) for test coverage.
+
 [Classic 7](CLASSIC-7.md) measures the approach, standing guard and both soldiers across nine encounters. See [Classic 6](CLASSIC-6.md) for the two launch reactions, committed follow-ups, running kick, Doctor entry and framing on falls. See [Classic 5](CLASSIC-5.md) for sustained pressure, guarded attacks, imported recovery and contact checks. See [Classic 4](CLASSIC-4.md) for shared attack timers, soldier move selection and recovery. [Classic 3](CLASSIC-3.md) covers movement and reactions. [Classic 2](CLASSIC-2.md) explains power matching and camera movement. The original design and first gameplay pass are recorded below.
 
 The local Expanded 1.6.0 tree includes the US disc, generated executable code and optional guest additions. The Force encounter interpreter and event scripts load from Track 1. The host project already supplies TTT2 combat and camera hooks. This build combines the original campaign data with those hooks.
@@ -8,7 +10,7 @@ The branch starts from `0852db1eaec3ec63ea5663e75be55b2c44a58c81`. It uses the i
 
 ## Imported data
 
-[Import-Force.py](Import-Force.py) checks the US Track 1 and executable hashes before reading the data. It skips the 24-byte raw sector header and reads 2,048 payload bytes from each 2,352-byte sector. The generated `classic_scripts.h` stores 248 records including the four ending markers. The fifth fight has no scrolling script.
+[Import-Force.py](Import-Force.py) checks the US Track 1 and executable hashes before reading the data. It skips the 24-byte raw sector header and reads 2,048 payload bytes from each 2,352-byte sector. The generated `classic_scripts.h` stores 248 records including the four ending markers. The fifth fight has no scrolling script. The importer also checks four soldier IDs and their display labels before writing the local header. The rank tabs use the same KO seconds table as the simulation. Each life bar selects one of four pre-rendered strips. Slot reuse, death and boss transitions discard stale rank assignments.
 
 | Chapter | Sector | Payload offset | Records | Boss HP | Clear points | Boss target | TTT2 arena |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -16,9 +18,9 @@ The branch starts from `0852db1eaec3ec63ea5663e75be55b2c44a58c81`. It uses the i
 | Badlands | 253879 | 1712 | 102 | 150 | 10,000 | 50 s | 5 · Arctic Dream |
 | Darkness | 253957 | 160 | 23 | 170 | 15,000 | 60 s | 17 · Fallen Garden |
 | Mishima Fortress | 253984 | 600 | 40 | 250 | 20,000 | — | 15 · Naraku |
-| Underground | — | — | — | 250 | 0 | — | 16 · Heavenly Garden |
+| Underground | — | — | — | 250 | 0 | — | 17 · Fallen Garden |
 
-I chose open TTT2 arenas to accommodate long, uninterrupted travel. Arena names above describe the selected TTT2 backgrounds. Stage titles, scripted event order, locked sections, rear attacks, chicken locations, health tables, boss routes and award values come from the local reference files.
+Open arenas accommodate long, uninterrupted travel. Underground uses the same lower garden as Darkness because the Heavenly Garden foreground obscured both fighters in live captures. Chapter four and the Doctor encounter still use distinct arenas and a normal loading transition. Arena names above describe the selected TTT2 backgrounds. Stage titles, scripted event order, locked sections, rear attacks, chicken locations, health tables, boss routes and award values come from the local reference files.
 
 ### Encounter rules
 

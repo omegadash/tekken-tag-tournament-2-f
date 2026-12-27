@@ -84,10 +84,11 @@ struct Contact
 
 // Expanded's 3659 hit the torso (region 4) in both Underground
 // recordings, including the counter. The standing TU3 substitute
-// can resolve that same dive against the head (8). Translate only
+// can resolve that same dive against regions 8 or 9. Translate only
 // that proxy for damage. Keep the guest's actual contact and pose.
 constexpr unsigned DamageRegion(unsigned region, uint32_t fighter, int action,
-                                std::string_view animation, int power, uint32_t flags)
+                                std::string_view animation, int power, uint32_t flags,
+                                unsigned advancingChain = 0)
 {
     // All seven unblocked 300 contacts in the paired recordings hit
     // region 8. The guest kick can clip region 10 on its way there.
@@ -95,7 +96,21 @@ constexpr unsigned DamageRegion(unsigned region, uint32_t fighter, int action,
     if (region == 10 && (fighter == 98 || fighter == 99) && action == 300 &&
         animation == "Ak_lk00" && power == 25 &&
         !(flags & (Contact::guarded | Contact::airborne | Contact::counter))) return 8;
-    if (region == 8 && fighter == 56 && action == 3659 && animation == "Bv_kamikaze" &&
+    // The three unguarded right kicks in Darkness 2-21 and the lead
+    // in Fortress 3-20 all struck region 3 (14 off 16 power). TU3
+    // sometimes catches region 7 (19) instead. Keep other contacts,
+    // including the torso hits observed on a close or rear approach.
+    if (region == 7 && (fighter == 98 || fighter == 99) && action == 301 &&
+        animation == "Aa_rk00F" && power == 14 && flags == 0x80400000u) return 3;
+    // Darkness 2-21. The advancing lead's second right kick and
+    // crouching punch meet the same region as its first right kick.
+    // Exclude individual pokes, short strings and the other slot.
+    if (advancingChain >= 3 && (fighter == 98 || fighter == 99) && flags == 0x80400000u)
+    {
+        if (action == 301 && region == 4 && animation == "Aa_rk00F" && power == 14) return 3;
+        if (action == 353 && region == 8 && animation == "Pl_t_slpF" && power == 13) return 3;
+    }
+    if ((region == 8 || region == 9) && fighter == 56 && action == 3659 && animation == "Bv_kamikaze" &&
         power == 25 && !(flags & (Contact::guarded | Contact::airborne))) return 4;
     return region;
 }

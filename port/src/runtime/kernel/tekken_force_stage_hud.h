@@ -56,6 +56,9 @@ struct StageHud
     bool marked = false;
     float markerX = 0, markerY = 0;
     float selectedGauge = -1;
+    // Indices into the four cached rank badges. Match the native gauge
+    // order even when the lead slot is vacant or has just been reused.
+    std::array<int,2> ranks{-1,-1};
 
     // Movement only changes the destination rectangle or the progress crop.
     bool SameArtwork(const StageHud& other) const
@@ -94,6 +97,12 @@ struct StageHud
         hud.score = stage.score;
         hud.progress = unsigned(std::clamp(stage.scroll / Stage::length, 0.f, 1.f) * 100);
         hud.bossFight = stage.Boss();
+        if (stage.phase == Phase::Fight && !hud.bossFight)
+        {
+            for (unsigned i : {0u,3u})
+                if (stage.Active(i) && stage.actors[i].life && unsigned(stage.actors[i].rank) < 4)
+                    hud.ranks[i == 3] = stage.actors[i].rank;
+        }
         hud.boss = name;
         hud.movingFight = !stage.mode && stage.phase == Phase::Fight;
         hud.timedOut = stage.timedOut;

@@ -238,6 +238,16 @@ int main()
         for (auto name : {"sRUN__02F", "Mt_lp00", "sWALK_00F", ""})
             assert(!AutomaticRunAttack(name));
         tekken_force::WakeProtection wake;
+        // Darkness. After the running kick the player is still down
+        // when a second soldier runs past at +63, then briefly enters
+        // posture 5. Neither contact window reopens until recovery.
+        for (unsigned age=1; age<=63; ++age)
+        {
+            wake.Sample(age == 63 ? 5 : 14, false, 0);
+            assert(wake.waiting);
+        }
+        wake.Sample(1, true, 0);
+        assert(!wake.waiting);
         wake.Sample(25, false, 0); // Ordinary jumps do not arm the latch.
         assert(!wake.waiting);
         for (unsigned posture : {12u, 14u, 20u})
@@ -346,6 +356,19 @@ int main()
     assert(!firstLoad.SameArtwork(secondLoad));
     loading.entryScore = 0;
     assert(!secondLoad.SameArtwork(StageHud::Loading(loading)));
+    tekken_force::Stage soldiers;
+    soldiers.phase = tekken_force::Phase::Fight;
+    soldiers.Spawn(0,1000,50,0,0);
+    soldiers.Spawn(3,2000,-40,3,1);
+    auto both = StageHud::From(soldiers,0,"");
+    assert(both.ranks[0] == 0 && both.ranks[1] == 3);
+    soldiers.actors[0].life = 0;
+    auto lone = StageHud::From(soldiers,0,"");
+    assert(lone.ranks[0] == -1 && lone.ranks[1] == 3 && lone.SameArtwork(both));
+    soldiers.Spawn(0,-900,10,2,0);
+    assert(StageHud::From(soldiers,0,"").ranks[0] == 2);
+    soldiers.SetMode(2);
+    assert(StageHud::From(soldiers,0,"").ranks[1] == -1);
     StageHud moved;
     moved.marked = true;
     moved.markerX = .5f;

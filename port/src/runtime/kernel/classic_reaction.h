@@ -36,6 +36,55 @@ constexpr bool HideDefeat(unsigned elapsed, bool downed)
     return (downed && elapsed >= defeatTicks - 1) || elapsed >= 180;
 }
 
+// The four uninterrupted 300 falls and the 305 in the held-forward
+// recordings enter 2556, 157, 185, 209, 214, then walk at +96.
+// TU3's normal rise publishes two shapes while it is still getting
+// up. Do not mistake that clip for a buffered attack. This only
+// extends the CPU's wait, never the guest's movement or input lock.
+struct FallRecovery
+{
+    uint64_t tick = 0;
+    uint32_t fighter = 0, life = 0, launch = 0;
+
+    static constexpr bool Matches(int action, std::string_view move, const Contact& hit, int damage)
+    {
+        return damage > 0 && hit.flags == 0x80400000u && !hit.priorAirHit &&
+               ((action == 300 && move == "Ak_lk00" && hit.power == 18) ||
+                (action == 305 && move == "Co_jpRlk00F" && hit.power == 20));
+    }
+
+    bool Protect(uint64_t now, uint32_t actor, uint32_t hp, uint32_t move, unsigned frame,
+                 unsigned posture, unsigned shapes, bool walking)
+    {
+        if (!fighter || now == tick) return false;
+        const auto age = now - tick;
+        if (fighter == actor && hp && move && age < 96)
+        {
+            if (!launch && age == 1 && hp < life && posture == 14 && frame == 1)
+            {
+                launch = move;
+                life = hp;
+            }
+            if (launch && hp == life)
+            {
+                // These four motions belong to the same guest move table.
+                // A different landing, quick rise or real attack breaks
+                // the match immediately, even with the same posture.
+                if (age <= 40 && move == launch && posture == 14 && frame == age) return true;
+                if (age > 40 && age <= 90 && frame == age - 40)
+                {
+                    if (age < 44 && posture == 20 && move == launch + 100*112) return true;
+                    if (age >= 44 && age < 71 && posture == 14 && move == launch + 101*112) return true;
+                    if (age >= 71 && posture == 1 && shapes == 2 && move == launch + 102*112) return true;
+                }
+                if (age > 90 && walking && !shapes) return true;
+            }
+        }
+        *this = {};
+        return false;
+    }
+};
+
 constexpr bool StandingJab(int action, uint32_t fighter, std::string_view move,
                            const Contact& contact, int damage)
 {

@@ -177,6 +177,17 @@ int main()
         go.SampleAdvance(1350, 1, false);
         assert(!go.running);
     }
+    {
+        PlayerControls crouch;
+        crouch.Sample(0,false,1,false);
+        crouch.Sample(167,false,1,false);
+        crouch.BeginCrouch();
+        crouch.Sample(184,false,1,false);
+        assert(crouch.nativeVerticalHold && !crouch.depthMotion);
+        crouch.Sample(200,false,0,false);
+        crouch.Sample(217,false,1,false);
+        assert(!crouch.nativeVerticalHold && !crouch.depthMotion);
+    }
     for (int direction : {-1, 1})
     {
         PlayerControls c;

@@ -1,5 +1,20 @@
 // Included by tekken_force.cpp before the damage hook. A multi-target jab
 // can have a different native reaction and travel limit on each victim.
+static tekken_force::classic::FallRecovery g_classicFall;
+
+static bool ClassicProtectFall(uint8_t* base, uint32_t player)
+{
+    if (!g_classicFall.fighter) return false;
+    if (!g_fullRoster || !player || g_stage.Finished() || g_stage.Boss())
+    {
+        g_classicFall = {};
+        return false;
+    }
+    return g_classicFall.Protect(g_cameraTick, player, GRead32(base,player+kLife),
+        GRead32(base,player+280), GRead32(base,player+212), GRead8(base,player+kPosture),
+        GRead8(base,player+890), CanWalk(base,player));
+}
+
 static void ClassicBeginReaction(uint8_t* base, uint32_t victim, uint32_t source, int action,
                                  const tekken_force::classic::Contact& contact, int damage)
 {
@@ -9,11 +24,16 @@ static void ClassicBeginReaction(uint8_t* base, uint32_t victim, uint32_t source
     {
         if (actors[i] != victim) continue;
         auto& recoil = g_classicRecoil[i];
-        const bool simultaneous = recoil.fighter && recoil.tick == g_cameraTick;
+        const bool simultaneous = (recoil.fighter && recoil.tick == g_cameraTick) ||
+            (i == 0 && g_classicFall.fighter && g_classicFall.tick == g_cameraTick);
+        if (i == 0) g_classicFall = {};
         recoil = {};
         if (simultaneous || GRead8(base, victim + kPosture) >= kFirstDownedPosture) return;
         const auto fighter = GRead32(base, source + 84);
         const std::string_view move = MoveName(base, GRead32(base, source + 280));
+        if (i == 0 && !g_stage.Boss() &&
+            tekken_force::classic::FallRecovery::Matches(action,move,contact,damage))
+            g_classicFall = {g_cameraTick, victim, GRead32(base,victim+kLife)};
         const auto kind = tekken_force::classic::ReactionFor(i == 0 && g_stage.Boss(),
             g_stage.chapter, action, fighter, move, contact, damage);
         if (kind == tekken_force::classic::Reaction::None) return;

@@ -3131,6 +3131,10 @@ private:
             if (hud.wave)
             {
                 strip(828, 65, 380, 72, 0);
+                if (hud.keys) strip(1089, 39, 112, 26, 255);
+                for (unsigned i=0; i<hud.ranks.size(); ++i)
+                    if (hud.ranks[i] >= 0)
+                        strip(i ? 685.f : 391.f,639,192,32,211,float(hud.ranks[i]*192));
                 strip(550, 44, 180, 116, 80, 228);
                 if (hud.phase == Phase::Advance)
                 {

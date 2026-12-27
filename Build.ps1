@@ -17,6 +17,9 @@ foreach ($header in 'classic_scripts.h','classic_cues.h','classic_ai_data.h') {
         throw "Run python Import-Force.py with your Tekken 3 Expanded installation before building."
     }
 }
+if (!(Select-String -LiteralPath "$port\src\runtime\kernel\classic_scripts.h" -SimpleMatch "soldierNames[]" -Quiet)) {
+    throw "Classic Force needs updated local tables. Run python Import-Force.py with your Expanded installation."
+}
 if(!(Test-Path "$port\src\runtime\kernel_stubs.gen.cpp")){ Copy-Item "$deps/kernel_stubs.gen.cpp" "$port\src\runtime\" }
 $lib = if (!$RecompilePpc -and (Test-Path "$Base\M1417-Build\tekken_ppc.lib")) { "$Base\M1417-Build\tekken_ppc.lib" } else { "" }
 cmake -S $port -B Build -G Ninja "-DTTT2_EXISTING_PPC:FILEPATH=$lib" -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_BUILD_TYPE= -DTTT2_PPC_OPT_LEVEL=1 -DTTT2_LOCAL_SAVES=ON "-DPPC_DIR=$deps/ppc" "-DXENON_UTILS=$deps/XenonUtils" "-DSIMDE_DIR=$deps/simde" "-DFFMPEG_SRC=$deps/FFmpeg-n7.1" "-DFFMPEG_BUILD=$deps/FFmpeg-config"
