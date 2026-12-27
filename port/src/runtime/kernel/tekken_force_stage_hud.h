@@ -53,6 +53,14 @@ struct StageHud
     struct Marker { bool live = false; float x = 0, y = 0; };
     std::array<Marker,2> pickups{};
     Marker chicken{};
+    std::array<Marker,2> feet{};
+    // Only the GO arrows move. Pause and cover do not run this clock.
+    unsigned advanceTick = 0;
+    float ArrowShift() const
+    {
+        const int beat = int(advanceTick % 40);
+        return float(20 - std::abs(beat-20)) * .5f;
+    }
     bool marked = false;
     float markerX = 0, markerY = 0;
     float selectedGauge = -1;

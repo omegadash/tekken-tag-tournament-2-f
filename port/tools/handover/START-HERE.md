@@ -1,23 +1,22 @@
-# Classic 13
+# Classic 20
 
-Continue on `tekken-force-classic` after Classic 7 at 9a22808. This branch is the standalone offline mode. Start with CLASSIC-FORCE.md for the launcher, CLASSIC-13.md for measurements and VERIFICATION.md for the current test procedure.
+The standalone offline build is on `tekken-force-classic`, following Classic 13 at 7afc670. Start with CLASSIC-FORCE.md for the launcher, CLASSIC-20.md for side-by-side measurements and VERIFICATION.md for the full test procedure.
 
 ## Build and play
 
-Use your own supported US disc, Expanded 1.6.0 installation and TTT2 TU3 game files. Regenerate the three ignored headers with Import-Force.py and repeat with --check. Use --tag-game if the game directory differs from the default. The current build checks for the new rank labels. Run Build.ps1 and open Play-Classic-Force.cmd. Select TEKKEN FORCE. Rebuilds preserve the settings and progress in Play.
+Use your own supported US disc, Expanded 1.6.0 install and TTT2 TU3 game files. Run Import-Force.py and repeat with --check. Supply --tag-game if needed. Build.ps1 compiles and preserves the existing Play profile. Launch Play-Classic-Force.cmd and select TEKKEN FORCE. The arc under a soldier shares its stripe count with the rank gauge. The gold arrow marks the target.
 
-## What to check
+## Implemented and checked
 
-- The new rank tabs identify each active soldier and show the seconds awarded for a KO. The key ring tracks campaign progress. Underground now shares Fallen Garden with Darkness. Heavenly Garden hid the entire fight. Check actual captures alongside projected torsos.
-- Normal Xiaoyu observations cover nine soldier fights and all five bosses. The first four contacts in the late Darkness pair matched the reference ticks and damage. The late Fortress pair held opposite sides for 680 of 948 shared ticks against 686 in Expanded. The Doctor's opening dive dealt 25 at tick 83 in both games. Its later moves diverge.
-- The independent input and damage checks matter. A prior build cleared all the stages but took an uncommanded entry hit while rising. Protect incoming collision as well as CPU decisions and leave the player's get-up inputs active. Test standing guard, follow-throughs, allied damage and timed throw scoring separately.
-- Native tests passed on all nine targets and the Python suite passed 115 tests. The importer matched 770 powers for 35 fighters. The Normal Backstreets clear used Jun. Hard and Very Hard were opening checks only.
-- Four linked Jun runs on Easy earned progress 1, 2, 3 and 4 using one executable. All 17 clears passed verification, including the Doctor. Two Fortress retries occurred across the first three runs. The last run finished without retries at 137,350 points and 110 HP.
+- Classic 14 and 15 cover handoffs, approach lanes, guarded links and close gate commands. Maintain the range and wake checks on every attack. Lei omits the prone transition. The Doctor can repeat a landed probe after the first dive.
+- Classic 16 and 17 cover interrupted recoil, launch travel, the native backward walk and per-soldier stripes. Validate the loaded Combot records before selecting an animation. A standing block and low kick in the neutral Fortress opening travelled 358 and 793 units over eight ticks, matching the reference.
+- Classic 18 and 19 cover held movement, preserving a lock across a crossing, two-fighter camera framing, illustrated screens and transition sounds. Darkness and Underground share Fallen Garden. Check an actual capture of the Doctor alongside the camera counters.
+- Classic 20 passed all nine native test targets, 118 Python tests and checks on 770 attack powers across 35 fighters. Host tests covered 1,008 ID, outfit and difficulty combinations. Live tests sampled the roster, including all four difficulty openings. Jun cleared Backstreets on Normal. The four linked Easy campaigns earned three keys and defeated the Doctor, with six retries over 17 stage clears. The last result was 127,850 points and 79 HP.
 
 ## Recheck
 
-Use PowerShell 7.4 and Python. QA/Progression.ps1 -Difficulty Easy -RetryLimit 18 -TimeoutSec 2400 -CaptureFinal runs the complete linked route. To audit earlier completed runs, supply the folders in order with -Completed. For observations use QA/Smoke.ps1 -Goal Observe -Xiaoyu -WithKeys -Sustained -Chapter 3 -TimeoutSec 240 and QA/Compare.py --spacing --pressure --ticks 1100. See CLASSIC-13.md for the other probe options.
+Use PowerShell 7.4 and Python. The linked test is QA/Progression.ps1 -Difficulty Easy -RetryLimit 18 -TimeoutSec 2400 -CaptureFinal. To audit a completed set, supply all four directories in order with -Completed. Use QA/Compare.py --chapter 3 --pressure --spacing --ticks 1100 for soldier pairs and --gate-summary --ticks 500 for gates. Pass the private Expanded recording first and then the matching QA profiles.
 
-Areas for further measurement include the timing of later attacks after a knockdown, late gate boss sequences, enemy interceptions, the excess time spent close to the player and attack pauses against idle players. Native TTT2 models and arenas remain in use. Comparisons reflect specific characters, difficulties and inputs.
+The native models, animations, collision and arenas still differ from Expanded. Watch the late rank-two Fortress flank, Darkness partners after a launch, the Doctor's short probes and foreground overlaps. The gate HP error fell while the soldier HP error increased in these comparison windows.
 
-Keep local game files, generated content, builds, recordings, profiles, logs and recovery archives private. Preserve older handovers. Include a new documentation-only handover ZIP in each commit and verify the private recovery archive. Do not push or merge without authorization.
+Keep local game data, generated files, binaries, profiles, recordings, logs and recovery archives private. Preserve earlier handovers. Include a documentation-only ZIP in every project commit and verify the private recovery ZIP. Do not push or merge without authorization.

@@ -2,9 +2,13 @@
 
 from contextlib import redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import runpy
+import struct
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 
 compare = runpy.run_path(str(Path(__file__).resolve().parents[2] / "QA" / "Compare.py"))
@@ -63,6 +67,81 @@ class PressureReport(unittest.TestCase):
         self.assertIn("Unassigned contacts 1", report)
         self.assertIn("Horizontal input mismatches 1", report)
         self.assertIn("HP drops without contacts 1", report)
+
+    def test_gate_summary_cli(self):
+        def expanded(t, life):
+            frame = bytearray(32772)
+
+            def put(offset, value, fmt="i"):
+                struct.pack_into("<" + fmt, frame, 4+offset, value)
+
+            script = 0x4A00 + 0x900 + 0x300 + 0x400
+            put(script+0x6F0, 151+t)
+            put(script-0x400+0xAC, 1)
+            put(script+0x6D0, 2)
+            put(0x18, 7, "h")
+            put(0x3F4, life << 16)
+            put(0x188C+0x3F4, 150 << 16)
+            put(0x4A00+0x118+4, 0x10, "H")
+            if t == 1:
+                # Only the second contact record is populated. A guard
+                # need not reduce player HP even when power is positive.
+                put(0xCE, 1, "B")
+                put(0x168+28, 30, "h")
+                for field in (32, 33, 34):
+                    put(0x168+field, 1, "B")
+            return frame
+
+        def native(t, life):
+            enemy = dict(gen=1, live=1, hp=150, range=900, move=1, frame=t,
+                         command=0x4002, strike=0, sent=int(t > 0))
+            row = dict(tick=90+t, chapter=1, boss=1, hp=life, axes=[1, 0],
+                       along=0, depth=0, enemies=[{}, enemy])
+            return json.dumps(row) + "\n"
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "samples.bin").write_bytes(b"".join(
+                expanded(t, hp) for t, hp in enumerate([130, 130, 118, 0])))
+            run = root / "Classic"
+            run.mkdir()
+            (run / "game.log").write_text(
+                "[tf-select] fighter=7 stage=2 confirmed\n"
+                "[classic-hit] tick=90 fromPlayer=1 flags=00000000 raw=13 classic=7\n"
+                "[classic-hit] tick=91 fromPlayer=0 flags=80400000 raw=25 classic=19\n"
+                "[classic-hit] tick=91 fromPlayer=0 flags=10000000 raw=11 classic=0\n")
+            (run / "gameplay.jsonl").write_text("".join(
+                native(t, hp) for t, hp in enumerate([130, 130, 111, 92])))
+
+            def invoke(*options):
+                args = ["Compare.py", str(root), str(run), "--chapter", "1", "--ticks", "3", *options]
+                output = StringIO()
+                with patch("sys.argv", args), redirect_stdout(output):
+                    compare["main"]()
+                return output.getvalue()
+
+            summary = invoke("--gate-summary")
+            self.assertIn("3 shared ticks (0 to 2)", summary)
+            self.assertIn("Expanded | 0 | 1 | guard | 30 | 0 | [(2, 12)] | 118", summary)
+            self.assertIn("Classic | 1 | 1 | hit | 25 | 19 | [(2, 19)] | 111", summary)
+            self.assertEqual(summary, invoke("--boss", "--gate-summary"))
+            ordinary = invoke("--gate-boss")
+            self.assertIn("Start range", ordinary)
+            self.assertNotIn("First contact", ordinary)
+
+    def test_legacy_contact_without_power(self):
+        log = "[classic-hit] tick=7 fromPlayer=0 flags=10000000 classic=1"
+        self.assertEqual(compare["logged_contacts"](log), {7: [(0, "guard", 1)]})
+        self.assertEqual(compare["logged_contacts"](log, include_power=True), {7: [(0, "guard", 1, None)]})
+
+    def test_gate_summary_excludes_late_events_and_keeps_unlogged_losses(self):
+        samples = [("ref", [tick(), tick(hp=91)]),
+                   ("run", [tick(), tick(), tick(0x4000, hp=85, contacts=((1, "hit", 15),))])]
+        output = StringIO()
+        with redirect_stdout(output):
+            compare["gate_summary"](samples, aligned_count(samples))
+        self.assertIn("ref | - | - | - | - | - | [(1, 9)] | 91", output.getvalue())
+        self.assertIn("run | - | - | - | - | - | [] | 100", output.getvalue())
 
     def test_window_stops_at_first_ko_in_either_run(self):
         samples = [("ref", [tick()] * 600), ("run", [tick()] * 500)]

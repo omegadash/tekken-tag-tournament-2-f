@@ -1,5 +1,50 @@
 # Verification
 
+## Classic 14 through 20
+
+The standalone Windows executable in Play has SHA-256 `51209699AEAF70752908951D039EF22F6709EB30ED84FC215AEDB3F1FD0E9D28`. All nine CTest targets and 118 Python tests passed. The importer rechecked three private headers against Expanded 1.6.0 and the local TU3 install, matching 770 attack powers for 35 fighters. See [gameplay measurements](CLASSIC-20.md) for the side-by-side results, including cases that moved farther from the reference.
+
+### Coverage
+
+- The campaign test iterated 63 numeric fighter IDs, four outfit slots and four difficulties. These 1,008 settings covered five inherited progress states each, 5,040 synthetic routes and 21,168 chapter visits. It checks route selection and fallback, retries, reward state, timer and score carry, CPU waits and partner locks. It does not load fighter models or establish that every ID and outfit is selectable.
+- The nine Normal Xiaoyu soldier replays had matching initial health and horizontal input, no unassigned contacts and no unexplained health losses in their shared comparison windows. The complete recordings contained 111 soldier starts, four committed follow-throughs, 99 contacts with the player and nine friendly contacts. No fresh attack or incoming hit began during the 1,038 protected ticks. All five gate replays held Right for 500 ticks. Their complete logs contained another 19 contacts. Damage matched a separate calculation using the local US executable for all 127 events.
+- The new gait appeared in the live move table. The nine soldier recordings showed 496 backward walk frames on identified banks, including entry, movement and loop. The move test exercised 305, 376, 3805, 373, 375 and 364 separately. The first five were guarded. The last connected at frame 23 for 18 damage. Forced selections are excluded from the ordinary AI counts.
+- Up and Down in Darkness moved 722 and 575 floor units respectively in the intended direction. Standing jab and forward jab passed. Jun's X+A throw kept the two fighters paired for 93 ticks. A single 35-damage event finished a soldier on 15 HP and awarded 700 points.
+- The illustrated panels produced 20 distinct renders across five chapters and four states. The loading and clear panels were checked visually. The transition sounds passed mixer tests for timing, voice overlap, reset and saturation. Playback volume has not been assessed by ear.
+- The initial Normal Clear attempt lost on wave 15. A fresh one-stage Normal Run used the campaign controller and allowed ordinary retries. Jun cleared Backstreets after one retry with 60 HP and one heal, earning 17,580 points after the tally. The clear took 4,596 ticks. All 21 attack starts across both attempts in that Run kept the player and attacker projected in frame.
+- The menu and roster replay selected fighter IDs 49, 41, 14 and 18 on Easy, Normal, Hard and Very Hard respectively. Each test checked the difficulty marker, a change of fighter, arena load and an active encounter. The two hardest settings were tested at the opening only.
+
+### Linked campaign
+
+Four isolated Easy campaigns used Jun. The starting progress was zero. Each subsequent profile inherited the preceding settings byte for byte. Every copy of the executable had the hash above. The independent Play profile retained progress 0 and camera pullback 72.
+
+| Run | Entry → saved | Clears | Retries | Last stage | HP | Score after tally |
+|---|---|---:|---:|---|---:|---:|
+| 1 | 0 → 1 | 4 | 1 | Fortress | 36 | 105,700 |
+| 2 | 1 → 2 | 4 | 1 | Fortress | 104 | 118,330 |
+| 3 | 2 → 3 | 4 | 1 | Fortress | 130 | 134,440 |
+| 4 | 3 → 4 | 5 | 3 | Underground | 79 | 127,850 |
+
+All 17 stage clears and six retries passed strict checks. The first three runs each retried Badlands once. Run four retried Darkness three times and entered Underground with 117,640 points and full life. The Doctor fight took 1,123 ticks. The captured fight and result both showed the playable arena.
+
+Across 98,290 recorded ticks, 1,432 damage events matched the independent calculation. The trace showed 9,440 protected ticks with no incoming damage or fresh enemy starts. The 296 attack starts included 23 committed follow-throughs. All 296 projected both player and attacker in frame, and there were no live player framing failures. Two projected bodies can still overlap. The checks do not guarantee clear sight of every attack.
+
+### Recheck locally
+
+```powershell
+python -B Import-Force.py --check
+.\Build.ps1 -TestsOnly
+python -B -m unittest discover -s port/tools -p "test_force_*.py"
+.\QA\Smoke.ps1 -Goal Run -Stages 1 -Difficulty Normal -RetryLimit 6 -TimeoutSec 1200 -Capture
+python -B QA/Verify.py $normalFolder --strict --soldiers --allow-retries --clears 1
+.\QA\Smoke-Moves.ps1 -TimeoutSec 240
+.\QA\Smoke.ps1 -Goal Throw -TimeoutSec 240
+python -B QA/VerifyThrow.py $throwFolder
+.\QA\Progression.ps1 -Difficulty Easy -RetryLimit 18 -TimeoutSec 2400 -CaptureFinal
+```
+
+Use the separate folder each replay prints. To recheck the same campaign directories in order, pass `-Completed $folders` to Progression. The private QA folders contain the binaries, profiles, captures and detailed logs.
+
 ## Classic 8 through 13
 
 The standalone Windows build in Play has SHA-256 `5A864DD18894E60F3F271C5157A62B4445E0BF7F011ABEFFA8FBC03366FD20C4`. The importer verified all three private headers and matched 770 powers for 35 fighters. The nine compiled test targets and 115 Python tests passed. The test profiles, game inputs and generated data stay local.

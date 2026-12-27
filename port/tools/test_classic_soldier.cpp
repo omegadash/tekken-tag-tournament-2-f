@@ -8,8 +8,69 @@
 
 using namespace tekken_force::classic;
 
+static void TestRetreat()
+{
+    assert(RetreatStep(-35,0,1000,0,false));
+    assert(RetreatStep(35,0,-1000,0,false));
+    assert(RetreatStep(8,-6,-800,600,false));
+    assert(!RetreatStep(0,20,0,1000,true));
+    assert(!RetreatStep(-20,0,0,1000,true));
+    assert(!RetreatStep(0,0,1000,0,true));
+    assert(!RetreatStep(20,10,0,0,true));
+    assert(!RetreatStep(-4,10,1000,0,false));
+    assert(RetreatStep(-4,10,1000,0,true));
+    assert(!RetreatStep(-1,10,1000,0,true));
+
+    constexpr unsigned actor = 1024, bank = 4096, active = 6144, moves = 8192;
+    constexpr unsigned start = moves + 1448 * 112;
+    static_assert(RetreatClip(start,moves) && RetreatClip(start+112,moves) && RetreatClip(start+224,moves));
+    static_assert(!RetreatClip(start+1,moves) && !RetreatClip(start-112,moves));
+    static_assert(!RetreatClip(start+336,moves) && !RetreatClip(start,0));
+    std::map<unsigned,unsigned> data{
+        {actor+88,98}, {actor+136,bank}, {actor+272,active},
+        {bank+138,1438}, {bank+416,moves}, {bank+420,3577},
+        {active+416,moves}, {active+420,1451}};
+    std::map<unsigned,const char*> names{
+        {start,"sWALK_00B"}, {start+112,"sWALK_00BMv"}, {start+224,"sWALK_00BLp"}};
+    const auto load = [&](unsigned at) { return data.at(at); };
+    const auto valid = [&] {
+        return RetreatBank(actor,load,load,[&](unsigned row) { return names.at(row); });
+    };
+    for (const auto& [row, name] : names)
+    {
+        data[row+8] = 123;
+        data[row+60] = data[row+100] = data[row+104] = 0;
+    }
+    assert(valid());
+    data[actor+88] = 99;
+    data[start+60] = 35;
+    assert(valid());
+    for (auto& [row, name] : names)
+    {
+        auto saved = name;
+        name = "sWALK_00F";
+        assert(!valid());
+        name = saved;
+        for (unsigned offset : {8,60,100,104})
+        {
+            const auto old = data[row+offset];
+            data[row+offset] = offset == 8 ? 0 : 0xffffffffu;
+            assert(!valid());
+            data[row+offset] = old;
+        }
+    }
+    for (unsigned at : {actor+88,actor+136,actor+272,bank+138,bank+416,bank+420,active+416,active+420})
+    {
+        const auto old = data.at(at);
+        data[at] = at == active+420 ? 1450 : 0;
+        assert(!valid());
+        data[at] = old;
+    }
+}
+
 int main()
 {
+    TestRetreat();
     static_assert(SoldierGuardLink(300,false,44,55) == 50);
     static_assert(SoldierGuardLink(300,true,44,55) == 44);
     static_assert(SoldierGuardLink(300,false,0,55) == 0);
@@ -17,6 +78,10 @@ int main()
     static_assert(SoldierGuardLink(301,false,44,54) == 44);
     static_assert(SoldierMove(1200,0,2,1,false,true,false,1,0,false,true) == 353);
     static_assert(SoldierMove(1200,0,2,0,false,true) == 300);
+    static_assert(SoldierMove(1459,0,2,1,false,false,false,2,300,false,true,true) == 295);
+    static_assert(SoldierMove(1060,0,3,0,false,false,false,2,300,false,true,true) == 295);
+    static_assert(SoldierMove(1060,0,3,0,false,false,false,2,300,false,true,false) == 3812);
+    static_assert(SoldierMove(1060,0,3,0,false,false,false,2,300,false,false,true) == 3812);
     static_assert(SoldierMove(1050,2,2,1,false,false,false,2,353,false,true,true) == 353);
     static_assert(SoldierMove(1050,2,2,1,false,false,false,3,353,false,true,true) == 296);
     static_assert(SoldierMove(1200,0,1,0,false,true) == 353);

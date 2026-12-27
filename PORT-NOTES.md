@@ -1,5 +1,7 @@
 # How the port works
 
+[Classic 14 through 20](CLASSIC-20.md) compares all nine soldier openings and five gate fights. It covers guard and launch travel, the backward walk, target selection, camera framing, stage illustrations and transition sounds. See [verification](VERIFICATION.md) for the roster matrix and earned campaign.
+
 [Classic 8 through 13](CLASSIC-13.md) covers the follow-up on partner spacing, guarded links, recovery, gate bosses, the Doctor, locked steps and the key route. See [VERIFICATION.md](VERIFICATION.md) for test coverage.
 
 [Classic 7](CLASSIC-7.md) measures the approach, standing guard and both soldiers across nine encounters. See [Classic 6](CLASSIC-6.md) for the two launch reactions, committed follow-ups, running kick, Doctor entry and framing on falls. See [Classic 5](CLASSIC-5.md) for sustained pressure, guarded attacks, imported recovery and contact checks. See [Classic 4](CLASSIC-4.md) for shared attack timers, soldier move selection and recovery. [Classic 3](CLASSIC-3.md) covers movement and reactions. [Classic 2](CLASSIC-2.md) explains power matching and camera movement. The original design and first gameplay pass are recorded below.

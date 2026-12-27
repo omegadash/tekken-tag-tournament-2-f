@@ -49,12 +49,96 @@ void TestCue(unsigned index)
     }
     assert(heard > 1000 && pos >= cue.size);
 }
+
+Frame TestTransition(void (*post)(), unsigned duration)
+{
+    Mixer mixer;
+    Frame first{}, data{};
+    Reset();
+    post();
+    assert(!mixer.Mix(driver+1,data.data(),256,6));
+    assert(!mixer.Mix(driver,data.data(),256,1));
+    assert(!mixer.Mix(driver,data.data(),0,6));
+    assert(data == Frame{});
+    float peak = 0;
+    for (unsigned start = 0; start < duration+256; start += 256)
+    {
+        data.fill(0);
+        assert(mixer.Mix(driver,data.data(),256,6) == (start < duration));
+        if (!start) first = data;
+        for (unsigned i = 0; i < 256; ++i)
+        {
+            const float sample = data[6*i];
+            assert(std::isfinite(sample) && data[6*i+1] == sample);
+            for (unsigned ch = 2; ch < 6; ++ch) assert(!data[6*i+ch]);
+            if (!start && !i) assert(!sample);
+            if (start+i >= duration-1) assert(!sample);
+            peak = std::max(peak,std::abs(sample));
+        }
+    }
+    assert(peak > .03f && peak < .3f);
+    // Restart with a different block boundary, then cancel during playback.
+    post();
+    data.fill(0);
+    assert(mixer.Mix(driver,data.data(),73,6));
+    assert(mixer.Mix(driver,data.data()+73*6,183,6));
+    assert(data == first);
+    post();
+    Reset();
+    data.fill(0);
+    assert(!mixer.Mix(driver,data.data(),256,6));
+    assert(data == Frame{});
+    return first;
+}
+
+void TestOverlap()
+{
+    const Frame swish = TestTransition(Advance,6720);
+    const Frame thud = TestTransition(Clear,10080);
+    assert(swish != thud);
+
+    Mixer mixer;
+    Frame voices{};
+    Reset();
+    Pickup();
+    Chicken();
+    assert(mixer.Mix(driver,voices.data(),256,6));
+    for (bool clearStage : {false,true})
+    {
+        Frame data{};
+        for (unsigned i = 0; i < data.size(); i += 6)
+        {
+            data[i] = .99f;
+            data[i+1] = -.99f;
+        }
+        Reset();
+        Pickup();
+        Chicken();
+        if (clearStage) Clear();
+        Advance(); // If both edges arrive in the same block, clear wins.
+        assert(mixer.Mix(driver,data.data(),256,6));
+        bool high = false, low = false;
+        for (unsigned i = 0; i < data.size(); i += 6)
+        {
+            const float sum = voices[i] + (clearStage ? thud[i] : swish[i]);
+            assert(std::abs(data[i]) <= 1.f && std::abs(data[i+1]) <= 1.f);
+            assert(std::abs(data[i] - std::clamp(.99f + sum,-1.f,1.f)) < 1e-6f);
+            assert(std::abs(data[i+1] - std::clamp(-.99f + sum,-1.f,1.f)) < 1e-6f);
+            high |= data[i] == 1.f;
+            low |= data[i+1] == -1.f;
+            for (unsigned ch = 2; ch < 6; ++ch) assert(!data[i+ch]);
+        }
+        assert(high && low);
+    }
+    Reset();
+}
 }
 
 int main()
 {
     using namespace tekken_force::classic::sound;
     for (unsigned i = 0; i < 7; ++i) TestCue(i);
+    TestOverlap();
     Mixer mixer;
     Frame data;
     data.fill(1.f);
@@ -68,5 +152,5 @@ int main()
     data.fill(0.5f);
     assert(!mixer.Mix(driver, data.data(), 256, 6));
     for (float v : data) assert(v == 0.5f);
-    std::puts("Verified seven Force cues, timing, stereo routing and reset.");
+    std::puts("Verified seven Force clips and two procedural cues, timing, stereo routing, clipping and reset.");
 }

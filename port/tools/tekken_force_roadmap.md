@@ -1,5 +1,13 @@
 # Tekken Force development plan
 
+## Classic 14 through 20 · 27 December 2026
+
+The separate `tekken-force-classic` build follows Classic 13 at 7afc670. The seven passes cover coordinated pressure, the four gates and Doctor, guard and launch displacement, native backward walking and visible rank stripes, lock and camera behavior, stage illustrations and sound cues, and roster and campaign validation. See [Classic 20](../../CLASSIC-20.md) and [verification](../../VERIFICATION.md).
+
+The same executable cleared 17 stages across four linked Easy runs. Three keys were earned and the Doctor was defeated with 79 HP and 127,850 points. All nine native targets and 118 Python tests passed. The host matrix covers 1,008 combinations of fighter ID, outfit and difficulty. Live tests cover a sample of fighters and all four difficulty openings.
+
+The average remaining HP difference at the five gates fell from 16.8 to 7.6 after 500 ticks. The soldier samples showed a wider HP gap despite closer attack ranges. If continuing fidelity work, prioritize the rank-two Fortress crossing, timing after launch recovery in Darkness and late Doctor probes. Compare repeated runs using identical inputs and a common window. Preserve the verified damage, wake-up, camera and earned-profile checks. Keep local game data and QA material private.
+
 ## Classic 8 through 13 · 27 December 2026
 
 The standalone `tekken-force-classic` build follows Classic 7 at 9a22808. The completed passes cover enemy coordination, recovery and damage, all four gate bosses and the Doctor, locked movement and crouch, rank and key displays, and full campaign validation. See CLASSIC-13.md and VERIFICATION.md.

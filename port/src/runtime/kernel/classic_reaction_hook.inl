@@ -87,8 +87,11 @@ static void ClassicApplyReaction(PPCContext& ctx, uint8_t* base, uint32_t fighte
     const FloorPoint end{prior.x + recoil.axisX * step, prior.z + recoil.axisZ * step};
     // A reversed boss launch must be swept from the position before the
     // guest stepped. Ordinary corrections only extend an accepted step.
+    // A shortened step must also sweep from the accepted starting
+    // point. Sweeping backwards from the guest's longer step can
+    // report a collision with a body we never reached.
     const auto accepted = ClipBodyTravel(base, body,
-        away ? FloorPoint{prior.x, prior.z} : start, end);
+        away || step < length ? FloorPoint{prior.x, prior.z} : start, end);
     SetFloorPosition(ctx, base, fighter, accepted.x, accepted.z);
     body.position = FloorPosition(base, fighter);
     if (std::hypot(body.position.x - end.x, body.position.z - end.z) > 0.1f) recoil = {};

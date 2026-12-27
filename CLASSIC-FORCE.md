@@ -18,7 +18,7 @@ Double-click **[Play-Classic-Force.cmd](Play-Classic-Force.cmd)**. At the title 
 
 This is a separate offline Windows build. It uses the local TTT2 game files in `C:\Codex\M12-New-PC\Game`. If that folder is moved, set `TTT2_GAME_DIR` to the new Game directory. Use the launcher so the executable gets the correct offline mode, settings and private profile.
 
-[Classic 8 through 13](CLASSIC-13.md) covers the latest soldier and boss comparisons, recovery, controls, rank display and campaign verification. Rebuild the local tables before updating from Classic 7 or earlier.
+[Classic 14 through 20](CLASSIC-20.md) covers coordinated attacks, boss sequences, hit reactions, targeting, camera and stage presentation. The new stripes below a soldier match the rank stripes above its life gauge. The gold arrow still identifies the current target. The moving GO arrows and a short sound mark an open path. [Classic 8 through 13](CLASSIC-13.md) covers the preceding changes. Rebuild the local tables before updating from Classic 7 or earlier.
 
 [Classic 7](CLASSIC-7.md) compares soldier pressure, positioning, handoffs and standing guard with Expanded. [Classic 6](CLASSIC-6.md) covers knockdowns, missed follow-ups, camera framing, the Doctor and the [linked campaign checks](VERIFICATION.md). [Classic 5](CLASSIC-5.md) compares sustained attacks, handoffs, contact distances and recovery in nine encounters. [Classic 4](CLASSIC-4.md) compares pressure from both soldiers, their attack choices and recovery with Expanded. [Classic 3](CLASSIC-3.md) covers soldier attacks, combat movement, knockback and comparisons with Expanded across the four stages, the gate bosses and Underground. See also [Classic 2](CLASSIC-2.md) and [the first comparison](PARITY.md).
 

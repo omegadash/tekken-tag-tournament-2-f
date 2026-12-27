@@ -181,6 +181,7 @@ try {
     $nextMenuPress = 30000
     $lastTick = -1
     $lastState = ''
+    $doctorStart = $null
     $firstArena = $null
     $awaitingArena = $null
     $clears = 0
@@ -270,6 +271,12 @@ try {
             }
             $awaitingArena = $null
             if ($Goal -eq 'Transfer' -and $r.arena -ne $firstArena -and $r.hp -gt 0) { $passed = $true }
+        }
+        if ($Capture -and $Goal -eq 'Run' -and $r.chapter -eq 4 -and $r.phase -eq 0) {
+            if ($null -eq $doctorStart) { $doctorStart = $r.tick }
+            if ($r.tick - $doctorStart -ge 115 -and !(Test-Path -LiteralPath (Join-Path $dir 'doctor.png'))) {
+                Save-GameFrame 'doctor'
+            }
         }
         $state = "$($r.arena)-$($r.wave)-$($r.phase)"
         if ($lastState -ne $state) {

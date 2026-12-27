@@ -28,9 +28,56 @@ constexpr bool GateStarter(unsigned chapter, unsigned fighter, unsigned attacks)
 // Once a close gate duel has started, a native body can prevent
 // the last aligning step. Permit a turn after ten blocked attempts.
 // Recheck the normal close flank, life, generation and side at input.
-constexpr bool GateTurn(unsigned chapter, unsigned attacks, unsigned blocked)
+constexpr bool GateTurn(unsigned chapter, unsigned attacks, unsigned blocked, unsigned fighter = 0)
 {
-    return chapter == 4 || (chapter == 3 && attacks && blocked >= 10);
+    // Jin can also remain blocked at a lateral offset of about 195,
+    // just outside the 180-unit approach corridor, even with a ready CPU.
+    return chapter == 4 || (attacks && blocked >= 10 &&
+        (chapter == 3 || (chapter == 2 && fighter == 9)));
+}
+
+// In Badlands the bear links its short crouching punch into 304 in
+// 47 ticks. At native recovery the defender can still be one step
+// beyond normal reach. Allow anticipation only. Check range again
+// at the actual input, with the usual wake and chain restrictions.
+constexpr bool BearLink(unsigned chapter, unsigned fighter, unsigned previous, unsigned chain,
+                        bool landed, float range, float depth, float sameSide)
+{
+    return chapter == 1 && fighter == 11 && previous == 0x4002 && chain == 1 && landed &&
+           range > 0.f && range <= 1300.f && depth >= -180.f && depth <= 180.f && sameSide > 0.f;
+}
+
+// Choose a native command after the previous motion, never a timed
+// playback. Other matchups and longer approaches use the normal draw.
+constexpr unsigned GateCommand(unsigned chapter, unsigned fighter, unsigned count,
+                               unsigned previous, float range, unsigned choice)
+{
+    if (!count || range <= 0.f || range > 1160.f) return choice;
+    if (chapter == 0 && fighter == 2)
+    {
+        // Lei switches from a standing right to the floor, a short
+        // low attack and then a high kick. The prone transition lacks
+        // a reliable TU3 recovery here. Keep the low kick and high
+        // kick in order, without an extra damaging jab for the stance.
+        if (previous == 0x8000) return 0x2002;
+        if (previous == 0x2002) return 0x1000;
+    }
+    if (chapter == 1 && fighter == 11)
+    {
+        if (previous == 0x4002) return 0x1008;
+        // After the repeated kick the bear takes the low line.
+        if (count > 1 && previous == 0x1008) return 0x1002;
+        if (previous == 0x1002) return 0x2002;
+    }
+    // The Darkness pair of crouching attacks ends in a 13-frame
+    // forward low punch. TU3's neutral 1+2 starts a separate string.
+    if (chapter == 2 && fighter == 9 && previous == 0xc006)
+        return count == 1 ? 0x400a : 0x4002;
+    // Heihachi returns to 641 repeatedly after the movement feints.
+    // Replace the short poke at close range. Other draws stay live.
+    if (chapter == 3 && fighter == 13 && previous == 0xc000 && choice == 0x400a)
+        return 0xc000;
+    return choice;
 }
 
 // The first Fortress palm begins at 2045, before the usual close
@@ -50,10 +97,14 @@ constexpr float PalmStep(unsigned age)
 }
 
 // Both Underground runs include a crouching probe after a landed
-// dive. Preserve the regular draw on a whiff, block or retreat.
-constexpr int DoctorPressure(int choice, unsigned previousCommand, bool landed, float range)
+// dive. Keep the opening approach and permit another probe at close range.
+constexpr int DoctorPressure(int choice, unsigned previousCommand, bool landed, float range,
+                             unsigned count = 0)
 {
     if (previousCommand == 0x6008 && landed && range <= 1160.f) return 3650;
+    // Repeat the first post-dive probe on a clean hit. A native
+    // whiff at an angle needs the regular draw to change the line.
+    if (landed && count == 3 && previousCommand == 0x4006 && range <= 1160.f) return 3650;
     return choice;
 }
 

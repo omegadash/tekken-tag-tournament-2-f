@@ -2,6 +2,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include "../src/runtime/kernel/classic_ai.h"
 #include "../src/runtime/kernel/classic_boss.h"
 #include <cassert>
 #include "../src/runtime/kernel/classic_stride.h"
@@ -22,7 +23,37 @@ static_assert(GateRegion(9,1,11,1,"Km_lk00F",30,0x80400000) == 9);
 static_assert(GateRegion(8,1,43,1,"Km_lk00F",30,0x80400000) == 8);
 static_assert(GateRegion(8,1,11,1,"Km_lk00F",35,0x80400000) == 8);
 static_assert(GateTurn(4,1,0) && GateTurn(3,1,10));
+static_assert(GateTurn(4,2,0));
 static_assert(!GateTurn(3,0,10) && !GateTurn(3,1,9) && !GateTurn(2,1,20));
+static_assert(GateTurn(2,2,10,9) && !GateTurn(2,1,9,9));
+static_assert(!GateTurn(2,0,12,9) && !GateTurn(2,1,15,6));
+static_assert(BearLink(1,11,0x4002,1,true,1238,95,1));
+static_assert(!BearLink(1,11,0x4002,1,true,1301,95,1));
+static_assert(!BearLink(1,11,0x4002,1,true,1120,181,1));
+static_assert(!BearLink(1,11,0x4002,1,true,1120,-181,1));
+static_assert(!BearLink(1,11,0x4002,1,true,1120,0,-1));
+static_assert(!BearLink(1,11,0x4002,1,false,1120,0,1));
+static_assert(!BearLink(1,11,0x4002,2,true,1120,0,1));
+static_assert(!BearLink(1,43,0x4002,1,true,1120,0,1));
+static_assert(!BearLink(1,11,0x8002,1,true,1120,0,1));
+static_assert(GateCommand(0,2,0,0x8000,700,0x8000) == 0x8000);
+static_assert(GateCommand(0,2,1,0x8000,700,0x8000) == 0x2002);
+static_assert(GateCommand(2,9,3,0xc006,860,0x8000) == 0x4002);
+static_assert(GateCommand(0,2,3,0x2002,700,0x4000) == 0x1000);
+static_assert(GateCommand(1,11,1,0x1008,905,0x4002) == 0x4002);
+static_assert(GateCommand(1,11,2,0x4002,1116,0x8000) == 0x1008);
+static_assert(GateCommand(1,11,3,0x1008,1080,0x4002) == 0x1002);
+static_assert(GateCommand(1,11,4,0x1002,890,0x8000) == 0x2002);
+static_assert(GateCommand(1,43,2,0x4002,1000,0x8000) == 0x8000);
+static_assert(GateCommand(2,9,1,0xc006,860,0x8000) == 0x400a);
+static_assert(GateCommand(3,13,2,0xc000,702,0x400a) == 0xc000);
+static_assert(GateCommand(3,13,2,0xc000,1161,0x400a) == 0x400a);
+static_assert(GateCommand(3,13,2,0xc000,702,0x8000) == 0x8000);
+static_assert(DoctorPressure(3659,0x4006,false,720,1) == 3659);
+static_assert(DoctorPressure(3659,0x4006,true,720,3) == 3650);
+static_assert(DoctorPressure(3659,0x4006,false,720,3) == 3659);
+static_assert(DoctorPressure(3659,0x4006,false,1190,3) == 3659);
+static_assert(DoctorPressure(3659,0x4006,false,720,4) == 3659);
 static_assert(GateStarter(0,2,0) && GateStarter(1,11,0) && GateStarter(2,9,0));
 static_assert(!GateStarter(0,2,1) && !GateStarter(1,43,0) && !GateStarter(3,13,0));
 static_assert(OpeningPalm(3,13,0,0,2045) && OpeningPalm(3,13,0,-540,1820));
@@ -57,19 +88,53 @@ constexpr uint32_t HP(unsigned value) { return value << 16; }
 constexpr uint32_t life = HP(130);
 constexpr unsigned boss = 1u << Stage::bossSlot;
 
-void TestRoutes()
+static_assert(RouteBoss(47,0).fighter == RouteBoss(1,0).fighter);
+static_assert(RouteBoss(9,5).fighter == -1);
+
+void CheckRoute(const Run& run, int fighter, int costume)
 {
-    for (int fighter = 0; fighter < 59; ++fighter)
-        for (int costume = 0; costume < 4; ++costume)
-            for (int chapter = 0; chapter < 5; ++chapter)
-            {
-                const auto boss = RouteBoss(fighter,chapter,costume);
-                assert(boss.fighter >= 0 && boss.fighter < 59);
-                assert(boss.costume == 0 || boss.costume == 1);
-                if (chapter == 4) assert(boss.fighter == 56);
-            }
-    assert(RouteBoss(47,0).fighter == RouteBoss(1,0).fighter);
-    assert(RouteBoss(9,5).fighter == -1);
+    const auto opponent = RouteBoss(fighter,run.chapter,costume);
+    assert(opponent.fighter >= 0 && opponent.fighter < 59);
+    assert(opponent.costume == 0 || opponent.costume == 1);
+    if (run.chapter == 4)
+        assert(opponent.fighter == 56 && opponent.costume == 0 && run.initialProgress == 3);
+    if (fighter >= 59)
+    {
+        const auto fallback = RouteBoss(9,run.chapter,costume);
+        assert(opponent.fighter == fallback.fighter && opponent.costume == fallback.costume);
+    }
+
+    const auto& pace = classic::Pace(run.difficulty,run.chapter);
+    assert(pace.chainLimit && pace.offTarget <= 4096);
+    assert(pace.chainRoll[0] <= 4096 && pace.chainRoll[1] <= 4096);
+    classic::CpuClock lead, partner;
+    lead.Start(pace);
+    partner.Start(pace);
+    // At long range one decision consumes one tick. Check the opening
+    // plus all four refill choices, including release of the other CPU.
+    assert(lead.delay == pace.delay[0]);
+    for (unsigned draw = 0; draw < 4; ++draw)
+    {
+        const unsigned wait = lead.delay;
+        assert(wait && wait < run.entryFrames);
+        for (unsigned tick = 1; tick <= wait; ++tick)
+        {
+            lead.Tick(false,tick,2500.f,false,false,false);
+            assert(lead.CanStart(pace,true,0) == (tick == wait));
+        }
+        lead.Strike(pace,draw,partner);
+        assert(lead.strikes == draw+1 && lead.delay == pace.base + pace.delay[draw]);
+        assert(lead.delay && lead.delay < run.entryFrames);
+        assert(partner.partnerDelay == int(pace.partnerDelay) && partner.partnerHold == int(pace.partnerHold));
+        assert(pace.partnerHold <= pace.partnerDelay && pace.partnerDelay < run.entryFrames);
+        for (unsigned tick = 1; tick <= pace.partnerDelay; ++tick)
+        {
+            partner.Tick(true,tick,2500.f,false,false,false);
+            assert(!partner.CanStart(pace,true,0));
+        }
+        partner.Tick(true,pace.partnerDelay+1,2500.f,false,false,false);
+        assert(partner.partnerDelay == -1 && partner.partnerHold == -1);
+    }
 }
 
 void TestStride()
@@ -361,6 +426,7 @@ void PlayChapter(Run& run, bool last)
     Stage s;
     run.Enter(s, -100);
     assert(s.chapter == c && s.arena == Stage::arenas[c]);
+    assert(s.extra == (run.initialProgress == 3));
     static_assert(Stage::arenas[4] == 17 && Stage::arenas[4] != Stage::arenas[3]);
     assert(s.score == run.entryScore && s.frames == run.entryFrames);
     if (c == 4) assert(s.Boss() && s.frames == 3600 && s.actors[Stage::bossSlot].along == 2517);
@@ -448,25 +514,53 @@ void PlayChapter(Run& run, bool last)
         assert(run.entryFrames == (c == 3 ? 3600 : time));
     }
 }
+
+void TestCampaigns()
+{
+    // Match ModelFighter and RegisterRoster's numeric input ranges. The
+    // host cannot check which costume assets the guest actually exposes.
+    unsigned settings = 0, campaigns = 0, chapters = 0;
+    for (int fighter = 0; fighter < 63; ++fighter)
+    for (int costume = 0; costume < 4; ++costume)
+    for (auto difficulty : {Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::VeryHard})
+    {
+        ++settings;
+        Run run;
+        run.difficulty = difficulty;
+        unsigned visited = 0;
+        for (unsigned progress = 0; progress <= 4; ++progress)
+        {
+            ++campaigns;
+            run.Restart();
+            assert(!run.chapter && !run.entryScore && run.entryFrames == 3600 && !run.awarded);
+            const int last = progress == 3 ? 4 : 3;
+            for (int c = 0; c <= last; ++c)
+            {
+                assert(run.chapter == c && run.difficulty == difficulty);
+                assert(run.progress == progress && run.initialProgress == progress);
+                CheckRoute(run,fighter,costume);
+                PlayChapter(run,c == last);
+                ++chapters;
+                visited |= 1u << c;
+            }
+            assert(run.progress == std::min(4u, progress+1));
+            assert(run.awarded == (progress < 4));
+        }
+        assert(visited == 0x1fu);
+    }
+    assert(settings == 1008 && campaigns == 5040 && chapters == 21168);
+    std::printf("Classic Force host coverage: %u roster/costume/difficulty settings, "
+                "%u campaigns, %u chapter visits.\n",settings,campaigns,chapters);
+}
 } // namespace
 
 int main()
 {
-    TestRoutes();
+    TestCampaigns();
     TestStride();
     TestCameraAndFirstGate();
     TestStreamAndClock();
     TestFood();
     TestLossAndRetry();
-    tekken_force::Run run;
-    for (unsigned progress = 0; progress <= 4; ++progress)
-    {
-        run.Restart();
-        assert(!run.chapter && !run.entryScore && run.entryFrames == 3600);
-        assert(run.initialProgress == progress);
-        const int last = progress == 3 ? 4 : 3;
-        for (int c = 0; c <= last; ++c) PlayChapter(run, c == last);
-        assert(run.progress == std::min(4u, progress+1));
-    }
     std::puts("Classic Force campaign checks passed.");
 }

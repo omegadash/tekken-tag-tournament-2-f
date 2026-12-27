@@ -3112,6 +3112,13 @@ private:
         else if (hud.loading || hud.phase == Phase::Clear || hud.phase == Phase::Lost) strip(256, 253, 768, 208, 80);
         else
         {
+            for (unsigned i=0; i<hud.feet.size(); ++i)
+            {
+                const auto& foot = hud.feet[i];
+                const int rank = hud.ranks[i];
+                if (foot.live && rank >= 0 && rank < 4 && foot.y*720 < 616)
+                    strip(foot.x*1280-56,foot.y*720-5,112,26,250,128.f+rank*128);
+            }
             for (const auto& pickup : hud.pickups)
                 if (pickup.live) strip(pickup.x*1280-32, pickup.y*720-32, 64, 64, 0, 384);
             if (hud.chicken.live)
@@ -3138,7 +3145,9 @@ private:
                 strip(550, 44, 180, 116, 80, 228);
                 if (hud.phase == Phase::Advance)
                 {
-                    strip(990, 262, 212, 128, 80);
+                    strip(990, 262, 111, 75, 80);
+                    strip(1101+hud.ArrowShift(), 262, 101, 75, 80, 111);
+                    strip(990, 337, 212, 53, 155);
                     if (hud.progress) strip(1001, 342, hud.progress*1.8f, 4, 20, 456);
                 }
                 else if (!hud.bossFight)

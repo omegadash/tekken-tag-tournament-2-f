@@ -114,7 +114,13 @@ inline float WalkFraction(float range, float closing)
 // Do not steer toward a moving victim or change a capsule or hit flag.
 constexpr float GuardStep(int action, unsigned age, float reach, float step)
 {
-    const unsigned start = action == 301 ? 16 : (action == 353 || action == 354) ? 14 : 0;
+    // A blocked 296 used to send the defender nearly 900 units away.
+    // With the measured 358-unit recoil, brake the dash into guard
+    // and give the retreating kick its room before its active window.
+    if (action == 3812 && age && age <= 12 && reach > 0.f)
+        return std::min(step, std::clamp((reach-1135.f)/float(13-age),-56.f,0.f));
+    const unsigned start = action == 301 ? 16 :
+        (action == 296 || action == 353 || action == 354) ? 14 : 0;
     if (!start || !age || age >= start || reach <= 0.f) return step;
     const float gap = 1080.f;
     return std::min(step,std::max(-42.f,(reach-gap)/float(start-age)));
@@ -163,6 +169,16 @@ inline bool PressureLine(float along, float depth, float range, float originalSi
 {
     return along * originalSide > 0 && range <= crowRanges[1] &&
            std::abs(depth) <= 850.f && std::abs(depth) <= std::abs(along);
+}
+
+// The jab after the blocked lead kick in Darkness starts along
+// the kick's axis at +50. A diagonal guard may push the defender
+// outside the stage-horizontal corridor. Require that exact block,
+// unchanged facing and a narrow line through the original target.
+constexpr bool GuardedKickLine(const SoldierSwing& swing, float side, float range, float projection)
+{
+    return swing.action == 300 && swing.contact && swing.window.link == 50 &&
+           side > 0 && range > 0 && range <= 1500.f && projection >= .95f*range;
 }
 
 // A landed diagonal strike can recoil off the camera's horizontal
@@ -259,6 +275,31 @@ constexpr bool PursueString(unsigned chapter, int rank, unsigned chain, unsigned
            range >= crowRanges[0] && range < 3400.f;
 }
 
+// With the lead recoiling from a standing block the second Crow
+// approaches a parallel lane (roughly 1200 by 1180 in 3-18). The
+// partner lock repeats its last step, so stop before it overshoots.
+constexpr float GuardLane(float playerDepth, float halfDepth)
+{
+    return playerDepth + 1180.f <= halfDepth ? 1180.f : -1180.f;
+}
+
+// The second Crow in the neutral Fortress opening plants its low
+// at close quarters. Take the closing step before the hit rather
+// than tracking recoil. The normal sweep still stops at a body.
+constexpr float LowApproach(float start, unsigned age)
+{
+    if (!age || age > 15 || start < 920.f || start > 1650.f) return 0.f;
+    return (start-920.f)/15.f;
+}
+
+// The waiting third-rank soldier in Fortress can open more than
+// two body widths of space while the lead is attacking. Withdraw
+// only the support and release the outside lane for a fresh turn.
+constexpr float OutsideGap(int rank, const CpuClock& cpu)
+{
+    return rank == 3 && (cpu.delay > 18 || cpu.partnerDelay > 20) ? 1500.f : 1130.f;
+}
+
 // In the later Fortress fights the lead gives the partner room to
 // finish. Stop backing up before the re-entry window. The normal
 // approach, reaction and attack clocks still decide when to strike.
@@ -281,6 +322,15 @@ inline bool CloseFlank(float along, float depth, float range)
     // A fresh attack can turn towards a close flank. During a
     // committed string use the stricter projection along the last blow.
     return range <= 1160.f && std::abs(depth) <= 1020.f && std::abs(along) >= .45f*range;
+}
+
+// An approach can jam behind the focused soldier even when that
+// soldier is already on a legal close flank. Give the blocked lead a
+// chance to finish the approach first. The incoming clock, focus and
+// strike checks are still required.
+inline bool FlankHandoff(unsigned age, bool focused, float along, float depth, float range)
+{
+    return age >= 12 && focused && CloseFlank(along,depth,range);
 }
 
 // The second soldier in a later Fortress pair can turn almost

@@ -155,6 +155,20 @@ struct LateralStride
         z = c*z - s*initial;
     }
 
+    // A held second tap keeps moving in screen depth. The initial
+    // nine-tick arc plants on a moving target's perpendicular, which
+    // can be nearly horizontal after a crossing. Unwind that basis
+    // as well as the turn so long holds no longer drift along the stage.
+    void Straighten(float& x, float& z, float rightX, float rightZ) const
+    {
+        if (!target || frame <= 9) return;
+        const float blend = frame >= 18 ? 1.f : float(frame-9)/9.f;
+        x += (-rightZ * direction - x) * blend;
+        z += ( rightX * direction - z) * blend;
+        const float length = std::hypot(x,z);
+        if (length > 0.f) { x /= length; z /= length; }
+    }
+
     uint64_t last = 0;
     int direction = 0;
     unsigned frame = 0, target = 0;

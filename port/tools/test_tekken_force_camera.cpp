@@ -165,6 +165,37 @@ static void TestClassicCamera()
     Framing framing;
     assert(screen(0,0,1100) == screen(0,0,1100,&framing));
 
+    // Two live Backstreets attacks began outside the right edge.
+    // Track only the image plane. The same view must keep P1 safe
+    // without changing the original tilt, floor scroll or lens.
+    using Track = classic::CameraTrack;
+    const auto checkPair = [&](int pitch, Track::Point player, Track::Point enemy) {
+        arena.camera.pitch = pitch;
+        Framing pair;
+        const auto original = arena.camera.View(0,{},1,0,8256.f,projectionY);
+        const auto horizontal = [&](const Track::Pose& pose, Track::Point point) {
+            const auto& up = pose.up;
+            const float distance = (point[1]-pose.eye[1])*up[2] - (point[2]-pose.eye[2])*up[1];
+            return .5f + .5f*projectionX*(point[0]-pose.eye[0])/distance;
+        };
+        assert(horizontal(original,enemy) > .975f || horizontal(original,enemy) < .025f);
+        for (int t=0;t<15;++t)
+        {
+            auto pose = original;
+            const float previous = pair.across;
+            pair.Apply(pose,player,projectionX,projectionY,&enemy);
+            assert(std::abs(pair.across-previous) < .0351f);
+            assert(horizontal(pose,player) > .025f && horizontal(pose,player) < .975f);
+            assert(pose.up == original.up && arena.camera.pitch == pitch);
+            if (t == 14) assert(horizontal(pose,enemy) > .025f && horizontal(pose,enemy) < .975f);
+        }
+    };
+    for (float sign : {-1.f,1.f})
+    {
+        checkPair(16184,{2192*sign,1100,2110},{3301*sign,1100,1804});
+        checkPair(15194,{2260*sign,1100,1904},{3403*sign,1100,1911});
+    }
+
     // The pitch takes several ticks to settle after a sudden fall. These
     // are the actual Badlands and Darkness positions relative to scroll.
     arena.chapter = 1;
@@ -372,6 +403,12 @@ int main()
     StageHud moved;
     moved.marked = true;
     moved.markerX = .5f;
+    moved.feet[1] = {true,.7f,.6f};
+    assert(moved.ArrowShift() == 0);
+    moved.advanceTick = 20;
+    assert(moved.ArrowShift() == 10);
+    moved.advanceTick = 40;
+    assert(moved.ArrowShift() == 0);
     assert(moved.SameArtwork(StageHud{}));
     {
         bool armed = false;

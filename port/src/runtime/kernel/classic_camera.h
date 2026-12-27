@@ -80,8 +80,24 @@ struct CameraTrack
             return std::abs(offset) < .00001f ? 0.f : offset;
         }
 
+        // A melee opponent near the foreground can fall outside the
+        // image even when the player's projection is well inside it.
+        // Convert the second torso's safe interval to the player's
+        // depth. Give the player priority if the intervals cannot fit.
+        static float Pair(float prior, float player, float other, float ratio, float lo, float hi)
+        {
+            const float minimum = (other - hi + .04f)*ratio;
+            const float maximum = (other - lo - .04f)*ratio;
+            const float solo = player - std::clamp(player,lo+.04f,hi-.04f);
+            const float goal = std::clamp(solo,minimum,maximum);
+            // A change of attack owner must not snap the view.
+            const float next = prior + std::clamp((goal-prior)*.2f,-.035f,.035f);
+            return std::clamp(next,player-hi,player-lo);
+        }
+
         // Called once per tick on a fresh script pose, never at publication.
-        void Apply(Pose& pose, const Point& torso, float projectionX, float projectionY)
+        void Apply(Pose& pose, const Point& torso, float projectionX, float projectionY,
+                   const Point* opponent = nullptr)
         {
             const auto& u = pose.up;
             Point f{}, delta{};
@@ -101,8 +117,20 @@ struct CameraTrack
             if (!(depth > 100)) return;
             // Normalized device coordinates. Leave space below the HUD
             // and above the bottom edge for the flattened knockdown pose.
-            across = Follow(across,dot(right)*projectionX/depth,-.94f,.94f);
-            vertical = Follow(vertical,dot(u)*projectionY/depth,-.79f,.73f);
+            const float x = dot(right)*projectionX/depth, y = dot(u)*projectionY/depth;
+            if (opponent)
+                for (unsigned i=0; i<3; ++i) delta[i] = (*opponent)[i]-pose.eye[i];
+            const float second = opponent ? dot(f) : 0;
+            if (second > 100)
+            {
+                across = Pair(across,x,dot(right)*projectionX/second,second/depth,-.94f,.94f);
+                vertical = Pair(vertical,y,dot(u)*projectionY/second,second/depth,-.79f,.73f);
+            }
+            else
+            {
+                across = Follow(across,x,-.94f,.94f);
+                vertical = Follow(vertical,y,-.79f,.73f);
+            }
             for (unsigned i=0; i<3; ++i)
             {
                 const float shift = depth*(across*right[i]/projectionX + vertical*u[i]/projectionY);

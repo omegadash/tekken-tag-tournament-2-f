@@ -4,7 +4,8 @@ Use a private Expanded binary observation and one or more Classic gameplay
 traces. Optional pressure details include CPU commands and animation timings.
 Use --sustained for both soldiers over the longest shared interval through
 the first player KO. Add --spacing for floor positions throughout play
-or --ticks to compare a shorter opening window.
+or --ticks to compare a shorter opening window. Use --gate-summary --ticks 500
+for the first command, contact and player health timeline in a gate duel.
 No game memory is written.
 """
 
@@ -47,6 +48,7 @@ class Tick:
     z: float
     fighters: tuple[Fighter, ...] = ()
     contacts: tuple[tuple[int, str, int], ...] = ()
+    first_contact_power: int | None = None
 
     @property
     def right(self):
@@ -118,9 +120,12 @@ def reference(folder, chapter=0, boss=False, pressure=False):
                                             offset if live else None, max(0, life >> 16) if loss else None))
                 tick.fighters = tuple(fighters)
                 if read(0xCE, "B"):
+                    records = [j for j in (0x13C, 0x168) if read(j + 33, "B")]
+                    if records:
+                        tick.first_contact_power = read(records[0] + 28, "h")
                     tick.contacts = tuple(
                         (read(j + 32, "B"), "guard" if read(j + 34, "B") else "hit", read(j + 30, "h"))
-                        for j in (0x13C, 0x168) if read(j + 33, "B"))
+                        for j in records)
             if ending and tick.fighters[0].hp_after_loss != 0:
                 break
             yield tick
@@ -128,15 +133,17 @@ def reference(folder, chapter=0, boss=False, pressure=False):
                 break
 
 
-def logged_contacts(log):
+def logged_contacts(log, *, include_power=False):
     contacts = {}
     for line in log.splitlines():
         if "[classic-hit]" not in line or "fromPlayer=0" not in line:
             continue
         fields = dict(re.findall(r"(\w+)=(\S+)", line))
         kind = "guard" if int(fields["flags"], 16) & 0x10000000 else "hit"
-        contacts.setdefault(int(fields["tick"]), []).append(
-            (int(fields.get("action", 0)), kind, int(fields["classic"])))
+        event = (int(fields.get("action", 0)), kind, int(fields["classic"]))
+        if include_power:
+            event += (int(fields["raw"]) if "raw" in fields else None,)
+        contacts.setdefault(int(fields["tick"]), []).append(event)
     return contacts
 
 
@@ -188,7 +195,9 @@ def classic(folder, chapter=0, boss=False, contacts=None):
                 previous_enemies = row["enemies"]
                 tick.fighters = tuple(fighters)
                 events = []
-                for action, kind, damage in contacts.get(row["tick"], ()):
+                for action, kind, damage, *power in contacts.get(row["tick"], ()):
+                    if not events and power:
+                        tick.first_contact_power = power[0]
                     candidates = [i for i, f in enumerate(fighters, 1)
                                   if f.active and action and f.action == action]
                     # Old traces log the action but omit the attacker's slot.
@@ -202,11 +211,15 @@ def classic(folder, chapter=0, boss=False, contacts=None):
                 break
 
 
+def hp_losses(rows):
+    return [(i, rows[i-1].life-row.life) for i, row in enumerate(rows) if i and row.life < rows[i-1].life]
+
+
 def report(label, rows):
     def first(predicate):
         return next((i for i, row in enumerate(rows) if predicate(row)), None)
     attacks = [i for i, row in enumerate(rows) if row.attack]
-    hits = [(i, rows[i-1].life-row.life) for i, row in enumerate(rows) if i and row.life < rows[i-1].life]
+    hits = hp_losses(rows)
     print(f"{label} | {rows[0].separation:.0f} | {sum(r.right for r in rows)}/{len(rows)} | "
           f"{first(lambda r: r.separation < 1536)} | "
           f"{first(lambda r: r.delay is not None and r.delay <= 0)} | "
@@ -218,6 +231,24 @@ def input_edges(seq, expanded):
     mask = 0xF0 if expanded else 0xF000
     return [t for t, fighter in enumerate(seq)
             if fighter.command & mask & ~(seq[t-1].command if t else 0)]
+
+
+def gate_summary(samples, count):
+    """Keep recorded power, resolved damage and actual player HP changes distinct."""
+    print(f"Gate duel over {count} shared ticks (0 to {count-1}). A dash means unobserved. "
+          "Power precedes damage scaling. Contacts include guards.")
+    print("Run | First command | First contact | Kind | Power | Damage | HP losses (tick, amount) | Final HP")
+    for i, (label, ticks) in enumerate(samples):
+        rows = ticks[:count]
+        commands = input_edges([row.fighters[0] for row in rows], i == 0)
+        first = next((t for t, row in enumerate(rows) if row.contacts), None)
+        kind = power = damage = None
+        if first is not None:
+            _, kind, damage = rows[first].contacts[0]
+            power = rows[first].first_contact_power
+        cells = (label, commands[0] if commands else None, first, kind, power, damage,
+                 hp_losses(rows), rows[-1].life)
+        print(" | ".join("-" if value is None else str(value) for value in cells))
 
 
 def pressure(label, rows, expanded):
@@ -434,22 +465,24 @@ def main():
     parser.add_argument("runs", type=Path, nargs="+", help="Observe replay folders")
     parser.add_argument("--ticks", type=int, help="maximum aligned ticks (default 400 or all with --sustained)")
     parser.add_argument("--chapter", type=int, choices=range(5), default=0)
-    parser.add_argument("--gate-boss", action="store_true", help="use the chapter's final duel")
+    parser.add_argument("--gate-boss", "--boss", action="store_true", help="use the chapter's final duel")
+    parser.add_argument("--gate-summary", action="store_true",
+                        help="report the first command, contact and HP timeline (implies --gate-boss)")
     parser.add_argument("--travel", action="store_true", help="compare uninterrupted horizontal movement")
     parser.add_argument("--pressure", action="store_true", help="compare both CPU commands, clip timing and contacts")
     parser.add_argument("--sustained", action="store_true", help="summarize both CPU slots through the first KO")
     parser.add_argument("--spacing", action="store_true", help="include matched floor gaps and pair positions (implies --sustained)")
     args = parser.parse_args()
-    boss = args.gate_boss or args.chapter == 4
+    boss = args.gate_boss or args.gate_summary or args.chapter == 4
     args.sustained = args.sustained or args.spacing
-    details = args.pressure or args.sustained
+    details = args.pressure or args.sustained or args.gate_summary
     samples = [("Expanded", list(reference(args.reference, args.chapter, boss, details)))]
     for folder in args.runs:
         log = (folder / "game.log").read_text(errors="replace")
         pick = re.search(rf"\[tf-select\] fighter=(\d+) stage={args.chapter+1} ", log)
         if not pick or pick[1] != "7":
             raise ValueError(f"Expected Xiaoyu in chapter {args.chapter} in {folder}")
-        contacts = logged_contacts(log) if details else None
+        contacts = logged_contacts(log, include_power=args.gate_summary) if details else None
         samples.append((folder.name, list(classic(folder, args.chapter, boss, contacts))))
     count = aligned_count(samples, args.ticks, args.sustained)
     if len({rows[0].actor_hp for _, rows in samples}) != 1:
@@ -457,6 +490,11 @@ def main():
     if args.travel:
         travel(samples, count)
         if not details:
+            return
+    if args.gate_summary:
+        print(f"Chapter {args.chapter}, boss, {samples[0][1][0].actor_hp} HP.")
+        gate_summary(samples, count)
+        if not (args.pressure or args.sustained):
             return
     if args.sustained:
         print(f"Chapter {args.chapter}, {'boss' if boss else 'soldier'}, {samples[0][1][0].actor_hp} HP.")

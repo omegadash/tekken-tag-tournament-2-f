@@ -77,6 +77,44 @@ float Step(unsigned frame, float distance)
 }
 } // namespace
 
+static void TestMeasuredPush()
+{
+    constexpr Contact mid{14,4,0x90000000u};
+    static_assert(ReactionFor(false,3,296,49,"Va_t_srpF",mid,0) == Reaction::GuardMid);
+    static_assert(ReactionFor(false,3,296,49,"Va_t_srpF",mid,1) == Reaction::None);
+    static_assert(ReactionFor(false,3,296,49,"other",mid,0) == Reaction::None);
+    static_assert(ReactionFor(false,3,355,49,"Aa_t_slk00",Contact{12,4,0x80400000},12) == Reaction::LowKick);
+    static_assert(ReactionFor(false,3,3812,49,"Lw_4lrk",Contact{15,8,0x80400000},19) == Reaction::RetreatKick);
+    const auto check = [](Reaction kind, unsigned posture, float total, float extra = 0.f) {
+        Recoil r{100,player,130,0,kind};
+        assert(r.Posture() == posture);
+        const unsigned life = kind == Reaction::GuardMid ? 130 : 107;
+        float distance = 0;
+        for (unsigned i=1; i<=r.Duration(); ++i)
+        {
+            constexpr float mid[] = {300,200,150,100,50,40,20,20};
+            constexpr float low[] = {100,100,50,50,25,20,10,10};
+            constexpr float launch[] = {350,250,150,100};
+            const float step = kind == Reaction::GuardMid ? mid[i-1] :
+                kind == Reaction::LowKick ? low[i-1] : (i <= 4 ? launch[i-1] : 50) + extra;
+            assert(r.Advance(100+i,player,life,42,i,step));
+            distance += r.Distance(i);
+        }
+        assert(std::abs(distance-total) < .01f);
+    };
+    check(Reaction::GuardMid,2,358);
+    check(Reaction::LowKick,1,793);
+    check(Reaction::LaunchKick,14,2606);
+    check(Reaction::RetreatKick,14,2632,20);
+    Recoil r{100,player,130,0,Reaction::GuardMid};
+    assert(!r.Advance(101,player,125,42,1,300));
+    r = {100,player,130,0,Reaction::GuardMid};
+    assert(!r.Advance(101,player,130,42,1,202));
+    r = {100,player,130,0,Reaction::LaunchKick};
+    assert(r.Advance(101,player,107,42,1,350));
+    assert(!r.Advance(102,player,107,42,2,120));
+}
+
 static void TestFallRecovery()
 {
     constexpr Contact kick{18,8,0x80400000u}, runner{20,6,0x80400000u};
@@ -131,6 +169,7 @@ static void TestFallRecovery()
 
 int main()
 {
+    TestMeasuredPush();
     TestFallRecovery();
     static_assert(StandingJab(295, 0, "Kz_lp00", Contact{8}, 8));
     static_assert(StandingJab(0, 7, "Fu_lp00F", Contact{5, 8, Contact::counter}, 7));

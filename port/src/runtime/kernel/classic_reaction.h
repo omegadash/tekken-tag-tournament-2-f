@@ -107,11 +107,25 @@ constexpr bool StandingJab(int action, uint32_t fighter, std::string_view move,
     return false;
 }
 
-enum class Reaction { None, Jab, Standing, Stationary, RightKick, LowPunch, Stagger, Dive, BearKick, Palm };
+enum class Reaction { None, Jab, Standing, Stationary, RightKick, LowPunch, Stagger, Dive, BearKick, Palm,
+                      GuardMid, LowKick, LaunchKick, RetreatKick };
 
 constexpr Reaction ReactionFor(bool fromBoss, int chapter, int action, uint32_t fighter,
                                std::string_view move, const Contact& contact, int damage)
 {
+    if (!fromBoss && !contact.priorAirHit)
+    {
+        // The same blocked 296 in Darkness and Fortress has no HP
+        // loss. Never use this response for chip, counters or juggles.
+        if (action == 296 && move == "Va_t_srpF" && contact.power == 14 &&
+            !damage && contact.flags == 0x90000000u) return Reaction::GuardMid;
+        if (damage > 0 && contact.flags == 0x80400000u)
+        {
+            if (action == 355 && move == "Aa_t_slk00" && contact.power == 12) return Reaction::LowKick;
+            if (action == 300 && move == "Ak_lk00" && contact.power == 18) return Reaction::LaunchKick;
+            if (action == 3812 && move == "Lw_4lrk" && contact.power == 15) return Reaction::RetreatKick;
+        }
+    }
     if (StandingJab(action, fighter, move, contact, damage)) return Reaction::Jab;
     if (damage <= 0 || contact.priorAirHit || contact.power <= 0) return Reaction::None;
     if (fromBoss)
@@ -158,6 +172,8 @@ struct Recoil
 
     unsigned Posture() const
     {
+        if (kind == Reaction::GuardMid) return 2;
+        if (kind == Reaction::LaunchKick || kind == Reaction::RetreatKick) return 14;
         if (kind == Reaction::Palm) return 12;
         return kind == Reaction::Dive || kind == Reaction::BearKick ? 14 : 1;
     }
@@ -166,7 +182,9 @@ struct Recoil
     {
         switch (kind)
         {
+        case Reaction::LaunchKick:
         case Reaction::BearKick: return 38;
+        case Reaction::RetreatKick: return 34;
         case Reaction::Palm: return 40;
         case Reaction::Stagger: return 30;
         case Reaction::Dive: return 36;
@@ -204,6 +222,23 @@ struct Recoil
 
     bool NativeStep(unsigned frame, float length)
     {
+        if (!frame || frame > Duration() || !std::isfinite(length) || length < 0) return false;
+        // Accept only the uninterrupted TU3 impulses. A wall, body or
+        // another pose can truncate the first step or the entire fall.
+        if (kind == Reaction::GuardMid || kind == Reaction::LowKick)
+        {
+            constexpr float mid[] = {300,200,150,100,50,40,20,20};
+            constexpr float low[] = {100,100,50,50,25,20,10,10};
+            return std::abs(length - (kind == Reaction::GuardMid ? mid : low)[frame-1]) <
+                   (frame == 1 ? 10.f : 1.f);
+        }
+        if (kind == Reaction::LaunchKick || kind == Reaction::RetreatKick)
+        {
+            constexpr float impulse[] = {350,250,150,100};
+            float step = frame <= 4 ? impulse[frame-1] : 50.f;
+            if (kind == Reaction::RetreatKick) step += 20.f;
+            return std::abs(length - step) < 1.f;
+        }
         // Validate the TU3 push before applying each correction. The two
         // boss falls have skeletal root motion interspersed with pauses.
         // The direct Combot 296/301/353 clips can produce a stationary
@@ -270,6 +305,30 @@ struct Recoil
         constexpr float palm[] = {330, 329, 229, 180, 129, 79, 54, 34};
         switch (kind)
         {
+        case Reaction::GuardMid:
+        {
+            // Shared 2-18 / 3-18 standing guard at +8 is 358 units.
+            // The fourth step checks back slightly with the front foot.
+            constexpr float steps[] = {170,126,39,-4,20,0,3,4};
+            return steps[frame-1];
+        }
+        case Reaction::LowKick:
+        {
+            // 3-18, partner 355. Project the diagonal push onto the
+            // accepted direction of travel instead of extending reach.
+            constexpr float steps[] = {363,170,87,83,38,28,11,13};
+            return steps[frame-1];
+        }
+        case Reaction::LaunchKick:
+        case Reaction::RetreatKick:
+        {
+            // Unobstructed 2-1 and 3-21 launches cover 2606 and 2632
+            // units. Fit the latter into its shorter native air time.
+            constexpr float steps[] = {434,249,149,100};
+            if (frame == 1 && kind == Reaction::RetreatKick) return 468;
+            if (frame <= 4) return steps[frame-1];
+            return kind == Reaction::RetreatKick ? (2632.f-966.f)/30.f : (2606.f-932.f)/34.f;
+        }
         case Reaction::BearKick: // Badlands 304 -> 2556, ~2526 at frame 38.
             return frame <= 4 ? kick[frame - 1] : 49.375f;
         case Reaction::Palm:
@@ -299,7 +358,8 @@ struct Recoil
         const auto age = now - tick;
         if (!fighter || !age || age == applied) return false;
         if (actor != fighter || !hp || !reaction || frame != age || age != applied + 1 ||
-            frame > Duration() || (age == 1 ? hp >= life : hp != life || move != reaction) ||
+            frame > Duration() || (age == 1 ? (kind == Reaction::GuardMid ? hp != life : hp >= life)
+                                            : hp != life || move != reaction) ||
             !NativeStep(frame, length))
         {
             *this = {};

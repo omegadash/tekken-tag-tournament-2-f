@@ -1,6 +1,7 @@
 #include "../src/runtime/kernel/tekken_force_overlap.h"
 #include "../src/runtime/kernel/tekken_force_controls.h"
 #include "../src/runtime/kernel/tekken_force_focus.h"
+#include "../src/runtime/kernel/classic_stride.h"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
@@ -68,6 +69,42 @@ void TestFocus()
     c[3].along = -500;
     for (int i=0;i<121;++i) f.AutoTurn(c,1,true);
     assert(f.selected.slot == 0);
+    // Fortress rank-two crossing. A close supporting partner almost
+    // perpendicular to the player must not steal focus from the lead.
+    f = {};
+    c[0] = {11,1625.22f,105.19f};
+    c[3] = {12,12.93f,1112.28f};
+    f.selected = {0,11};
+    f.AutoTurn(c,1,true,0);
+    assert(f.selected.slot == 0 && !f.cooldown);
+    f.AutoTurn(c,1,true,3);
+    assert(f.selected.slot == 3 && f.cooldown == 120);
+    c[3] = {};
+    assert(decide()==0 && !f.cooldown);
+    c[0].recent = true;
+    c[3] = {13,-720,50};
+    f.AutoTurn(c,1,true,0);
+    assert(f.selected.slot == 0);
+    assert(decide(TargetAction::Cycle)==3 && f.pinned);
+    for (int direction : {-1,1})
+    {
+        classic::LateralStride stride;
+        float lastDrift = 1;
+        for (unsigned tick=1;tick<=22;++tick)
+        {
+            stride.Step(tick,direction,7);
+            float x = -.8f*direction, z = .6f*direction;
+            stride.Straighten(x,z,1,0);
+            assert(std::abs(std::hypot(x,z)-1.f) < .001f && z*direction > 0);
+            assert(std::abs(x) <= lastDrift);
+            if (tick <= 9) assert(x == -.8f*direction);
+            if (tick >= 18) assert(!x && z == direction);
+            lastDrift = std::abs(x);
+        }
+        float x = -.6f*direction, z = -.8f*direction;
+        stride.Straighten(x,z,0,1);
+        assert(x == -direction && !z);
+    }
     ApproachContact probe;
     for (int i=0; i<12; ++i)
     {

@@ -3,6 +3,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <cwchar>
+#include <initializer_list>
 #include <vector>
 #pragma comment(lib, "gdiplus.lib")
 
@@ -110,6 +111,24 @@ inline void RankBadges(Graphics& g)
     {
         const int x = 192*rank;
         const auto color = colors[rank];
+        // Under-foot half arcs share the gauge palette and one-to-four
+        // stripes. Leave the boot contact area and the back half clear.
+        const int mid = 128 + 128*int(rank) + 56;
+        Pen rim{Color(0xc00b111d),5.f}, inlay{Color((color & 0xffffffu) | 0xe0000000u),2.f};
+        for (int angle : {6,114})
+        {
+            g.DrawArc(&rim,mid-50,243,100,26,REAL(angle),60.f);
+            g.DrawArc(&inlay,mid-50,243,100,26,REAL(angle),60.f);
+        }
+        SolidBrush enamel{Color(color)};
+        Pen edge{Color(0xe0090e16),2.5f};
+        for (int i=0;i<=int(rank);++i)
+        {
+            const int at = mid - 3*int(rank) + i*6 - 3;
+            const Point pip[]={{at,272},{at+3,265},{at+7,265},{at+4,272}};
+            g.DrawPolygon(&edge,pip,4);
+            g.FillPolygon(&enamel,pip,4);
+        }
         Plate(g,float(x+4),214,184,26,color);
         SolidBrush stripe{Color(color)};
         for (unsigned i=0;i<=rank;++i)
@@ -146,6 +165,164 @@ inline void KeyRing(Graphics& g, unsigned count, int x, int y)
     }
 }
 
+// Loading and results share the display crop y=80..287. Only paint the
+// clipped title area, leaving tally columns, key markers and prompts clear.
+struct StageLight
+{
+    ARGB zenith, horizon, ridge, accent;
+};
+inline constexpr StageLight chapterLights[] = {
+    {0xff111b45,0xff468acc,0xff203761,0xff70d9ff}, // Backstreets
+    {0xff481b35,0xfff08c3b,0xff963930,0xffffbd59}, // Badlands
+    {0xff120b36,0xff9f73d6,0xff472c74,0xffc5a1ff}, // Darkness
+    {0xff2f0a21,0xffed5940,0xff822235,0xffff8260}, // Fortress
+    {0xff041c2c,0xff229c94,0xff125466,0xff62f3d8}, // Underground
+};
+static_assert(std::size(chapterLights) == std::size(classic::stageNames));
+
+// Original vector vignettes in a shared 720 by 80 design space. The
+// chapter index also distinguishes fights sharing a host arena.
+inline void Skyline(Graphics& g, int chapter, bool loading)
+{
+    const auto saved = g.Save();
+    g.TranslateTransform(loading ? 52.f : 10.f, loading ? 99.f : 89.f);
+    const float sx = (loading ? 664.f : 748.f)/720.f, sy = (loading ? 106.f : 65.f)/80.f;
+    g.ScaleTransform(sx,sy);
+    const Point border[] = {{13,0},{717,0},{707,80},{loading ? 2 : 7,80}};
+    GraphicsPath panel;
+    panel.AddPolygon(border,4);
+    g.SetClip(&panel,CombineModeIntersect);
+    const auto& light = chapterLights[chapter];
+    LinearGradientBrush sky(Point(0,0),Point(0,80),Color(light.zenith),Color(light.horizon));
+    g.FillRectangle(&sky,0,0,720,80);
+    SolidBrush land{Color(light.ridge)}, ink{Color(0xff060c1b)}, lamp{Color(light.accent)};
+    Pen edge(Color(0xff050a16),2.f), gleam(Color(light.accent),1.5f);
+    const auto shape = [&](Brush& brush, std::initializer_list<Point> points) {
+        g.FillPolygon(&brush,points.begin(),int(points.size()));
+    };
+    const auto disc = [&](int x, int y, int radius) {
+        SolidBrush halo{Color(0x1d000000u | (light.accent & 0xffffffu))};
+        for (int r : {radius+17,radius+10,radius+5})
+        {
+            const int h = int(r*sx/sy + .5f);
+            g.FillEllipse(&halo,x-r,y-h,2*r,2*h);
+        }
+        const int h = int(radius*sx/sy + .5f);
+        g.FillEllipse(&lamp,x-radius,y-h,2*radius,2*h);
+    };
+
+    if (chapter == 0)
+    {
+        disc(104,19,14);
+        // Apartment blocks, staggered lights and a sagging tram line.
+        for (int i=0;i<24;++i)
+        {
+            const int x=30*i, y=14+(17*i+9)%37;
+            g.FillRectangle(&land,x,y,28,80-y);
+            if (i%3==0) g.FillRectangle(&land,x+8,y-5,12,5);
+        }
+        SolidBrush window{Color(0xffe9c08a)};
+        for (int i=0;i<16;++i)
+        {
+            const int x=45*i, y=28+(13*i+2)%33;
+            g.FillRectangle(&ink,x,y,44,80-y);
+            for (int row=0;row<4;++row)
+                for (int col=0;col<5;++col)
+                    if ((i+3*row+col*col)%5<2)
+                        g.FillRectangle(&window,x+5+7*col,y+6+8*row,4,3);
+        }
+        for (int x : {61,656})
+        {
+            g.FillRectangle(&ink,x,5,4,75);
+            g.FillRectangle(&ink,x-10,11,24,3);
+            g.DrawBezier(&edge,x-178,-5,x-123,17,x-42,32,x,13);
+            g.DrawBezier(&edge,x,12,x+64,32,x+123,22,x+174,-4);
+        }
+    }
+    else if (chapter == 1)
+    {
+        disc(92,36,22);
+        shape(land,{{0,44},{89,50},{144,35},{173,32},{180,15},{224,15},{232,33},
+                    {306,53},{466,43},{562,51},{634,28},{665,24},{720,51},{720,80},{0,80}});
+        // Stepped mesas separated by the low pass.
+        shape(ink,{{0,16},{47,16},{51,38},{62,40},{69,56},{119,65},{190,60},
+                   {394,76},{540,58},{566,49},{574,33},{590,32},{596,11},{645,11},
+                   {650,23},{666,26},{672,53},{720,40},{720,80},{0,80}});
+        g.DrawLine(&gleam,596,11,644,11);
+        g.DrawLine(&gleam,575,33,590,33);
+    }
+    else if (chapter == 2)
+    {
+        disc(109,42,17);
+        for (int i=0;i<19;++i)
+        {
+            const int x=i*39, high=19+(i*17)%33, low=59+(i*7)%16;
+            shape(land,{{x-15,80},{x+17,high},{x+24,low},{x+43,80}});
+            shape(ink,{{x-8,0},{x+12,9},{x+15,high-13},{x+20,12},{x+39,6},{x+49,0}});
+            shape(ink,{{x-12,80},{x,low},{x+8,low-3},{x+15,high},{x+22,low},{x+46,80}});
+            g.DrawLine(&gleam,x+10,low-5,x+15,high);
+        }
+    }
+    else if (chapter == 3)
+    {
+        disc(100,33,24);
+        shape(land,{{0,37},{122,57},{184,21},{290,57},{408,40},{529,52},
+                    {617,31},{720,43},{720,80},{0,80}});
+        for (int x : {58,635})
+        {
+            g.FillRectangle(&ink,x-23,35,46,45);
+            g.DrawLine(&edge,x,5,x,25);
+            for (int tier=0;tier<3;++tier)
+            {
+                const int y=12+tier*15, r=29+tier*6;
+                shape(ink,{{x-r,y+8},{x-15,y+6},{x,y},{x+15,y+6},{x+r,y+8},
+                           {x+r-5,y+13},{x-r+5,y+13}});
+                g.FillRectangle(&ink,x-15,y+11,30,10);
+                for (int w : {-9,-2,5}) g.FillRectangle(&lamp,x+w,y+14,3,4);
+            }
+        }
+        shape(ink,{{0,62},{144,53},{226,66},{481,75},{624,54},{720,52},{720,80},{0,80}});
+    }
+    else
+    {
+        // Recessed machinery and the illuminated ribs of a pair of vaults.
+        for (int x : {82,638})
+        {
+            disc(x,55,25);
+            for (int r : {48,40,30})
+            {
+                Pen pipe(Color(light.ridge),6.f);
+                g.DrawEllipse(&pipe,x-r,55-r,2*r,2*r);
+                g.DrawArc(&gleam,x-r,55-r,2*r,2*r,202,102);
+            }
+            for (int i=-2;i<=2;++i) g.FillRectangle(&ink,x-28,53+9*i,56,4);
+            for (int a : {x-64,x+49})
+            {
+                g.FillRectangle(&ink,a,0,15,80);
+                g.FillRectangle(&lamp,a+5,15,3,29);
+            }
+        }
+        g.FillRectangle(&ink,0,66,720,14);
+    }
+    // Preserve the bright edges. Reduce contrast behind the title text
+    // and fade the lower contour into the existing dark score plate.
+    LinearGradientBrush left(Point(65,0),Point(270,0),Color(0x00050b19),Color(0xcf050b19));
+    LinearGradientBrush right(Point(450,0),Point(655,0),Color(0xcf050b19),Color(0x00050b19));
+    SolidBrush center{Color(0xcf050b19)};
+    g.FillRectangle(&left,65,0,205,80);
+    g.FillRectangle(&center,270,0,180,80);
+    g.FillRectangle(&right,450,0,205,80);
+    LinearGradientBrush shade(Point(0,50),Point(0,80),Color(0x00030b14),Color(0xff030b14));
+    g.FillRectangle(&shade,0,50,720,30);
+    if (loading)
+    {
+        // A dark recess protects all three key outlines on bright skies.
+        SolidBrush recess{Color(0xbd040916)};
+        shape(recess,{{566,9},{682,9},{678,28},{562,28}});
+    }
+    g.Restore(saved);
+}
+
 inline void Result(Graphics& g, const StageHud& hud)
 {
     const bool won = hud.phase == Phase::Clear;
@@ -155,6 +332,7 @@ inline void Result(Graphics& g, const StageHud& hud)
         hud.chapter == 4 ? L"UNDERGROUND CLEAR" : hud.chapter == 3 && !hud.next && ready ?
         L"RUN CLEAR" : L"STAGE CLEAR";
     Plate(g, 10, 87, 748, 139, accent);
+    Skyline(g,hud.chapter,false);
     Label(g, title, 384, 121, 650, 39, accent, true);
     wchar_t value[64];
     if (won)
@@ -195,7 +373,7 @@ inline void Result(Graphics& g, const StageHud& hud)
         Label(g, note, 513, 204, 355, 13, hud.saveFailed ? red : ice);
     }
     else Label(g, L"RETRY FROM THE START OF THIS STAGE", 384, 204, 540, 13, ice);
-    Plate(g, 42, 234, 684, 42, silver);
+    Plate(g, 42, 234, 684, 42, chapterLights[hud.chapter].accent);
     if (hud.next) Label(g, L"A   NEXT STAGE", 166, 255, 191, 14, gold);
     else if (won && !ready) Label(g, L"BONUS", 166, 255, 160, 14, gold);
     Label(g, L"BACK + A   RETRY", hud.next || (won && !ready) ? 397.f : 259.f, 255, 202, 13);
@@ -283,10 +461,12 @@ inline bool Raster(const StageHud& hud, std::vector<uint32_t>& pixels)
     }
     if (hud.loading)
     {
-        Plate(g, 52, 97, 664, 115, ice);
+        const auto light = chapterLights[hud.chapter].accent;
+        Plate(g, 52, 97, 664, 115, light);
+        Skyline(g,hud.chapter,true);
         Label(g, number.c_str(), 384, 124, 400, 18, gold);
         KeyRing(g,hud.keys,579,118);
-        Label(g, stage.c_str(), 384, 173, 586, 43, ice, true);
+        Label(g, stage.c_str(), 384, 173, 586, 43, light, true);
         Plate(g, 151, 220, 466, 41, silver);
         Label(g, L"LOADING", 267, 240, 176, 15);
         std::swprintf(value, 64, L"SCORE   %08u", hud.score);

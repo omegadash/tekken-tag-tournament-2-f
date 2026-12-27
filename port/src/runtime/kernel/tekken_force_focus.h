@@ -41,7 +41,7 @@ struct Focus
     // Manual pins win. Otherwise check for a closer fighter in the original
     // engagement radius once the previous turn has settled.
     unsigned cooldown = 0;
-    void AutoTurn(const Candidates& choices, int facing, bool safe)
+    void AutoTurn(const Candidates& choices, int facing, bool safe, int attacking = -1)
     {
         if (cooldown) --cooldown;
         if (cooldown || !safe || pinned || !selected.Valid(choices) || pending != TargetAction::None) return;
@@ -53,6 +53,12 @@ struct Focus
             if (!other.generation || i == selected.slot) continue;
             const float range = std::hypot(other.along,other.depth);
             if (std::min(d,range) >= 2500) continue;
+            // A supporting body crossing the depth axis can be closer
+            // for one sample without replacing the incoming attacker.
+            // Never spend the 120-tick turn delay on that crossing.
+            if (i != attacking && !other.recent && d < 2500.f &&
+                (std::abs(other.along) < .35f * range ||
+                 (selected.slot == attacking && (other.arriving || old.recent)))) continue;
             const bool ahead = old.along*facing < 0 && other.along*facing > 0;
             if (d-range >= 400 || (std::abs(d-range)<400 && ahead))
             {
@@ -69,7 +75,12 @@ struct Focus
                 int horizontal, int vertical, int facing)
     {
         if (free || action == TargetAction::Release) { *this = {}; return; }
-        if (!selected.Valid(choices)) { selected = {}; pinned = false; }
+        if (!selected.Valid(choices))
+        {
+            selected = {};
+            pinned = false;
+            cooldown = 0; // The prior occupant's cooldown cannot outlive that lock.
+        }
         if (action != TargetAction::None) pending = action;
         if (!safe) return;
         const auto request = pending;

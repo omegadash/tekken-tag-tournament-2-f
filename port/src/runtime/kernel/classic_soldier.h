@@ -1,6 +1,7 @@
 #pragma once
 #include "classic_ai.h"
 #include "classic_scripts.h"
+#include <cmath>
 #include <string_view>
 
 namespace tekken_force::classic {
@@ -46,6 +47,11 @@ constexpr int SoldierMove(float range, unsigned draw, unsigned chapter, int rank
     // before the mid. Each link still needs its own block and roll.
     if (stationary && guarded && !second && chapter == 2 && rank == 1 && previous == 353 && chain > 1)
         return chain == 2 ? 353 : 296;
+    // Both stationary probes branch to a standing jab from a
+    // guarded lead kick. The recovery and continuation gates must
+    // still admit the new link before choosing that jab.
+    if (stationary && guarded && !second && chapter >= 2 && previous == 300 && chain > 1)
+        return 295;
     // The idle Fortress defender blocks the first mid. The lead then
     // gives ground with a long kick instead of driving into a jab.
     if (stationary && guarded && previous == 296 && chain > 1 && pick < 4) return 3812;
@@ -141,6 +147,46 @@ constexpr unsigned SoldierCommand(int action)
     if (action == 3808) return 0x1006u; // d/b+3
     if (action == 3811) return 0x3008u; // f+3+4
     return NativeCommand(action);
+}
+
+inline constexpr unsigned retreatFirst = 1448, retreatLast = 1450;
+
+constexpr bool RetreatClip(unsigned move, unsigned table)
+{
+    return table && move >= table && (move - table) % 112 == 0 &&
+           (move - table) / 112 >= retreatFirst && (move - table) / 112 <= retreatLast;
+}
+
+// Both vectors use the camera's floor axes. A sideways correction should
+// neither start a retreat nor restart its first frame on a shallow turn.
+inline bool RetreatStep(float along, float depth, float toAlong, float toDepth, bool backing)
+{
+    const float step = std::hypot(along,depth), range = std::hypot(toAlong,toDepth);
+    if (step < 1.f || range < 1.f) return false;
+    const float direction = (along*toAlong + depth*toDepth) / (step*range);
+    return direction < (backing ? -.15f : -.55f);
+}
+
+// The walk selector can resolve an index against the active table.
+// Check both references before asking it to switch gait.
+template<class Word, class Half, class Name>
+bool RetreatBank(unsigned actor, Word word, Half half, Name name)
+{
+    const auto id = word(actor + 88);
+    const auto bank = word(actor + 136), active = word(actor + 272);
+    if ((id != 98 && id != 99) || !bank || !active || half(bank + 138) != 1438) return false;
+    const auto moves = word(bank + 416);
+    if (!moves || word(bank + 420) != 3577 || word(active + 420) <= retreatLast ||
+        word(active + 416) != moves) return false;
+    constexpr std::string_view labels[] = {"sWALK_00B", "sWALK_00BMv", "sWALK_00BLp"};
+    for (unsigned i = retreatFirst; i <= retreatLast; ++i)
+    {
+        const auto entry = moves + i * 112;
+        // The raw walk records have zero duration until relocation.
+        if (!word(entry + 8) || word(entry + 60) > 0xffff || word(entry + 100) || word(entry + 104) ||
+            std::string_view(name(entry)) != labels[i - retreatFirst]) return false;
+    }
+    return true;
 }
 
 // Validate each actor's own relocated table. TU3 82313D38 resolves
